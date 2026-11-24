@@ -1,0 +1,125 @@
+package com.ytalarm
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.format.DateFormat
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.TimePicker
+
+class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var fixButton: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val picker = TimePicker(this).apply {
+            setIs24HourView(DateFormat.is24HourFormat(this@MainActivity))
+            hour = AlarmScheduler.hour(this@MainActivity)
+            minute = AlarmScheduler.minute(this@MainActivity)
+        }
+        val link = EditText(this).apply {
+            hint = "YouTube link"
+            setSingleLine()
+            setText("https://www.youtube.com/watch?v=" + AlarmScheduler.videoId(this@MainActivity))
+        }
+        status = TextView(this).apply { textSize = 18f; setPadding(0, 24, 0, 24) }
+
+        val set = Button(this).apply {
+            text = "Set alarm (daily)"
+            setOnClickListener {
+                if (!saveVideo(link)) return@setOnClickListener
+                val at = AlarmScheduler.enable(this@MainActivity, picker.hour, picker.minute)
+                if (at > 0) status.text = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
+                refresh()
+            }
+        }
+        val off = Button(this).apply {
+            text = "Turn off"
+            setOnClickListener { AlarmScheduler.disable(this@MainActivity); refresh() }
+        }
+        val test = Button(this).apply {
+            text = "Test in 10 s (lock your phone)"
+            setOnClickListener {
+                if (!saveVideo(link)) return@setOnClickListener
+                AlarmScheduler.testIn(this@MainActivity, 10)
+                status.text = "Test alarm in 10 seconds. Lock the screen now."
+            }
+        }
+        fixButton = Button(this)
+
+        setContentView(ScrollView(this).apply {
+            fitsSystemWindows = true
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 48, 48, 48)
+                listOf(picker, link, set, off, test, status, fixButton).forEach {
+                    addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }
+            })
+        })
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun saveVideo(link: EditText): Boolean {
+        val id = AlarmScheduler.parseVideoId(link.text.toString())
+        if (id == null) {
+            link.error = "That doesn't look like a YouTube link"
+            return false
+        }
+        AlarmScheduler.setVideo(this, id)
+        return true
+    }
+
+    /** Shows the one permission problem that would stop the alarm from working, with a button to fix it. */
+    private fun refresh() {
+        val nm = getSystemService(NotificationManager::class.java)
+        val problem: Pair<String, Intent>? = when {
+            !nm.areNotificationsEnabled() -> "Notifications are off: the alarm can't show." to
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() ->
+                "Allow full-screen alerts, or the alarm only shows as a small banner." to
+                    Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+            !AlarmScheduler.canScheduleExact(this) -> "Allow alarms & reminders, or the alarm can't be set." to
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))
+            else -> null
+        }
+        if (problem == null) {
+            fixButton.visibility = Button.GONE
+        } else {
+            fixButton.visibility = Button.VISIBLE
+            fixButton.text = "Fix: " + problem.first
+            fixButton.setOnClickListener { startActivity(problem.second) }
+        }
+        if (status.text.isNullOrEmpty() || !AlarmScheduler.isEnabled(this)) {
+            status.text = if (AlarmScheduler.isEnabled(this)) {
+                "Alarm on: every day at %02d:%02d".format(AlarmScheduler.hour(this), AlarmScheduler.minute(this))
+            } else {
+                "Alarm off"
+            }
+        }
+    }
+}
