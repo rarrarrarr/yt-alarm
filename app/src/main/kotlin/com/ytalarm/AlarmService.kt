@@ -311,6 +311,9 @@ class AlarmService : Service() {
             lastVideoTime = time
         }
 
+        /** For device tests: the video position the ring screen last reported, in seconds. */
+        internal val videoTime get() = lastVideoTime
+
         fun videoFailed() {
             videoFailed = true
             instance?.check()

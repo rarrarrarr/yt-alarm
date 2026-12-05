@@ -35,6 +35,14 @@ Tests run on the computer, with no phone or emulator. Plain unit tests cover the
 ./gradlew test
 ```
 
+Device tests (`app/src/androidTest`) ring a real alarm on a connected phone or emulator, with internet: the video plays, Home switches to the tone and coming back resumes the video, STOP and the notification's Stop end it, Do Not Disturb, and a time zone change. They use the test alarm, put back Do Not Disturb, the time zone and your daily alarm afterwards, and leave the app installed. They grant the app notifications and "Display over other apps".
+
+```shell
+./gradlew connectedDebugAndroidTest
+```
+
+With both a phone and an emulator connected, pick one with `ANDROID_SERIAL` (from `adb devices`).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
