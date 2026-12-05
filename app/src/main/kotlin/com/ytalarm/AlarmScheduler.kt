@@ -17,16 +17,20 @@ object AlarmScheduler {
     fun minute(c: Context) = prefs(c).getInt("minute", 0)
     fun videoId(c: Context) = prefs(c).getString("video", DEFAULT_VIDEO) ?: DEFAULT_VIDEO
 
-    fun setVideo(c: Context, id: String) = prefs(c).edit().putString("video", id).apply()
+    // Settings are saved with commit(), which writes before returning. apply() writes in the
+    // background, so a restart right after (or a test's process ending) could lose them.
+    fun setVideo(c: Context, id: String) {
+        prefs(c).edit().putString("video", id).commit()
+    }
 
     /** Saves the daily time and schedules its next occurrence; returns when that is. */
     fun enable(c: Context, hour: Int, minute: Int): Long {
-        prefs(c).edit().putBoolean("enabled", true).putInt("hour", hour).putInt("minute", minute).apply()
+        prefs(c).edit().putBoolean("enabled", true).putInt("hour", hour).putInt("minute", minute).commit()
         return scheduleNext(c)
     }
 
     fun disable(c: Context) {
-        prefs(c).edit().putBoolean("enabled", false).apply()
+        prefs(c).edit().putBoolean("enabled", false).commit()
         alarmManager(c).cancel(firePending(c, DAILY))
     }
 

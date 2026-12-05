@@ -41,7 +41,13 @@ Device tests (`app/src/androidTest`) ring a real alarm on a connected phone or e
 ./gradlew connectedDebugAndroidTest
 ```
 
-With both a phone and an emulator connected, pick one with `ANDROID_SERIAL` (from `adb devices`).
+With both a phone and an emulator connected, pick one with `ANDROID_SERIAL` (from `adb devices`). Unlock the phone first. The lock screen tests (the alarm ringing over a PIN lock screen) set a PIN and remove it afterwards, so they only run on a device without a lock of its own, such as the emulator; elsewhere they're skipped.
+
+The reboot test checks that the daily alarm is set again after a restart. It reboots the device:
+
+```shell
+bash scripts/reboot-test.sh
+```
 
 ## License
 

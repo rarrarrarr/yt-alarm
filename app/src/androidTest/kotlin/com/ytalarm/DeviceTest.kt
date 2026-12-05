@@ -1,0 +1,116 @@
+package com.ytalarm
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.media.AudioManager
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+
+/**
+ * Shared setup and helpers for the device tests. Before each test: the app's permissions granted,
+ * the screen on and unlocked, nothing ringing. After: nothing ringing, Do Not Disturb off, the
+ * alarm volume as it was, and your daily alarm set (if it's on).
+ */
+abstract class DeviceTest {
+    protected val instrumentation = InstrumentationRegistry.getInstrumentation()
+    protected val context: Context = instrumentation.targetContext
+    protected val device: UiDevice = UiDevice.getInstance(instrumentation)
+    protected val audio: AudioManager = context.getSystemService(AudioManager::class.java)
+    protected val pkg: String = context.packageName
+
+    private var alarmVolume = 0
+
+    @Before fun baseSetUp() {
+        shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
+        // Lets the ring screen open while the phone is in use, as the app asks you to allow.
+        allowOverlay(true)
+        shell("appops set $pkg USE_FULL_SCREEN_INTENT allow")
+        unlock()
+        alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        stopAlarm()
+        device.pressHome()
+    }
+
+    @After fun baseRestore() {
+        stopAlarm()
+        shell("cmd notification set_dnd off")
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
+        allowOverlay(true)
+        // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms
+        // (on the emulator's Android 16 they come back, on older versions maybe not): set your
+        // daily alarm again so a test run never leaves it off.
+        if (AlarmScheduler.isEnabled(context)) AlarmScheduler.scheduleNext(context)
+        device.pressHome()
+    }
+
+    protected fun shell(command: String): String = device.executeShellCommand(command)
+
+    protected val keyguard: KeyguardManager = context.getSystemService(KeyguardManager::class.java)
+
+    /**
+     * Wakes the screen and dismisses a lock screen without a PIN. UiAutomator can't see the ring
+     * screen through a lock screen left showing, so this waits until it's really gone.
+     */
+    protected fun unlock() {
+        device.wakeUp()
+        repeat(10) {
+            if (!keyguard.isKeyguardLocked) return
+            if (keyguard.isDeviceSecure) fail("the device is locked: unlock it before running the tests")
+            shell("wm dismiss-keyguard")
+            Thread.sleep(500)
+        }
+        fail("couldn't dismiss the lock screen")
+    }
+
+    /** "Display over other apps": with it the app opens the ring screen itself, without it the full-screen notification does. */
+    protected fun allowOverlay(allow: Boolean) {
+        shell("appops set $pkg SYSTEM_ALERT_WINDOW ${if (allow) "allow" else "deny"}")
+    }
+
+    /** Runs [block] on the app's main thread, where AlarmService keeps its state. */
+    protected fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+
+    protected val ringing get() = onMain { AlarmService.instance != null }
+    protected val tonePlaying get() = onMain { AlarmService.instance?.tonePlaying == true }
+
+    protected fun stopAlarm() = onMain { AlarmService.stop(context) }
+
+    protected fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < end) {
+            if (condition()) return
+            Thread.sleep(250)
+        }
+        fail("timed out after ${timeoutMs / 1000} s waiting for: $what")
+    }
+
+    /** Whether the video's position moves over the next 2.5 s: really playing, not just loaded or paused. */
+    protected fun videoAdvances(): Boolean {
+        val before = onMain { AlarmService.videoTime }
+        Thread.sleep(2500)
+        return onMain { AlarmService.videoTime } > before + 1
+    }
+
+    /** Fires the test alarm in [seconds] and waits for the ring screen. */
+    protected fun ring(seconds: Int = 2) {
+        AlarmScheduler.testIn(context, seconds)
+        assertTrue("ring screen didn't appear", device.wait(Until.hasObject(By.text("STOP")), 20_000L + seconds * 1000))
+        waitUntil("alarm service running", 5_000) { ringing }
+    }
+
+    /** Opens the app the way its icon does. */
+    protected fun openApp() {
+        shell("am start -n $pkg/.MainActivity")
+    }
+}

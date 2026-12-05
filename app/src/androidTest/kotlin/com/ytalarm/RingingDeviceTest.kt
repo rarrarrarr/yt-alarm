@@ -1,20 +1,14 @@
 package com.ytalarm
 
 import android.app.AlarmManager
-import android.content.Context
 import android.media.AudioManager
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.ZoneId
@@ -28,82 +22,15 @@ import java.util.regex.Pattern
  *     ./gradlew connectedDebugAndroidTest
  *
  * Needs internet. Uses only the test alarm, never the daily one, except timeZoneChangeMovesDailyAlarm,
- * which puts your daily alarm back afterwards. Do Not Disturb and the time zone are put back in
- * [restore] even when a test fails. It does grant the app "Display over other apps" and notifications.
+ * which puts your daily alarm back afterwards. Do Not Disturb and the time zone are put back even
+ * when a test fails. It does grant the app "Display over other apps" and notifications (DeviceTest).
  */
 @RunWith(AndroidJUnit4::class)
-class RingingDeviceTest {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val context: Context = instrumentation.targetContext
-    private val device = UiDevice.getInstance(instrumentation)
-    private val audio = context.getSystemService(AudioManager::class.java)
-    private val pkg = context.packageName
-
+class RingingDeviceTest : DeviceTest() {
     private var originalZone: String? = null
-    private var alarmVolume = 0
 
-    @Before fun setUp() {
-        shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
-        // Lets the ring screen open while the phone is in use, as the app asks you to allow.
-        shell("appops set $pkg SYSTEM_ALERT_WINDOW allow")
-        shell("appops set $pkg USE_FULL_SCREEN_INTENT allow")
-        device.wakeUp()
-        shell("wm dismiss-keyguard")
-        alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-        stopAlarm()
-        device.pressHome()
-    }
-
-    @After fun restore() {
-        stopAlarm()
-        shell("cmd notification set_dnd off")
+    @After fun restoreZone() {
         originalZone?.let { shell("cmd alarm set-timezone $it") }
-        audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
-        device.pressHome()
-    }
-
-    // --- helpers ---
-
-    private fun shell(command: String): String = device.executeShellCommand(command)
-
-    /** Reads the app's state on its main thread, where AlarmService keeps it. */
-    private fun <T> onMain(block: () -> T): T {
-        var result: Result<T>? = null
-        instrumentation.runOnMainSync { result = runCatching(block) }
-        return result!!.getOrThrow()
-    }
-
-    private val ringing get() = onMain { AlarmService.instance != null }
-    private val tonePlaying get() = onMain { AlarmService.instance?.tonePlaying == true }
-
-    private fun stopAlarm() = onMain { AlarmService.stop(context) }
-
-    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
-        val end = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < end) {
-            if (condition()) return
-            Thread.sleep(250)
-        }
-        fail("timed out after ${timeoutMs / 1000} s waiting for: $what")
-    }
-
-    /** Whether the video's position moves over the next 2.5 s: really playing, not just loaded or paused. */
-    private fun videoAdvances(): Boolean {
-        val before = onMain { AlarmService.videoTime }
-        Thread.sleep(2500)
-        return onMain { AlarmService.videoTime } > before + 1
-    }
-
-    /** Fires the test alarm in 2 s and waits for the ring screen. */
-    private fun ring() {
-        AlarmScheduler.testIn(context, 2)
-        assertTrue("ring screen didn't appear", device.wait(Until.hasObject(By.text("STOP")), 20_000))
-        waitUntil("alarm service running", 5_000) { ringing }
-    }
-
-    /** Opens the app the way its icon does. */
-    private fun openApp() {
-        shell("am start -n $pkg/.MainActivity")
     }
 
     // --- tests ---
