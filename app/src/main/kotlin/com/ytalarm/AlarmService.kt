@@ -88,6 +88,9 @@ class AlarmService : Service() {
      * - its position hasn't moved for a while (stalled stream, paused, ad stuck)
      * - headphones are connected: the video's sound goes only to them, the alarm tone also to the speaker.
      * - Do Not Disturb is silencing media: the video plays without sound, but alarms may still be allowed.
+     * - the video plays without sound anyway: YouTube has it muted or at volume 0, or the phone's media
+     *   volume is 0 or muted (raising it can be refused).
+     * Each of these is checked rather than assumed: a silent video still moves, so the stall check misses it.
      * It stops again once the video is playing.
      */
     private val watchdog = object : Runnable {
@@ -101,7 +104,7 @@ class AlarmService : Service() {
         val now = SystemClock.elapsedRealtime()
         val noScreen = !screenVisible && now - startedAt > SCREEN_GRACE_MS
         val stalled = now - lastProgressAt > STALL_MS
-        val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this)
+        val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
         if (noScreen || videoFailed || stalled || silenced) startTone() else stopTone()
     }
 
@@ -129,6 +132,11 @@ class AlarmService : Service() {
     override fun onDestroy() {
         stopAlarm()
         super.onDestroy()
+    }
+
+    private fun mediaMuted(): Boolean {
+        val am = getSystemService(AudioManager::class.java)
+        return am.isStreamMute(AudioManager.STREAM_MUSIC) || am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
     }
 
     private fun headphonesConnected(): Boolean =
@@ -228,6 +236,7 @@ class AlarmService : Service() {
         private var screenVisible = false
         private var videoFailed = false
         private var lastVideoTime = -1.0
+        private var videoMuted = false
         private var lastProgressAt = 0L
 
         /** STOP: ends the alarm however it is ringing. */
@@ -243,6 +252,7 @@ class AlarmService : Service() {
             screen = a
             videoFailed = false
             lastVideoTime = -1.0
+            videoMuted = false
         }
 
         fun screenDestroyed(a: RingActivity) {
@@ -259,7 +269,8 @@ class AlarmService : Service() {
         }
 
         /** Counts as progress only when the player says it's playing and the position has actually moved. */
-        fun videoPosition(state: Int, time: Double) {
+        fun videoPosition(state: Int, time: Double, muted: Boolean) {
+            videoMuted = muted
             if (state == PLAYING && time != lastVideoTime) lastProgressAt = SystemClock.elapsedRealtime()
             lastVideoTime = time
         }

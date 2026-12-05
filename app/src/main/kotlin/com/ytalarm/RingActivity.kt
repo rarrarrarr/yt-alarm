@@ -138,14 +138,18 @@ class RingActivity : Activity() {
               }
             });
             setInterval(function () {
-              if (player.getPlayerState) Alarm.position(player.getPlayerState(), player.getCurrentTime());
+              if (!player.getPlayerState) return;
+              // YouTube may start a video muted even after onReady unmuted it; keep asking.
+              if (player.isMuted()) player.unMute();
+              Alarm.position(player.getPlayerState(), player.getCurrentTime(), player.isMuted(), player.getVolume());
             }, 1000);
           }
         </script></body></html>
     """.trimIndent()
 
     inner class Bridge {
-        @JavascriptInterface fun position(state: Int, time: Double) = runOnUiThread { AlarmService.videoPosition(state, time) }
+        @JavascriptInterface fun position(state: Int, time: Double, muted: Boolean, volume: Int) =
+            runOnUiThread { AlarmService.videoPosition(state, time, muted || volume == 0) }
         @JavascriptInterface fun failed() = runOnUiThread { AlarmService.videoFailed() }
     }
 
