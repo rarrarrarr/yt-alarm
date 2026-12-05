@@ -14,6 +14,8 @@
     <!-- "Display over other apps": lets the alarm open the ring screen while the phone is in use
          (e.g. you fell asleep watching a video). Without it Android only shows a banner. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Lets the app ask to be left out of battery optimization, so Samsung and others never put it to sleep. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:icon="@android:drawable/ic_lock_idle_alarm"
@@ -48,6 +50,9 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <!-- The alarm is set for a moment in time, so a new time zone or clock needs it recalculated. -->
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
     </application>

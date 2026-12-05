@@ -1,6 +1,7 @@
 package com.ytalarm
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -108,6 +110,10 @@ class MainActivity : Activity() {
             !Settings.canDrawOverlays(this) ->
                 "Allow display over other apps, or the alarm only rings as a banner while you're using the phone." to
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            !getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) ->
+                "Set battery use to unrestricted, or the phone may put the app to sleep and skip the alarm." to
+                    @SuppressLint("BatteryLife")
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
             else -> null
         }
         if (problem == null) {

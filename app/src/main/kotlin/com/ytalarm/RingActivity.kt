@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.Ringtone
@@ -15,18 +16,23 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 
 class RingActivity : Activity() {
     private lateinit var web: WebView
     private var tone: Ringtone? = null
-    private var playing = false
+    private var videoFailed = false
+    private var lastVideoTime = -1.0
+    private var lastProgressAt = 0L
     private var savedVolume = -1
     private var focus: AudioFocusRequest? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -48,6 +54,14 @@ class RingActivity : Activity() {
             // Without this, a WebView won't start video with sound until the user taps it.
             settings.mediaPlaybackRequiresUserGesture = false
             webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                // Without this, a crashed page renderer takes the whole app (and the alarm) down with it.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    videoFailed = true
+                    startTone()
+                    return true
+                }
+            }
             addJavascriptInterface(Bridge(), "Alarm")
             setBackgroundColor(Color.BLACK)
         }
@@ -77,10 +91,27 @@ class RingActivity : Activity() {
             addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         })
 
-        // The fallback that makes this safe to rely on: no internet, embed blocked, ad stuck, anything:
-        // if the video isn't playing in 20 s, you get a normal alarm tone.
-        handler.postDelayed({ if (!playing) startTone() }, 20_000)
+        lastProgressAt = SystemClock.elapsedRealtime()
+        handler.post(watchdog)
     }
+
+    /**
+     * The fallback that makes this safe to rely on. The page reports the video's position every second;
+     * if it hasn't moved for a while (no internet, embed blocked, stalled stream, paused, ad stuck,
+     * page crashed) the normal alarm tone plays until the video moves again. The tone also plays
+     * whenever headphones are connected: the video's sound goes only to them, the alarm tone also
+     * to the phone's speaker.
+     */
+    private val watchdog = object : Runnable {
+        override fun run() {
+            val stalled = SystemClock.elapsedRealtime() - lastProgressAt > STALL_MS
+            if (videoFailed || stalled || headphonesConnected()) startTone() else stopTone()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun headphonesConnected(): Boolean =
+        getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADPHONES }
 
     private fun playerHtml(id: String) = """
         <!DOCTYPE html><html><head>
@@ -90,22 +121,28 @@ class RingActivity : Activity() {
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
           function onYouTubeIframeAPIReady() {
-            new YT.Player('p', {
+            var player = new YT.Player('p', {
               videoId: '$id',
               playerVars: { autoplay: 1, playsinline: 1, loop: 1, playlist: '$id', origin: 'https://github.com' },
               events: {
                 onReady: function (e) { e.target.unMute(); e.target.setVolume(100); e.target.playVideo(); },
-                onStateChange: function (e) { if (e.data === YT.PlayerState.PLAYING) Alarm.playing(); },
                 onError: function () { Alarm.failed(); }
               }
             });
+            setInterval(function () {
+              if (player.getPlayerState) Alarm.position(player.getPlayerState(), player.getCurrentTime());
+            }, 1000);
           }
         </script></body></html>
     """.trimIndent()
 
     inner class Bridge {
-        @JavascriptInterface fun playing() = runOnUiThread { playing = true; stopTone() }
-        @JavascriptInterface fun failed() = runOnUiThread { startTone() }
+        /** Counts as progress only when the player says it's playing and the position has actually moved. */
+        @JavascriptInterface fun position(state: Int, time: Double) = runOnUiThread {
+            if (state == PLAYING && time != lastVideoTime) lastProgressAt = SystemClock.elapsedRealtime()
+            lastVideoTime = time
+        }
+        @JavascriptInterface fun failed() = runOnUiThread { videoFailed = true; startTone() }
     }
 
     private fun raiseMediaVolume() {
@@ -159,6 +196,20 @@ class RingActivity : Activity() {
                     finish()
                 }
             },
+        )
+    }
+
+    companion object {
+        private const val STALL_MS = 20_000L
+        private const val PLAYING = 1 // YT.PlayerState.PLAYING
+        private val HEADPHONES = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_HEARING_AID,
         )
     }
 

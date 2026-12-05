@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import java.util.Calendar
 
 object AlarmScheduler {
@@ -45,7 +46,8 @@ object AlarmScheduler {
 
     fun testIn(c: Context, seconds: Int) = setAt(c, System.currentTimeMillis() + seconds * 1000L, TEST)
 
-    fun canScheduleExact(c: Context) = alarmManager(c).canScheduleExactAlarms()
+    // Before Android 12 exact alarms needed no permission (and this call doesn't exist).
+    fun canScheduleExact(c: Context) = Build.VERSION.SDK_INT < 31 || alarmManager(c).canScheduleExactAlarms()
 
     // setAlarmClock, not setExact: it survives Doze and shows the alarm icon in the status bar like a real alarm.
     private fun setAt(c: Context, time: Long, requestCode: Int) {

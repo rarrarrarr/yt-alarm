@@ -63,7 +63,10 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** Alarms are forgotten on reboot and on app update; set the next one again. */
+/**
+ * Alarms are forgotten on reboot and on app update; set the next one again. Also on a time zone or
+ * clock change: the alarm is a fixed moment, so after travelling it would ring at the old local time.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
         AlarmScheduler.scheduleNext(c)
