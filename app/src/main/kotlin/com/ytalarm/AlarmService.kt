@@ -87,6 +87,7 @@ class AlarmService : Service() {
      * - the video failed to load (no internet, embed blocked, page crashed)
      * - its position hasn't moved for a while (stalled stream, paused, ad stuck)
      * - headphones are connected: the video's sound goes only to them, the alarm tone also to the speaker.
+     * - Do Not Disturb is silencing media: the video plays without sound, but alarms may still be allowed.
      * It stops again once the video is playing.
      */
     private val watchdog = object : Runnable {
@@ -100,7 +101,8 @@ class AlarmService : Service() {
         val now = SystemClock.elapsedRealtime()
         val noScreen = !screenVisible && now - startedAt > SCREEN_GRACE_MS
         val stalled = now - lastProgressAt > STALL_MS
-        if (noScreen || videoFailed || stalled || headphonesConnected()) startTone() else stopTone()
+        val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this)
+        if (noScreen || videoFailed || stalled || silenced) startTone() else stopTone()
     }
 
     fun stopAlarm() {

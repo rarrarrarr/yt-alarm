@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -120,6 +121,9 @@ class MainActivity : Activity() {
                 "Set battery use to unrestricted, or the phone may put the app to sleep and skip the alarm." to
                     @SuppressLint("BatteryLife")
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            DoNotDisturb.blocksAlarms(this) ->
+                "Do Not Disturb is set to block alarms, so it would silence this one too. Let alarms through." to
+                    Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
             else -> null
         }
         if (problem == null) {
@@ -127,7 +131,14 @@ class MainActivity : Activity() {
         } else {
             fixButton.visibility = Button.VISIBLE
             fixButton.text = "Fix: " + problem.first
-            fixButton.setOnClickListener { startActivity(problem.second) }
+            fixButton.setOnClickListener {
+                try {
+                    startActivity(problem.second)
+                } catch (_: ActivityNotFoundException) {
+                    // Some phones leave out a settings page (Do Not Disturb's, on some brands).
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
         }
         if (status.text.isNullOrEmpty() || !AlarmScheduler.isEnabled(this)) {
             status.text = if (AlarmScheduler.isEnabled(this)) {

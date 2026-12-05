@@ -1,0 +1,33 @@
+package com.ytalarm
+
+import android.app.NotificationManager
+import android.app.NotificationManager.Policy
+import android.content.Context
+
+/**
+ * Do Not Disturb treats the two sounds separately: the video is media, the fallback tone is an alarm.
+ * Both are let through by default. Reading the settings needs no permission (only changing them does).
+ */
+object DoNotDisturb {
+    /** Whether Do Not Disturb, as it is right now, silences the video. Then the alarm tone has to play. */
+    fun blocksMediaNow(c: Context): Boolean {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        return when (nm.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_NONE -> true // total silence
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> !allows(nm, Policy.PRIORITY_CATEGORY_MEDIA)
+            else -> false // off, or "alarms only", which still lets media play
+        }
+    }
+
+    /**
+     * Whether Do Not Disturb would silence the alarm tone, like it would the stock Clock app. Checked at
+     * setup, when Do Not Disturb is usually off, so this looks at its settings rather than whether it's on.
+     */
+    fun blocksAlarms(c: Context): Boolean {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        return nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+            !allows(nm, Policy.PRIORITY_CATEGORY_ALARMS)
+    }
+
+    private fun allows(nm: NotificationManager, category: Int) = nm.notificationPolicy.priorityCategories and category != 0
+}
