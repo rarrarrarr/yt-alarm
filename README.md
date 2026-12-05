@@ -1,0 +1,26 @@
+# YT Alarm
+
+An Android alarm clock that wakes you with a YouTube video.
+
+Set a daily time and paste a YouTube link. When the alarm goes off, the video plays full screen with STOP and Open in YouTube buttons. If the video isn't playing within 20 seconds (no internet, embed blocked), the normal alarm tone plays instead.
+
+The alarm rings whether the phone is locked or in use. If you fell asleep watching a video, that video pauses and the alarm takes over the screen.
+
+## Setup
+
+When something would stop the alarm from working, the app shows a **Fix** button. Tap it until it disappears. The permissions it asks for are:
+
+- Notifications
+- Full-screen alerts (Android 14+)
+- Alarms & reminders
+- Display over other apps (lets the alarm take over the screen while the phone is in use; without it, the alarm rings as a banner)
+
+Use **Test in 10 s** to check that everything works.
+
+## Build
+
+Requires Android 10 (API 29) or later. Set `ANDROID_HOME` and `JAVA_HOME`, or open the project in Android Studio, then:
+
+```shell
+./gradlew installDebug
+```
