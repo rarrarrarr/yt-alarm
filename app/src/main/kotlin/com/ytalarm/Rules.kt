@@ -1,0 +1,65 @@
+package com.ytalarm
+
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/**
+ * The app's decisions, kept free of Android calls so plain JVM unit tests can check them
+ * (app/src/test). The Android code gathers the inputs and acts on the answers.
+ */
+object Rules {
+    const val STALL_MS = 20_000L
+    // How long the ring screen gets to appear before the tone plays.
+    const val SCREEN_GRACE_MS = 3_000L
+    const val PLAYING = 1 // YT.PlayerState.PLAYING
+
+    /**
+     * When the daily alarm rings next, in epoch millis: today at hour:minute if that's still more than
+     * a second away, otherwise tomorrow. Each day's time is worked out separately from its own date, so
+     * a clock change on one day doesn't shift the next. A time skipped when clocks go forward rings
+     * that much later (2:30 becomes 3:30); a time that happens twice when they go back rings the first time.
+     */
+    fun nextRing(hour: Int, minute: Int, nowMillis: Long, zone: ZoneId): Long {
+        val time = LocalTime.of(hour, minute)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val todayAt = ZonedDateTime.of(today, time, zone).toInstant().toEpochMilli()
+        if (todayAt > nowMillis + 1000) return todayAt
+        return ZonedDateTime.of(today.plusDays(1), time, zone).toInstant().toEpochMilli()
+    }
+
+    /** Accepts a full YouTube link, a youtu.be link or a bare 11-character id. */
+    fun parseVideoId(input: String): String? {
+        val s = input.trim()
+        Regex("""^[\w-]{11}$""").find(s)?.let { return it.value }
+        Regex("""(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([\w-]{11})""").find(s)?.let { return it.groupValues[1] }
+        return null
+    }
+
+    /**
+     * Whether the alarm tone has to play because the video isn't doing the job; see AlarmService's
+     * watchdog for the reasons. Times are SystemClock.elapsedRealtime() millis.
+     */
+    fun toneNeeded(
+        now: Long,
+        startedAt: Long,
+        lastProgressAt: Long,
+        screenVisible: Boolean,
+        videoFailed: Boolean,
+        silenced: Boolean,
+    ): Boolean {
+        val noScreen = !screenVisible && now - startedAt > SCREEN_GRACE_MS
+        val stalled = now - lastProgressAt > STALL_MS
+        return noScreen || videoFailed || stalled || silenced
+    }
+
+    /** Counts as progress only when the player says it's playing and the position has actually moved. */
+    fun isProgress(state: Int, time: Double, lastTime: Double) = state == PLAYING && time != lastTime
+
+    /** The volume to raise a stream to so it's at least 80% of max, or null if it already is. */
+    fun raisedVolume(current: Int, max: Int): Int? {
+        val target = (max * 4 + 4) / 5 // 80% rounded up: 6 of 7, 12 of 15
+        return if (current < target) target else null
+    }
+}

@@ -29,6 +29,12 @@ Requires Android 10 (API 29) or later. Set `ANDROID_HOME` and `JAVA_HOME`, or op
 ./gradlew installDebug
 ```
 
+Unit tests (plain JVM, no phone or emulator needed) cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise.
+
+```shell
+./gradlew test
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

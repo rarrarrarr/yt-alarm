@@ -94,7 +94,7 @@ class MainActivity : Activity() {
     }
 
     private fun saveVideo(link: EditText): Boolean {
-        val id = AlarmScheduler.parseVideoId(link.text.toString())
+        val id = Rules.parseVideoId(link.text.toString())
         if (id == null) {
             link.error = "That doesn't look like a YouTube link"
             return false

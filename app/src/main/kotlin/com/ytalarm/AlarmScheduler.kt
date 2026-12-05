@@ -5,7 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import java.util.Calendar
+import java.time.ZoneId
 
 object AlarmScheduler {
     const val DEFAULT_VIDEO = "2N0ShfOOEq4"
@@ -33,13 +33,7 @@ object AlarmScheduler {
     /** Called at enable, after each ring and after a reboot: an alarm fires once, so the next day is set each time. */
     fun scheduleNext(c: Context): Long {
         if (!isEnabled(c)) return -1
-        val next = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour(c))
-            set(Calendar.MINUTE, minute(c))
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis() + 1000) add(Calendar.DAY_OF_YEAR, 1)
-        }.timeInMillis
+        val next = Rules.nextRing(hour(c), minute(c), System.currentTimeMillis(), ZoneId.systemDefault())
         setAt(c, next, DAILY)
         return next
     }
@@ -66,12 +60,4 @@ object AlarmScheduler {
 
     private const val DAILY = 0
     private const val TEST = 9
-
-    /** Accepts a full YouTube link, a youtu.be link or a bare 11-character id. */
-    fun parseVideoId(input: String): String? {
-        val s = input.trim()
-        Regex("""^[\w-]{11}$""").find(s)?.let { return it.value }
-        Regex("""(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([\w-]{11})""").find(s)?.let { return it.groupValues[1] }
-        return null
-    }
 }

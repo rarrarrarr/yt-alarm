@@ -12,11 +12,14 @@ object DoNotDisturb {
     /** Whether Do Not Disturb, as it is right now, silences the video. Then the alarm tone has to play. */
     fun blocksMediaNow(c: Context): Boolean {
         val nm = c.getSystemService(NotificationManager::class.java)
-        return when (nm.currentInterruptionFilter) {
-            NotificationManager.INTERRUPTION_FILTER_NONE -> true // total silence
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> !allows(nm, Policy.PRIORITY_CATEGORY_MEDIA)
-            else -> false // off, or "alarms only", which still lets media play
-        }
+        return blocksMedia(nm.currentInterruptionFilter, nm.notificationPolicy.priorityCategories)
+    }
+
+    /** blocksMediaNow from the raw settings, for tests. */
+    fun blocksMedia(filter: Int, priorityCategories: Int) = when (filter) {
+        NotificationManager.INTERRUPTION_FILTER_NONE -> true // total silence
+        NotificationManager.INTERRUPTION_FILTER_PRIORITY -> priorityCategories and Policy.PRIORITY_CATEGORY_MEDIA == 0
+        else -> false // off, or "alarms only", which still lets media play
     }
 
     /**
@@ -25,9 +28,10 @@ object DoNotDisturb {
      */
     fun blocksAlarms(c: Context): Boolean {
         val nm = c.getSystemService(NotificationManager::class.java)
-        return nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
-            !allows(nm, Policy.PRIORITY_CATEGORY_ALARMS)
+        return blocksAlarms(nm.currentInterruptionFilter, nm.notificationPolicy.priorityCategories)
     }
 
-    private fun allows(nm: NotificationManager, category: Int) = nm.notificationPolicy.priorityCategories and category != 0
+    /** blocksAlarms from the raw settings, for tests. */
+    fun blocksAlarms(filter: Int, priorityCategories: Int) =
+        filter == NotificationManager.INTERRUPTION_FILTER_NONE || priorityCategories and Policy.PRIORITY_CATEGORY_ALARMS == 0
 }

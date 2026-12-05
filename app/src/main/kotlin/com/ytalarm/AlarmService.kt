@@ -103,11 +103,11 @@ class AlarmService : Service() {
     }
 
     private fun check() {
-        val now = SystemClock.elapsedRealtime()
-        val noScreen = !screenVisible && now - startedAt > SCREEN_GRACE_MS
-        val stalled = now - lastProgressAt > STALL_MS
         val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
-        if (noScreen || videoFailed || stalled || silenced) startTone() else stopTone()
+        val needed = Rules.toneNeeded(
+            SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced,
+        )
+        if (needed) startTone() else stopTone()
     }
 
     fun stopAlarm() {
@@ -148,8 +148,8 @@ class AlarmService : Service() {
     private fun raiseVolume(stream: Int) {
         val am = getSystemService(AudioManager::class.java)
         val now = am.getStreamVolume(stream)
-        val target = (am.getStreamMaxVolume(stream) * 0.8).toInt()
-        if (now < target) {
+        val target = Rules.raisedVolume(now, am.getStreamMaxVolume(stream))
+        if (target != null) {
             try {
                 am.setStreamVolume(stream, target, 0)
                 savedVolumes[stream] = now
@@ -217,10 +217,6 @@ class AlarmService : Service() {
         private const val CHANNEL = "ringing"
         private const val FALLBACK_CHANNEL = "alarm_ring"
         private const val OLD_SILENT_CHANNEL = "alarm"
-        private const val STALL_MS = 20_000L
-        // How long the ring screen gets to appear before the tone plays.
-        private const val SCREEN_GRACE_MS = 3_000L
-        private const val PLAYING = 1 // YT.PlayerState.PLAYING
         private val HEADPHONES = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
@@ -270,10 +266,9 @@ class AlarmService : Service() {
             instance?.check()
         }
 
-        /** Counts as progress only when the player says it's playing and the position has actually moved. */
         fun videoPosition(state: Int, time: Double, muted: Boolean) {
             videoMuted = muted
-            if (state == PLAYING && time != lastVideoTime) lastProgressAt = SystemClock.elapsedRealtime()
+            if (Rules.isProgress(state, time, lastVideoTime)) lastProgressAt = SystemClock.elapsedRealtime()
             lastVideoTime = time
         }
 
