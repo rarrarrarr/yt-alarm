@@ -1,0 +1,118 @@
+package com.ytalarm
+
+import android.app.AlarmManager
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.time.ZoneId
+import java.util.TimeZone
+
+/** Scheduling against Robolectric's AlarmManager, and the receivers that keep the alarm set. */
+@RunWith(RobolectricTestRunner::class)
+class SchedulingTest {
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val am = app.getSystemService(AlarmManager::class.java)
+    private val zone = TimeZone.getDefault()
+
+    @After fun restoreZone() = TimeZone.setDefault(zone)
+
+    private fun expected(hour: Int, minute: Int) =
+        Rules.nextRing(hour, minute, System.currentTimeMillis(), ZoneId.systemDefault())
+
+    /** The receiver the scheduled alarm will fire. */
+    @Suppress("DEPRECATION") // the operation field has no getter replacement in Robolectric 4.18
+    private fun firedReceiver() =
+        shadowOf(shadowOf(am).peekNextScheduledAlarm()!!.operation).savedIntent.component!!.className
+
+    @Test fun enableSetsAlarmClock() {
+        val next = AlarmScheduler.enable(app, 6, 45)
+        assertEquals(expected(6, 45), next)
+        // setAlarmClock (not setExact): it shows as the phone's next alarm and survives Doze.
+        assertEquals(next, am.nextAlarmClock!!.triggerTime)
+        assertEquals(AlarmReceiver::class.java.name, firedReceiver())
+        assertTrue(AlarmScheduler.isEnabled(app))
+    }
+
+    @Test fun disableCancels() {
+        AlarmScheduler.enable(app, 6, 45)
+        AlarmScheduler.disable(app)
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertNull(am.nextAlarmClock)
+    }
+
+    @Test fun scheduleNextWhenDisabledDoesNothing() {
+        assertEquals(-1, AlarmScheduler.scheduleNext(app))
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+    }
+
+    @Test fun testAlarmDoesNotReplaceDaily() {
+        val daily = AlarmScheduler.enable(app, 6, 45)
+        val before = System.currentTimeMillis() // the wall clock keeps running in Robolectric
+        AlarmScheduler.testIn(app, 10)
+        val after = System.currentTimeMillis()
+        val times = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }
+        assertEquals(2, times.size)
+        assertTrue(daily in times)
+        assertTrue(times.any { it in before + 10_000..after + 10_000 })
+    }
+
+    @Test fun ringSchedulesTomorrowAndStartsService() {
+        AlarmScheduler.enable(app, 6, 45)
+        shadowOf(am).scheduledAlarms.clear() // it has fired
+        AlarmReceiver().onReceive(app, Intent())
+        assertNotNull(shadowOf(am).peekNextScheduledAlarm())
+        assertEquals(AlarmService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+    }
+
+    /** After a reboot the setting is still saved but Android has forgotten the alarm. */
+    @Test fun bootReschedules() {
+        app.getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
+    }
+
+    @Test fun bootWhenDisabledSchedulesNothing() {
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+    }
+
+    @Test fun timeZoneChangeMovesAlarmToLocalTime() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        val inNewYork = AlarmScheduler.enable(app, 7, 0)
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+        val inTokyo = am.nextAlarmClock!!.triggerTime
+        assertEquals(expected(7, 0), inTokyo)
+        assertTrue(inTokyo != inNewYork)
+    }
+
+    /** The manifest must keep sending these to BootReceiver, or the alarm is silently lost. */
+    @Test fun bootReceiverIsRegistered() {
+        for (action in listOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+        )) {
+            val found = app.packageManager.queryBroadcastReceivers(Intent(action).setPackage(app.packageName), 0)
+            assertEquals(action, listOf(BootReceiver::class.java.name), found.map { it.activityInfo.name })
+        }
+    }
+
+    @Test fun videoSetting() {
+        assertEquals(AlarmScheduler.DEFAULT_VIDEO, AlarmScheduler.videoId(app))
+        AlarmScheduler.setVideo(app, "abcdefghijk")
+        assertEquals("abcdefghijk", AlarmScheduler.videoId(app))
+    }
+}

@@ -29,7 +29,7 @@ Requires Android 10 (API 29) or later. Set `ANDROID_HOME` and `JAVA_HOME`, or op
 ./gradlew installDebug
 ```
 
-Unit tests (plain JVM, no phone or emulator needed) cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise.
+Tests run on the computer, with no phone or emulator. Plain unit tests cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise. [Robolectric](https://robolectric.org) tests run the app's components on a simulated Android: scheduling and the boot/time-zone receivers, and the ringing service with its ring screen, volumes, Do Not Disturb and STOP. Gradle fetches everything they need; the first run also downloads Robolectric's copy of Android (into `~/.m2`).
 
 ```shell
 ./gradlew test

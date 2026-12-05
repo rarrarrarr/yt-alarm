@@ -87,7 +87,11 @@ class DoNotDisturbTest {
     @Test fun priorityWithoutMedia() =
         assertTrue(DoNotDisturb.blocksMedia(INTERRUPTION_FILTER_PRIORITY, PRIORITY_CATEGORY_ALARMS))
 
+    @Test fun priorityPolicyUnknownBlocksMedia() = assertTrue(DoNotDisturb.blocksMedia(INTERRUPTION_FILTER_PRIORITY, null))
+    @Test fun offPolicyUnknownAllowsMedia() = assertFalse(DoNotDisturb.blocksMedia(INTERRUPTION_FILTER_ALL, null))
+
     @Test fun alarmsAllowed() = assertFalse(DoNotDisturb.blocksAlarms(INTERRUPTION_FILTER_ALL, all))
     @Test fun alarmsNotInPriorityList() = assertTrue(DoNotDisturb.blocksAlarms(INTERRUPTION_FILTER_ALL, PRIORITY_CATEGORY_MEDIA))
+    @Test fun alarmsPolicyUnknownNoWarning() = assertFalse(DoNotDisturb.blocksAlarms(INTERRUPTION_FILTER_ALL, null))
     @Test fun totalSilenceBlocksAlarms() = assertTrue(DoNotDisturb.blocksAlarms(INTERRUPTION_FILTER_NONE, all))
 }

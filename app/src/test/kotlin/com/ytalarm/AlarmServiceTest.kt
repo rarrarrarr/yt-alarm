@@ -1,0 +1,235 @@
+package com.ytalarm
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.media.AudioManager
+import android.os.Looper
+import android.widget.Button
+import com.ytalarm.Rules.PLAYING
+import com.ytalarm.Rules.SCREEN_GRACE_MS
+import com.ytalarm.Rules.STALL_MS
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.android.controller.ServiceController
+import java.time.Duration
+
+/**
+ * The ringing alarm, run by Robolectric: the service, its watchdog on the (simulated) clock, the ring
+ * screen, volumes and Do Not Disturb. The video itself can't play here; the tests report its position
+ * the way the page's script does.
+ */
+@RunWith(RobolectricTestRunner::class)
+class AlarmServiceTest {
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val audio = app.getSystemService(AudioManager::class.java)
+    private val notifications = app.getSystemService(NotificationManager::class.java)
+    private lateinit var service: ServiceController<AlarmService>
+    private var screen: ActivityController<RingActivity>? = null
+    private var videoTime = 0.0
+
+    @Before fun quietPhone() {
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 2, 0)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
+    }
+
+    // AlarmService keeps the ring screen's state in static fields, which outlive a test.
+    @After fun cleanUp() {
+        AlarmService.instance?.stopAlarm()
+        screen?.let { if (!it.get().isDestroyed) it.pause().stop().destroy() }
+    }
+
+    private fun ring(): AlarmService {
+        service = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
+            .create().startCommand(0, 1)
+        return service.get()
+    }
+
+    private fun openScreen(): RingActivity {
+        screen = Robolectric.buildActivity(RingActivity::class.java).setup()
+        return screen!!.get()
+    }
+
+    /** Lets [seconds] pass on the main thread's clock, with the video playing and reporting each second if [playing]. */
+    private fun pass(seconds: Int, playing: Boolean = false, muted: Boolean = false) {
+        repeat(seconds) {
+            if (playing) AlarmService.videoPosition(PLAYING, ++videoTime, muted)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        }
+    }
+
+    private fun volume(stream: Int) = audio.getStreamVolume(stream) to audio.getStreamMaxVolume(stream)
+
+    // --- starting ---
+
+    @Test fun ringingIsForegroundWithFullScreenNotification() {
+        val s = ring()
+        assertSame(s, AlarmService.instance)
+        val n = shadowOf(s).lastForegroundNotification!!
+        assertEquals(Notification.CATEGORY_ALARM, n.category)
+        assertNotNull(n.fullScreenIntent)
+        assertEquals("Stop", n.actions.single().title)
+    }
+
+    @Test fun ringingRaisesVolumesAndStopRestoresThem() {
+        val s = ring()
+        for (stream in listOf(AudioManager.STREAM_ALARM, AudioManager.STREAM_MUSIC)) {
+            val (now, max) = volume(stream)
+            assertTrue("stream $stream at $now of $max", now * 5 >= max * 4)
+        }
+        s.stopAlarm()
+        assertEquals(2, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertEquals(3, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+    }
+
+    @Test fun louderVolumeLeftAlone() {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+        ring().stopAlarm()
+        assertEquals(max, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+    }
+
+    @Test fun startingRemovesFallbackBanner() {
+        AlarmService.postFallbackNotification(app)
+        val banner = shadowOf(notifications).allNotifications.single()
+        assertTrue(banner.flags and Notification.FLAG_INSISTENT != 0)
+        ring()
+        assertTrue(shadowOf(notifications).allNotifications.none { it.flags and Notification.FLAG_INSISTENT != 0 })
+    }
+
+    // --- when the tone plays ---
+
+    @Test fun noScreenTonePlaysAfterGracePeriod() {
+        val s = ring()
+        pass((SCREEN_GRACE_MS / 1000).toInt() - 1)
+        assertFalse(s.tonePlaying)
+        pass(2)
+        assertTrue(s.tonePlaying)
+    }
+
+    @Test fun videoPlayingNoTone() {
+        val s = ring()
+        openScreen()
+        pass(60, playing = true)
+        assertFalse(s.tonePlaying)
+    }
+
+    @Test fun videoStallsThenRecovers() {
+        val s = ring()
+        openScreen()
+        pass(5, playing = true)
+        pass((STALL_MS / 1000).toInt() + 1)
+        assertTrue(s.tonePlaying)
+        pass(2, playing = true)
+        assertFalse(s.tonePlaying)
+    }
+
+    @Test fun videoFailedTone() {
+        val s = ring()
+        openScreen()
+        pass(2, playing = true)
+        AlarmService.videoFailed()
+        assertTrue(s.tonePlaying)
+    }
+
+    @Test fun mutedVideoTone() {
+        val s = ring()
+        openScreen()
+        pass(3, playing = true, muted = true)
+        assertTrue(s.tonePlaying)
+    }
+
+    @Test fun leavingScreenTone() {
+        val s = ring()
+        openScreen()
+        pass(5, playing = true)
+        screen!!.pause().stop() // Home or the power button
+        assertTrue(s.tonePlaying)
+        screen!!.start().resume() // back from the notification
+        pass(1, playing = true)
+        assertFalse(s.tonePlaying)
+    }
+
+    @Test fun doNotDisturbBlockingMediaTone() {
+        val s = ring()
+        openScreen()
+        pass(2, playing = true)
+        // Priority only, with alarms let through but not media. Changing these takes the DND permission.
+        shadowOf(notifications).setNotificationPolicyAccessGranted(true)
+        notifications.notificationPolicy =
+            NotificationManager.Policy(NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS, 0, 0)
+        notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        pass(1, playing = true)
+        assertTrue(s.tonePlaying)
+    }
+
+    @Test fun mediaVolumeZeroTone() {
+        val s = ring()
+        openScreen()
+        pass(2, playing = true)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        pass(1, playing = true)
+        assertTrue(s.tonePlaying)
+    }
+
+    // --- stopping ---
+
+    @Test fun stopButtonEndsEverything() {
+        val s = ring()
+        val ringScreen = openScreen()
+        AlarmService.videoFailed()
+        assertTrue(s.tonePlaying)
+        ringScreen.window.decorView.findButton("STOP").performClick()
+        assertNull(AlarmService.instance)
+        assertFalse(s.tonePlaying)
+        assertTrue(ringScreen.isFinishing)
+        assertTrue(shadowOf(s).isStoppedBySelf)
+    }
+
+    @Test fun notificationStopActionEndsEverything() {
+        val s = ring()
+        val ringScreen = openScreen()
+        pass(5)
+        val stop = shadowOf(s).lastForegroundNotification!!.actions.single().actionIntent
+        s.onStartCommand(shadowOf(stop).savedIntent, 0, 2)
+        assertNull(AlarmService.instance)
+        assertFalse(s.tonePlaying)
+        assertTrue(ringScreen.isFinishing)
+    }
+
+    @Test fun ringingAgainDoesNotRestart() {
+        val s = ring()
+        service.startCommand(0, 2)
+        assertSame(s, AlarmService.instance)
+    }
+
+    /** Opened from the fallback banner: Android wouldn't start the service, so the screen does. */
+    @Test fun screenStartsServiceWhenNotRinging() {
+        openScreen()
+        assertEquals(AlarmService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+    }
+
+    private fun android.view.View.findButton(text: String): Button {
+        if (this is Button && this.text == text) return this
+        if (this is android.view.ViewGroup) {
+            for (i in 0 until childCount) {
+                runCatching { return getChildAt(i).findButton(text) }
+            }
+        }
+        throw NoSuchElementException(text)
+    }
+}

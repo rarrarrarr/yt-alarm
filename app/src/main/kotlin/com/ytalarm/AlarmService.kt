@@ -33,6 +33,8 @@ import android.provider.Settings
 class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var tone: Ringtone? = null
+    // Whether the watchdog wants the tone, even if no ringtone could be loaded (startTone retries each second).
+    private var toneWanted = false
     private var focus: AudioFocusRequest? = null
     // Volumes raised while ringing, by stream, to put back on STOP.
     private val savedVolumes = mutableMapOf<Int, Int>()
@@ -170,6 +172,7 @@ class AlarmService : Service() {
     }
 
     private fun startTone() {
+        toneWanted = true
         if (tone != null) return
         tone = RingtoneManager.getRingtone(this, alarmSound(this))?.apply {
             audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
@@ -179,9 +182,13 @@ class AlarmService : Service() {
     }
 
     private fun stopTone() {
+        toneWanted = false
         tone?.stop()
         tone = null
     }
+
+    /** For tests: whether the watchdog has the tone on. Robolectric has no alarm sound to actually play. */
+    internal val tonePlaying get() = toneWanted
 
     /** Silent: the service plays the tone itself, and stops it while the video plays. */
     private fun notification(): Notification {
