@@ -52,7 +52,7 @@ class RingActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         // An https base URL gives the embed an origin/Referer; YouTube refuses embeds without one (error 153).
-        web.loadDataWithBaseURL("https://ytalarm.app/", playerHtml(videoId), "text/html", "utf-8", null)
+        web.loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId), "text/html", "utf-8", null)
 
         val stop = Button(this).apply {
             text = "STOP"
@@ -92,7 +92,7 @@ class RingActivity : Activity() {
           function onYouTubeIframeAPIReady() {
             new YT.Player('p', {
               videoId: '$id',
-              playerVars: { autoplay: 1, playsinline: 1, loop: 1, playlist: '$id', origin: 'https://ytalarm.app' },
+              playerVars: { autoplay: 1, playsinline: 1, loop: 1, playlist: '$id', origin: 'https://github.com' },
               events: {
                 onReady: function (e) { e.target.unMute(); e.target.setVolume(100); e.target.playVideo(); },
                 onStateChange: function (e) { if (e.data === YT.PlayerState.PLAYING) Alarm.playing(); },

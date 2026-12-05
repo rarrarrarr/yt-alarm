@@ -24,3 +24,7 @@ Requires Android 10 (API 29) or later. Set `ANDROID_HOME` and `JAVA_HOME`, or op
 ```shell
 ./gradlew installDebug
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
