@@ -14,8 +14,9 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.Ringtone
 import android.media.RingtoneManager
+import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -32,8 +33,9 @@ import android.provider.Settings
  */
 class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var tone: Ringtone? = null
-    // Whether the watchdog wants the tone, even if no ringtone could be loaded (startTone retries each second).
+    // Created when the alarm begins, from the sounds set at that moment.
+    private var tone: Tone? = null
+    // Whether the watchdog wants the tone, even if nothing could be played (Tone retries each second).
     private var toneWanted = false
     private var focus: AudioFocusRequest? = null
     // Volumes raised while ringing, by stream, to put back on STOP.
@@ -68,6 +70,7 @@ class AlarmService : Service() {
         stopped = false
         startedAt = SystemClock.elapsedRealtime()
         lastProgressAt = startedAt
+        tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
         getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
         raiseVolume(AudioManager.STREAM_MUSIC) // the video
         raiseVolume(AudioManager.STREAM_ALARM) // the tone: a low alarm volume would make it too quiet to wake you
@@ -171,24 +174,49 @@ class AlarmService : Service() {
         focus = req
     }
 
+    /** Plays the tone, or checks it's still heard and moves to the next sound if not (see Tone). */
     private fun startTone() {
         toneWanted = true
-        if (tone != null) return
-        tone = RingtoneManager.getRingtone(this, alarmSound(this))?.apply {
-            audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
-            isLooping = true
-            play()
-        }
+        tone?.keepPlaying(SystemClock.elapsedRealtime())
     }
 
     private fun stopTone() {
         toneWanted = false
         tone?.stop()
-        tone = null
+    }
+
+    /** A ringtone, looping, played as an alarm at the alarm volume; null if it can't be loaded. */
+    private fun ringtone(uri: Uri): Sound? {
+        val r = RingtoneManager.getRingtone(this, uri) ?: return null
+        r.audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        r.isLooping = true
+        return object : Sound {
+            override fun play() = r.play()
+            override fun stop() = r.stop()
+            override val isPlaying get() = r.isPlaying
+        }
+    }
+
+    /** The last resort: a generated beep on the alarm volume, which needs no sound file. Plays until stopped. */
+    private fun beep(): Sound {
+        val g = ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
+        return object : Sound {
+            override fun play() {
+                g.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK)
+            }
+            override fun stop() {
+                g.stopTone()
+                g.release()
+            }
+            override val isPlaying get() = true // can't be asked; trusted
+        }
     }
 
     /** For tests: whether the watchdog has the tone on. Robolectric has no alarm sound to actually play. */
     internal val tonePlaying get() = toneWanted
+
+    /** For tests: whether the tone is the generated beep, because no sound could be heard. */
+    internal val beeping get() = tone?.beeping == true
 
     /** Silent: the service plays the tone itself, and stops it while the video plays. */
     private fun notification(): Notification {
@@ -286,6 +314,17 @@ class AlarmService : Service() {
 
         private fun alarmSound(c: Context) = RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+
+        /**
+         * Sounds for the tone, in order: your alarm sound; the "default alarm" link, which Android resolves
+         * itself and may replace with a built-in sound; your ringtone; your notification sound.
+         */
+        private fun toneCandidates(c: Context): List<Uri> = listOfNotNull(
+            RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_RINGTONE),
+            RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_NOTIFICATION),
+        ).distinct()
 
         private fun createChannels(c: Context) {
             val nm = c.getSystemService(NotificationManager::class.java)

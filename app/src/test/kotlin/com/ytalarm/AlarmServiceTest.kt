@@ -121,6 +121,25 @@ class AlarmServiceTest {
         assertTrue(s.tonePlaying)
     }
 
+    // Robolectric has no sounds, so every candidate fails to load: the generated beep has to cover it.
+    @Test fun noSoundLoadsBeeps() {
+        val s = ring()
+        pass((SCREEN_GRACE_MS / 1000).toInt() + 1)
+        assertTrue(s.beeping)
+        s.stopAlarm()
+        assertFalse(s.beeping)
+    }
+
+    @Test fun beepStopsWhenVideoPlays() {
+        val s = ring()
+        val ringScreen = openScreen()
+        AlarmService.videoFailed()
+        assertTrue(s.beeping)
+        AlarmService.screenCreated(ringScreen) // the page reloaded: clears the failure
+        pass(1, playing = true)
+        assertFalse(s.beeping)
+    }
+
     @Test fun videoPlayingNoTone() {
         val s = ring()
         openScreen()
