@@ -52,11 +52,11 @@ class MainActivity : Activity() {
             setOnClickListener { AlarmScheduler.disable(this@MainActivity); refresh() }
         }
         val test = Button(this).apply {
-            text = "Test in 10 s (lock your phone)"
+            text = "Test in 10 s"
             setOnClickListener {
                 if (!saveVideo(link)) return@setOnClickListener
                 AlarmScheduler.testIn(this@MainActivity, 10)
-                status.text = "Test alarm in 10 seconds. Lock the screen now."
+                status.text = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
             }
         }
         fixButton = Button(this)
@@ -105,6 +105,9 @@ class MainActivity : Activity() {
                     Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
             !AlarmScheduler.canScheduleExact(this) -> "Allow alarms & reminders, or the alarm can't be set." to
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))
+            !Settings.canDrawOverlays(this) ->
+                "Allow display over other apps, or the alarm only rings as a banner while you're using the phone." to
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             else -> null
         }
         if (problem == null) {

@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -27,6 +28,7 @@ class RingActivity : Activity() {
     private var tone: Ringtone? = null
     private var playing = false
     private var savedVolume = -1
+    private var focus: AudioFocusRequest? = null
     private val handler = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -38,6 +40,7 @@ class RingActivity : Activity() {
         getSystemService(NotificationManager::class.java).cancel(AlarmReceiver.NOTIFICATION_ID)
 
         raiseMediaVolume()
+        takeAudioFocus()
 
         val videoId = AlarmScheduler.videoId(this)
         web = WebView(this).apply {
@@ -120,6 +123,16 @@ class RingActivity : Activity() {
         }
     }
 
+    /** Pauses whatever else is playing (the video you fell asleep to) so the alarm is heard over it. */
+    private fun takeAudioFocus() {
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+            .setOnAudioFocusChangeListener { }
+            .build()
+        getSystemService(AudioManager::class.java).requestAudioFocus(req)
+        focus = req
+    }
+
     private fun startTone() {
         if (tone != null) return
         val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
@@ -153,6 +166,7 @@ class RingActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         stopTone()
         web.destroy()
+        focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
         if (savedVolume >= 0) {
             getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
         }

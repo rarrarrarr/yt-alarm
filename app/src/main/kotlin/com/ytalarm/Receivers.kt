@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.provider.Settings
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
@@ -14,16 +17,20 @@ class AlarmReceiver : BroadcastReceiver() {
 
         // Since Android 10 an app in the background can't just start an activity; a full-screen
         // notification is the sanctioned way for alarms. Locked/screen off: the ring screen opens.
-        // Phone in use: it shows as a banner you tap.
+        // Phone in use: Android shows it only as a banner, so the banner itself rings (insistent:
+        // the sound loops until it's tapped or the ring screen opens and cancels it).
         val nm = c.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel(OLD_SILENT_CHANNEL) // a channel's sound can't be changed once created
+        val alarmSound = RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Alarm", NotificationManager.IMPORTANCE_HIGH).apply {
-                setSound(null, null) // the ring screen makes the noise
+                setSound(alarmSound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
             },
         )
+        val ringIntent = Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val ring = PendingIntent.getActivity(
-            c, 2,
-            Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            c, 2, ringIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = Notification.Builder(c, CHANNEL)
@@ -35,11 +42,23 @@ class AlarmReceiver : BroadcastReceiver() {
             .setContentIntent(ring)
             .setOngoing(true)
             .build()
+        n.flags = n.flags or Notification.FLAG_INSISTENT
         nm.notify(NOTIFICATION_ID, n)
+
+        // With "Display over other apps" granted, Android lets us open the ring screen from the
+        // background even while the phone is unlocked and in use, so it takes over from the video.
+        if (Settings.canDrawOverlays(c)) {
+            try {
+                c.startActivity(ringIntent)
+            } catch (_: Exception) {
+                // The ringing banner above is still there.
+            }
+        }
     }
 
     companion object {
-        const val CHANNEL = "alarm"
+        const val CHANNEL = "alarm_ring"
+        private const val OLD_SILENT_CHANNEL = "alarm"
         const val NOTIFICATION_ID = 1
     }
 }
