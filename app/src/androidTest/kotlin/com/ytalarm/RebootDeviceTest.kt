@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -17,7 +18,8 @@ import java.time.ZoneId
  *     scripts/reboot-test.sh
  *
  * In a normal test run (no "reboot" argument) both halves are skipped. The daily alarm is set to
- * 6:30 for the test; your own setting is saved first and put back in the second half.
+ * 6:30 for the test, or with the "ringInMinutes" argument to a few minutes ahead so the script can
+ * watch it ring; your own setting is saved first and put back in the second half.
  */
 @RunWith(AndroidJUnit4::class)
 class RebootDeviceTest {
@@ -34,7 +36,10 @@ class RebootDeviceTest {
         Regex("""origWhen (\d+) whenElapsed -?\d+ ${Regex.escape(context.packageName)}\}""")
             .findAll(shell("dumpsys alarm")).map { it.groupValues[1].toLong() }.toSet()
 
-    private fun expected() = Rules.nextRing(HOUR, MINUTE, System.currentTimeMillis(), ZoneId.systemDefault())
+    private fun expected() = Rules.nextRing(
+        saved.getInt("testHour", HOUR), saved.getInt("testMinute", MINUTE),
+        System.currentTimeMillis(), ZoneId.systemDefault(),
+    )
 
     @Test fun beforeReboot() {
         assumeTrue("run by scripts/reboot-test.sh", phase == "before")
@@ -43,7 +48,15 @@ class RebootDeviceTest {
             .putInt("hour", AlarmScheduler.hour(context))
             .putInt("minute", AlarmScheduler.minute(context))
             .commit()
-        AlarmScheduler.enable(context, HOUR, MINUTE)
+        // A few minutes ahead (rounded up to a whole minute), or 6:30.
+        val ahead = InstrumentationRegistry.getArguments().getString("ringInMinutes")?.toLong()
+        val at = if (ahead == null) {
+            LocalTime.of(HOUR, MINUTE)
+        } else {
+            LocalTime.now().plusMinutes(ahead + 1).withSecond(0).withNano(0)
+        }
+        saved.edit().putInt("testHour", at.hour).putInt("testMinute", at.minute).commit()
+        AlarmScheduler.enable(context, at.hour, at.minute)
         assertTrue("alarm not set before the reboot", expected() in scheduledAlarms())
     }
 

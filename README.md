@@ -49,6 +49,10 @@ The reboot test checks that the daily alarm is set again after a restart. It reb
 bash scripts/reboot-test.sh
 ```
 
+With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock. It removes the PIN afterwards.
+
+Before the first unlock after a reboot the video can't play (Android keeps WebView's files locked), so the alarm rings with the tone.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.UserManager
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -36,7 +37,12 @@ class RingActivity : Activity() {
 
         val videoId = AlarmScheduler.videoId(this)
         // Creating a WebView can fail (Android System WebView mid-update, low memory); the tone covers it.
-        web = try {
+        // Before the phone's first unlock since a reboot it can't run at all (its files are locked),
+        // so don't try: the tone plays instead.
+        web = if (!getSystemService(UserManager::class.java).isUserUnlocked) {
+            AlarmService.videoFailed()
+            null
+        } else try {
             WebView(this).apply {
                 settings.javaScriptEnabled = true
                 // Without this, a WebView won't start video with sound until the user taps it.

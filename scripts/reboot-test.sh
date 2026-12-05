@@ -3,47 +3,136 @@
 # device, waits for it to start, and checks Android has the alarm again. Your own alarm setting is
 # put back afterwards.
 #
+#     bash scripts/reboot-test.sh          any device; unlock a phone with a PIN after the reboot
+#     bash scripts/reboot-test.sh --pin    emulator (a device with no lock of its own) only
+#
+# --pin sets a PIN first and leaves the device locked after the reboot, the way a phone is after
+# an overnight update: before the first unlock the app must still set the alarm, and it must ring.
+# The alarm is set a few minutes ahead, and the script waits for it. The PIN is removed at the end,
+# also when the test fails. On a device that already has a lock, setting the PIN fails and the
+# script stops.
+#
 # This REBOOTS the device. With more than one connected, pick one: ANDROID_SERIAL=emulator-5554.
-# On a phone with a PIN, unlock it after the reboot: the app is only told about the reboot then.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows: don't rewrite the device's paths
 
 cd "$(dirname "$0")/.."
+
+pin=""
+[ "${1:-}" = --pin ] && pin=1357
 
 adb=adb
 if ! command -v adb >/dev/null; then
     sdk="${ANDROID_HOME:-${LOCALAPPDATA:-}/Android/Sdk}"
     adb="$sdk/platform-tools/adb"
 fi
+sh() { "$adb" shell "$@" | tr -d '\r'; }
 
-instrument() {
-    local out
-    out=$("$adb" shell am instrument -w -e reboot "$1" \
-        -e class "com.ytalarm.RebootDeviceTest#$1Reboot" \
+instrument() { # phase, then extra "-e name value" arguments
+    local phase=$1 out
+    shift
+    out=$("$adb" shell am instrument -w -e reboot "$phase" "$@" \
+        -e class "com.ytalarm.RebootDeviceTest#${phase}Reboot" \
         com.ytalarm.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r')
     echo "$out" | grep -v '^$'
     grep -q '^OK (1 test)' <<<"$out"
 }
 
+wait_for_boot() {
+    "$adb" wait-for-device
+    until [ "$(sh getprop sys.boot_completed)" = 1 ]; do sleep 2; done
+    # Wait until the app has been told about the boot. Starting the test earlier force-stops the
+    # app, and a stopped app never receives the boot broadcast (seen on the emulator).
+    sh am wait-for-broadcast-idle >/dev/null 2>&1 || sleep 30
+}
+
+lock_was_disabled=""
+remove_pin() {
+    [ -n "$lock_was_disabled" ] || return 0
+    # Unlock by typing the PIN: that's what unlocks the phone's storage and sends BOOT_COMPLETED.
+    sh input keyevent WAKEUP
+    sh input keyevent 82 # swipe up to the PIN pad
+    sleep 1
+    sh input text "$pin"
+    sh input keyevent 66 # Enter
+    for _ in $(seq 30); do
+        [ "$(sh am get-started-user-state 0)" = RUNNING_UNLOCKED ] && break
+        sleep 1
+    done
+    sh locksettings clear --old "$pin" >/dev/null || true
+    sh wm dismiss-keyguard >/dev/null || true
+    sh am wait-for-broadcast-idle >/dev/null 2>&1 || sleep 30
+    [ "$lock_was_disabled" = true ] && sh locksettings set-disabled true >/dev/null
+    lock_was_disabled=""
+    echo "PIN removed."
+}
+trap remove_pin EXIT
+
 echo "Installing the app and its tests..."
 ./gradlew -q installDebug installDebugAndroidTest
 
+ahead=()
+if [ -n "$pin" ]; then
+    echo "Setting PIN $pin..."
+    disabled=$(sh locksettings get-disabled)
+    sh locksettings set-disabled false >/dev/null
+    if ! sh locksettings set-pin "$pin" | grep -q "set to"; then
+        [ "$disabled" = true ] && sh locksettings set-disabled true >/dev/null
+        echo "Couldn't set a PIN: the device has a lock of its own. Use --pin on the emulator only."
+        exit 1
+    fi
+    lock_was_disabled=$disabled
+    ahead=(-e ringInMinutes 3)
+fi
+
 echo "Setting the daily alarm..."
-instrument before
+instrument before "${ahead[@]}"
 
 echo "Rebooting..."
 "$adb" reboot
-"$adb" wait-for-device
-until [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
-# Wait until the app has been told about the boot. Starting the test earlier force-stops the
-# app, and a stopped app never receives the boot broadcast (seen on the emulator).
-"$adb" shell am wait-for-broadcast-idle >/dev/null 2>&1 || sleep 30
+wait_for_boot
 echo "Booted."
 
+failed=""
+if [ -n "$pin" ]; then
+    echo "Still locked, never unlocked since the reboot. Checking the alarm is set..."
+    if sh dumpsys alarm | grep -qE 'origWhen [0-9]+ whenElapsed -?[0-9]+ com\.ytalarm\}'; then
+        echo "  set."
+    else
+        echo "  NOT set: the app didn't set its alarm before the first unlock."
+        failed=1
+    fi
+    echo "Waiting for it to ring (up to 5 minutes)..."
+    rang=""
+    for _ in $(seq 60); do
+        if sh dumpsys activity services com.ytalarm | grep -q 'ServiceRecord.*AlarmService'; then
+            rang=1
+            break
+        fi
+        sleep 5
+    done
+    if [ -n "$rang" ]; then
+        sleep 8
+        echo "  ringing. Playing as an alarm:"
+        sh dumpsys audio | grep 'state:started' | grep -o 'usage=USAGE_[A-Z_]*' | sort -u | sed 's/^/    /' || true
+        if ! sh dumpsys audio | grep 'state:started' | grep -q 'usage=USAGE_ALARM'; then
+            echo "  NOT making a sound."
+            failed=1
+        fi
+        sh am force-stop com.ytalarm # STOP: can't tap it from here
+    else
+        echo "  did NOT ring before the first unlock."
+        failed=1
+    fi
+    remove_pin
+fi
+
 echo "Checking the alarm was set again..."
-if instrument after; then
-    echo "PASS: the daily alarm survived the reboot."
-else
+if ! instrument after; then
+    failed=1
+fi
+if [ -n "$failed" ]; then
     echo "FAIL: see above."
     exit 1
 fi
+echo "PASS: the daily alarm survived the reboot."

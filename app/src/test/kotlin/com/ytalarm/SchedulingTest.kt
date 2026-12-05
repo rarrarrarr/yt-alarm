@@ -2,6 +2,7 @@ package com.ytalarm
 
 import android.app.AlarmManager
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import org.junit.After
@@ -76,7 +77,7 @@ class SchedulingTest {
 
     /** After a reboot the setting is still saved but Android has forgotten the alarm. */
     @Test fun bootReschedules() {
-        app.getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
@@ -100,6 +101,7 @@ class SchedulingTest {
     /** The manifest must keep sending these to BootReceiver, or the alarm is silently lost. */
     @Test fun bootReceiverIsRegistered() {
         for (action in listOf(
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIMEZONE_CHANGED,
@@ -108,6 +110,30 @@ class SchedulingTest {
             val found = app.packageManager.queryBroadcastReceivers(Intent(action).setPackage(app.packageName), 0)
             assertEquals(action, listOf(BootReceiver::class.java.name), found.map { it.activityInfo.name })
         }
+    }
+
+    /** Before the first unlock after a reboot, only these can run; the alarm needs all of them. */
+    @Suppress("DEPRECATION") // Robolectric doesn't support the ComponentInfoFlags versions yet
+    @Test fun ringingRunsBeforeFirstUnlock() {
+        val pm = app.packageManager
+        assertTrue(pm.getReceiverInfo(ComponentName(app, BootReceiver::class.java), 0).directBootAware)
+        assertTrue(pm.getReceiverInfo(ComponentName(app, AlarmReceiver::class.java), 0).directBootAware)
+        assertTrue(pm.getServiceInfo(ComponentName(app, AlarmService::class.java), 0).directBootAware)
+        assertTrue(pm.getActivityInfo(ComponentName(app, RingActivity::class.java), 0).directBootAware)
+    }
+
+    /** Settings saved by an older version, in normal storage, are moved where they can be read before unlock. */
+    @Test fun oldSettingsMoved() {
+        app.getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 15).putString("video", "abcdefghijk")
+            .commit()
+        AlarmScheduler.movedPrefs = false
+        assertTrue(AlarmScheduler.isEnabled(app))
+        assertEquals(5, AlarmScheduler.hour(app))
+        assertEquals(15, AlarmScheduler.minute(app))
+        assertEquals("abcdefghijk", AlarmScheduler.videoId(app))
+        val stored = app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
+        assertEquals(5, stored.getInt("hour", -1))
     }
 
     @Test fun videoSetting() {

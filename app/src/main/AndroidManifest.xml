@@ -34,8 +34,11 @@
             </intent-filter>
         </activity>
 
+        <!-- directBootAware: the ring screen, service and receivers also run after a reboot before
+             the phone's first unlock (an overnight update), so the alarm still rings. -->
         <activity
             android:name=".RingActivity"
+            android:directBootAware="true"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
@@ -46,17 +49,22 @@
 
         <service
             android:name=".AlarmService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
         <receiver
             android:name=".AlarmReceiver"
+            android:directBootAware="true"
             android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
+                <!-- Sent after a reboot before the first unlock; BOOT_COMPLETED only after it. -->
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <!-- The alarm is set for a moment in time, so a new time zone or clock needs it recalculated. -->

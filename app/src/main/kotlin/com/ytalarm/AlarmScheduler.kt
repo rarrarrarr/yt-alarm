@@ -4,13 +4,36 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
+import android.os.UserManager
 import java.time.ZoneId
 
 object AlarmScheduler {
     const val DEFAULT_VIDEO = "2N0ShfOOEq4"
 
-    private fun prefs(c: Context) = c.getSharedPreferences("alarm", Context.MODE_PRIVATE)
+    private const val PREFS = "alarm"
+    internal var movedPrefs = false // internal: tests reset it
+
+    /**
+     * The settings live in device-protected storage, which Android lets the app read after a reboot
+     * before the phone's first unlock: a phone that restarts overnight (an update) must still set
+     * and ring the alarm. Normal storage stays locked until then.
+     *
+     * Older versions kept them in normal storage; they're moved over the first time the app runs
+     * unlocked (an app update runs BootReceiver right away, unlocked, so that happens at once).
+     * Checked once per process, before the settings are first read.
+     */
+    private fun prefs(c: Context): SharedPreferences {
+        val deviceStorage = c.createDeviceProtectedStorageContext()
+        if (!movedPrefs) {
+            movedPrefs = true
+            if (c.getSystemService(UserManager::class.java).isUserUnlocked) {
+                deviceStorage.moveSharedPreferencesFrom(c, PREFS)
+            }
+        }
+        return deviceStorage.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
 
     fun isEnabled(c: Context) = prefs(c).getBoolean("enabled", false)
     fun hour(c: Context) = prefs(c).getInt("hour", 7)
