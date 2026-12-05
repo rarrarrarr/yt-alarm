@@ -4,6 +4,8 @@ An Android alarm clock that wakes you with a YouTube video.
 
 Set a daily time and paste a YouTube link. When the alarm goes off, the video plays full screen with STOP and Open in YouTube buttons. If the video isn't playing within 20 seconds (no internet, embed blocked), the normal alarm tone plays instead.
 
+Only STOP ends the alarm, on the ring screen or on its notification. If you leave the ring screen any other way (Back, Home, the power button), the video pauses and the alarm tone plays until you come back to it or tap STOP.
+
 The alarm rings whether the phone is locked or in use. If you fell asleep watching a video, that video pauses and the alarm takes over the screen.
 
 ## Setup

@@ -83,6 +83,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Ringing, but the ring screen was left and its notification swiped away (Android 14+ allows that):
+        // opening the app is the way back to STOP.
+        if (AlarmService.instance != null) {
+            startActivity(AlarmService.ringIntent(this))
+            return
+        }
         refresh()
     }
 
