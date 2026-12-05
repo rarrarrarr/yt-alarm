@@ -17,6 +17,8 @@
     <!-- Lets the app ask to be left out of battery optimization, so Samsung and others never put it to sleep. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- AlarmService: keeps the alarm ringing whatever happens to the ring screen. -->
+    <!-- Walk to stop: the step detector sensor needs it. Without it steps are counted from the accelerometer. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
@@ -33,6 +35,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="Settings" />
 
         <!-- directBootAware: the ring screen, service and receivers also run after a reboot before
              the phone's first unlock (an overnight update), so the alarm still rings. -->

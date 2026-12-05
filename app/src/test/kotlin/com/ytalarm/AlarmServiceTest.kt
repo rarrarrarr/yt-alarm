@@ -84,7 +84,7 @@ class AlarmServiceTest {
         val n = shadowOf(s).lastForegroundNotification!!
         assertEquals(Notification.CATEGORY_ALARM, n.category)
         assertNotNull(n.fullScreenIntent)
-        assertEquals("Stop", n.actions.single().title)
+        assertEquals(listOf("Snooze", "Stop"), n.actions.map { it.title })
     }
 
     @Test fun ringingRaisesVolumesAndStopRestoresThem() {
@@ -243,12 +243,148 @@ class AlarmServiceTest {
         val s = ring()
         val ringScreen = openScreen()
         pass(5)
-        val stop = shadowOf(s).lastForegroundNotification!!.actions.single().actionIntent
+        val stop = notificationAction(s, "Stop")
         s.onStartCommand(shadowOf(stop).savedIntent, 0, 2)
         assertNull(AlarmService.instance)
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
+        assertEquals(0L, AlarmScheduler.snoozedUntil(app))
     }
+
+    // --- snoozing ---
+
+    @Test fun snoozeButtonShowsLengthEndsAlarmAndRingsAgain() {
+        AlarmScheduler.setSnoozeMinutes(app, 3)
+        val s = ring()
+        val ringScreen = openScreen()
+        val before = System.currentTimeMillis()
+        ringScreen.window.decorView.findButton("Snooze 3 min").performClick()
+        val after = System.currentTimeMillis()
+        assertNull(AlarmService.instance)
+        assertFalse(s.tonePlaying)
+        assertTrue(ringScreen.isFinishing)
+        val at = app.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock!!.triggerTime
+        assertTrue(at in before + 3 * 60_000..after + 3 * 60_000)
+        assertEquals(at, AlarmScheduler.snoozedUntil(app))
+    }
+
+    @Test fun snoozeLengthDefaultsTo8Minutes() {
+        ring()
+        openScreen().window.decorView.findButton("Snooze 8 min")
+    }
+
+    @Test fun notificationSnoozeActionSnoozes() {
+        val s = ring()
+        val ringScreen = openScreen()
+        val snooze = notificationAction(s, "Snooze")
+        s.onStartCommand(shadowOf(snooze).savedIntent, 0, 2)
+        assertNull(AlarmService.instance)
+        assertTrue(ringScreen.isFinishing)
+        assertTrue(AlarmScheduler.snoozedUntil(app) > System.currentTimeMillis() + 7 * 60_000)
+    }
+
+    // --- walk to stop ---
+
+    @Test fun walkToStopKeepsStopOffUntilStepsWalked() {
+        AlarmScheduler.setWalkToStop(app, true)
+        AlarmScheduler.setWalkSteps(app, 3)
+        val s = ring()
+        val ringScreen = openScreen()
+        pass(1)
+        val stop = ringScreen.window.decorView.findButton("Walk 3 more steps")
+        assertFalse(stop.isEnabled)
+        stop.performClick()
+        assertSame(s, AlarmService.instance)
+        s.stepTaken()
+        s.stepTaken()
+        pass(1)
+        assertEquals("Walk 1 more step", stop.text)
+        s.stepTaken()
+        pass(1)
+        assertTrue(stop.isEnabled)
+        assertEquals("STOP", stop.text)
+        stop.performClick()
+        assertNull(AlarmService.instance)
+    }
+
+    @Test fun walkToStopHasNoStopInNotification() {
+        AlarmScheduler.setWalkToStop(app, true)
+        val s = ring()
+        assertEquals(listOf("Snooze"), shadowOf(s).lastForegroundNotification!!.actions.map { it.title })
+        // A Stop action from an older notification doesn't skip the walk either.
+        s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.STOP"), 0, 2)
+        assertSame(s, AlarmService.instance)
+    }
+
+    @Test fun walkToStopStillSnoozes() {
+        AlarmScheduler.setWalkToStop(app, true)
+        val s = ring()
+        openScreen().window.decorView.findButton("Snooze 8 min").performClick()
+        assertNull(AlarmService.instance)
+        assertFalse(s.tonePlaying)
+    }
+
+    @Test fun snoozeNeedingStepsWaitsForThem() {
+        AlarmScheduler.setWalkToStop(app, true)
+        AlarmScheduler.setWalkToSnooze(app, true)
+        AlarmScheduler.setWalkSteps(app, 2)
+        val s = ring()
+        assertTrue(shadowOf(s).lastForegroundNotification!!.actions.isNullOrEmpty())
+        val ringScreen = openScreen()
+        pass(1)
+        val snooze = ringScreen.window.decorView.findButton("Snooze 8 min")
+        assertFalse(snooze.isEnabled)
+        snooze.performClick()
+        s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.SNOOZE"), 0, 2)
+        assertSame(s, AlarmService.instance)
+        assertEquals(0L, AlarmScheduler.snoozedUntil(app))
+        s.stepTaken()
+        s.stepTaken()
+        pass(1)
+        assertTrue(snooze.isEnabled)
+        snooze.performClick()
+        assertNull(AlarmService.instance)
+        assertTrue(AlarmScheduler.snoozedUntil(app) > 0)
+    }
+
+    @Test fun snoozeNeedingStepsIgnoredWithoutWalkToStop() {
+        AlarmScheduler.setWalkToSnooze(app, true)
+        val s = ring()
+        assertEquals(listOf("Snooze", "Stop"), shadowOf(s).lastForegroundNotification!!.actions.map { it.title })
+        openScreen().window.decorView.findButton("Snooze 8 min").performClick()
+        assertNull(AlarmService.instance)
+    }
+
+    @Test fun walkToStopGivesUpAfterTenMinutes() {
+        AlarmScheduler.setWalkToStop(app, true)
+        val s = ring()
+        val ringScreen = openScreen()
+        AlarmScheduler.setWalkToSnooze(app, true) // read when the alarm began: still off for this one
+        pass((Rules.WALK_ESCAPE_MS / 1000).toInt())
+        assertEquals(0, s.stepsLeft)
+        assertTrue(s.snoozeAllowed)
+        assertTrue(ringScreen.window.decorView.findButton("STOP").isEnabled)
+    }
+
+    @Test fun walkToStopCountsAccelerometerSteps() {
+        AlarmScheduler.setWalkToStop(app, true)
+        val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
+        val accel = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        shadowOf(sensors).addSensor(accel)
+        val s = ring()
+        val needed = s.stepsLeft
+        // Two seconds of walking, 50 readings a second.
+        for (i in 0 until 100) {
+            val g = (AccelSteps.GRAVITY + 3 * Math.sin(2 * Math.PI * 2 * i / 50.0)).toFloat()
+            val e = org.robolectric.shadows.SensorEventBuilder.newBuilder()
+                .setSensor(accel).setTimestamp(i * 20_000_000L).setValues(floatArrayOf(0f, 0f, g)).build()
+            shadowOf(sensors).sendSensorEventToListeners(e)
+        }
+        assertTrue("${s.stepsLeft} of $needed left", s.stepsLeft <= needed - 3)
+    }
+
+    private fun notificationAction(s: AlarmService, title: String) =
+        shadowOf(s).lastForegroundNotification!!.actions.single { it.title == title }.actionIntent
 
     @Test fun ringingAgainDoesNotRestart() {
         val s = ring()

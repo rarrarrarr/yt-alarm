@@ -62,6 +62,10 @@ class MainActivity : Activity() {
                 status.text = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
             }
         }
+        val settings = Button(this).apply {
+            text = "Settings"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
         fixButton = Button(this)
 
         setContentView(ScrollView(this).apply {
@@ -69,7 +73,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(48, 48, 48, 48)
-                listOf(picker, link, set, off, test, status, fixButton).forEach {
+                listOf(picker, link, set, off, test, settings, status, fixButton).forEach {
                     addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
             })
@@ -140,7 +144,10 @@ class MainActivity : Activity() {
                 }
             }
         }
-        if (status.text.isNullOrEmpty() || !AlarmScheduler.isEnabled(this)) {
+        val snoozedUntil = AlarmScheduler.snoozedUntil(this)
+        if (snoozedUntil > System.currentTimeMillis()) {
+            status.text = "Snoozed until " + DateFormat.format("HH:mm", snoozedUntil)
+        } else if (status.text.isNullOrEmpty() || status.text.startsWith("Snoozed") || !AlarmScheduler.isEnabled(this)) {
             status.text = if (AlarmScheduler.isEnabled(this)) {
                 "Alarm on: every day at %02d:%02d".format(AlarmScheduler.hour(this), AlarmScheduler.minute(this))
             } else {

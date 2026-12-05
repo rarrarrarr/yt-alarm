@@ -8,7 +8,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -44,12 +49,22 @@ class AlarmService : Service() {
     private val savedVolumes = mutableMapOf<Int, Int>()
     private var startedAt = 0L
     private var stopped = false
+    // Walk to stop: the steps needed (0 when it's off, set when the alarm begins) and walked so far.
+    private var stepsNeeded = 0
+    private var stepsTaken = 0
+    private var snoozeNeedsSteps = false
+    private var accelSteps: AccelSteps? = null
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopAlarm()
+            // From a notification shown before walk to stop was turned on: it still has to be walked.
+            if (stepsLeft == 0) stopAlarm()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_SNOOZE) {
+            if (snoozeAllowed) snooze(this)
             return START_NOT_STICKY
         }
         // Every startForegroundService must be answered with startForeground, even when already ringing.
@@ -71,6 +86,12 @@ class AlarmService : Service() {
         instance = this
         stopped = false
         startedAt = SystemClock.elapsedRealtime()
+        if (AlarmScheduler.walkToStop(this)) {
+            stepsNeeded = AlarmScheduler.walkSteps(this)
+            stepsTaken = 0
+            snoozeNeedsSteps = AlarmScheduler.walkToSnooze(this)
+            countSteps()
+        }
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
         getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
@@ -122,6 +143,7 @@ class AlarmService : Service() {
         stopped = true
         handler.removeCallbacksAndMessages(null)
         stopTone()
+        getSystemService(SensorManager::class.java)?.unregisterListener(stepListener)
         val am = getSystemService(AudioManager::class.java)
         focus?.let { am.abandonAudioFocusRequest(it) }
         focus = null
@@ -141,6 +163,48 @@ class AlarmService : Service() {
     override fun onDestroy() {
         stopAlarm()
         super.onDestroy()
+    }
+
+    /** Steps still to walk before STOP works; 0 when walk to stop is off. */
+    val stepsLeft get() = Rules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt)
+
+    /** Whether Snooze works yet: always, unless "Snooze needs walking too" is on and steps are left. */
+    val snoozeAllowed get() = !snoozeNeedsSteps || stepsLeft == 0
+
+    /**
+     * Counts steps while ringing, here rather than on the ring screen so that walking with the screen
+     * off counts too (a foreground service gets sensor readings). The step detector is the accurate
+     * way, but needs a sensor some phones lack and the "Physical activity" permission; otherwise
+     * steps are counted from the accelerometer (AccelSteps). With neither, STOP waits for WALK_ESCAPE_MS.
+     */
+    private fun countSteps() {
+        val sm = getSystemService(SensorManager::class.java) ?: return
+        val allowed = checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        val detector = if (allowed) sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) else null
+        if (detector != null && sm.registerListener(stepListener, detector, SensorManager.SENSOR_DELAY_FASTEST)) return
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        accelSteps = AccelSteps()
+        sm.registerListener(stepListener, accel, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private val stepListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            when (e.sensor.type) {
+                Sensor.TYPE_STEP_DETECTOR -> stepsTaken++
+                Sensor.TYPE_ACCELEROMETER -> {
+                    val (x, y, z) = e.values
+                    val magnitude = Math.sqrt((x * x + y * y + z * z).toDouble())
+                    if (accelSteps?.add(e.timestamp / 1_000_000, magnitude) == true) stepsTaken++
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+    }
+
+    /** For tests: counts a step as the sensor would. */
+    internal fun stepTaken() {
+        stepsTaken++
     }
 
     private fun mediaMuted(): Boolean {
@@ -233,16 +297,28 @@ class AlarmService : Service() {
             this, 3, Intent(this, AlarmService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        return Notification.Builder(this, CHANNEL)
+        val snooze = PendingIntent.getService(
+            this, 5, Intent(this, AlarmService::class.java).setAction(ACTION_SNOOZE),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("WAKE UP")
-            .setContentText("Tap to open")
+            .setContentText(if (AlarmScheduler.walkToStop(this)) "Tap to open, then walk to stop" else "Tap to open")
             .setCategory(Notification.CATEGORY_ALARM)
             .setFullScreenIntent(ring, true)
             .setContentIntent(ring)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null as Icon?, "Stop", stop).build())
-            .build()
+        // With walk to stop, STOP (and Snooze, if it needs walking too) is only on the ring screen,
+        // where it shows the steps left.
+        val walk = AlarmScheduler.walkToStop(this)
+        if (!walk || !AlarmScheduler.walkToSnooze(this)) {
+            b.addAction(Notification.Action.Builder(null as Icon?, "Snooze", snooze).build())
+        }
+        if (!walk) {
+            b.addAction(Notification.Action.Builder(null as Icon?, "Stop", stop).build())
+        }
+        return b.build()
     }
 
     companion object {
@@ -251,6 +327,7 @@ class AlarmService : Service() {
             private set
 
         private const val ACTION_STOP = "com.ytalarm.STOP"
+        private const val ACTION_SNOOZE = "com.ytalarm.SNOOZE"
         private const val NOTIFICATION_ID = 1
         private const val FALLBACK_NOTIFICATION_ID = 2
         private const val CHANNEL = "ringing"
@@ -281,6 +358,12 @@ class AlarmService : Service() {
             instance?.stopAlarm()
             c.getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
             screen?.finish()
+        }
+
+        /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
+        fun snooze(c: Context) {
+            AlarmScheduler.snooze(c)
+            stop(c)
         }
 
         fun ringIntent(c: Context): Intent = Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

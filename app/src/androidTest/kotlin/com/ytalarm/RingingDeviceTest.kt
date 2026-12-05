@@ -65,6 +65,17 @@ class RingingDeviceTest : DeviceTest() {
         assertEquals(1, audio.getStreamVolume(AudioManager.STREAM_ALARM))
     }
 
+    @Test fun snoozeButtonEndsAlarmAndRingsAgainLater() {
+        ring()
+        val minutes = AlarmScheduler.snoozeMinutes(context)
+        val before = System.currentTimeMillis()
+        device.findObject(By.text(Pattern.compile("snooze $minutes min", Pattern.CASE_INSENSITIVE))).click()
+        waitUntil("alarm stopped", 5_000) { !ringing }
+        assertTrue("ring screen still showing", device.wait(Until.gone(By.text("STOP")), 5_000))
+        val at = AlarmScheduler.snoozedUntil(context)
+        assertTrue("snoozed until $at", at >= before + minutes * 60_000L && at < before + minutes * 60_000L + 30_000)
+    }
+
     @Test fun notificationStopActionEndsAlarm() {
         ring()
         device.pressHome()

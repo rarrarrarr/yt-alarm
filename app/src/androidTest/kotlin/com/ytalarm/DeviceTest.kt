@@ -15,8 +15,8 @@ import org.junit.Before
 
 /**
  * Shared setup and helpers for the device tests. Before each test: the app's permissions granted,
- * the screen on and unlocked, nothing ringing. After: nothing ringing, Do Not Disturb off, the
- * alarm volume as it was, and your daily alarm set (if it's on).
+ * the screen on and unlocked, nothing ringing, walk to stop off. After: nothing ringing or snoozed, Do Not Disturb off, the
+ * alarm volume and walk to stop as they were, and your daily alarm set (if it's on).
  */
 abstract class DeviceTest {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -26,6 +26,7 @@ abstract class DeviceTest {
     protected val pkg: String = context.packageName
 
     private var alarmVolume = 0
+    private var walkToStop = false
 
     @Before fun baseSetUp() {
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
@@ -34,14 +35,20 @@ abstract class DeviceTest {
         shell("appops set $pkg USE_FULL_SCREEN_INTENT allow")
         unlock()
         alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        // The tests press STOP right away; walk to stop (if you've turned it on) would keep it off.
+        walkToStop = AlarmScheduler.walkToStop(context)
+        AlarmScheduler.setWalkToStop(context, false)
         stopAlarm()
         device.pressHome()
     }
 
     @After fun baseRestore() {
         stopAlarm()
+        // A test that snoozes would otherwise ring again minutes later.
+        AlarmScheduler.cancelSnooze(context)
         shell("cmd notification set_dnd off")
         audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
+        AlarmScheduler.setWalkToStop(context, walkToStop)
         allowOverlay(true)
         // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms
         // (on the emulator's Android 16 they come back, on older versions maybe not): set your

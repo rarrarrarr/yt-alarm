@@ -136,6 +136,62 @@ class SchedulingTest {
         assertEquals(5, stored.getInt("hour", -1))
     }
 
+    // --- snooze ---
+
+    @Test fun snoozeUsesSettingAndDefaultsTo8() {
+        assertEquals(8, AlarmScheduler.snoozeMinutes(app))
+        AlarmScheduler.setSnoozeMinutes(app, 12)
+        assertEquals(12, AlarmScheduler.snoozeMinutes(app))
+        val before = System.currentTimeMillis()
+        val at = AlarmScheduler.snooze(app)
+        assertTrue(at in before + 12 * 60_000..System.currentTimeMillis() + 12 * 60_000)
+        assertEquals(at, am.nextAlarmClock!!.triggerTime)
+        assertEquals(AlarmReceiver::class.java.name, firedReceiver())
+    }
+
+    @Test fun snoozeDoesNotReplaceDaily() {
+        val daily = AlarmScheduler.enable(app, 6, 45)
+        val snoozed = AlarmScheduler.snooze(app)
+        val times = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }
+        assertEquals(setOf(daily, snoozed), times.toSet())
+    }
+
+    @Test fun bootRestoresSnooze() {
+        val at = AlarmScheduler.snooze(app)
+        shadowOf(am).scheduledAlarms.clear() // the reboot forgot it
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(at, am.nextAlarmClock!!.triggerTime)
+    }
+
+    @Test fun bootForgetsSnoozeWhoseTimePassed() {
+        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+            .putLong("snooze_until", System.currentTimeMillis() - 60_000).commit()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertEquals(0L, AlarmScheduler.snoozedUntil(app))
+    }
+
+    @Test fun snoozeRingingForgetsIt() {
+        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+            .putLong("snooze_until", System.currentTimeMillis()).commit()
+        AlarmReceiver().onReceive(app, Intent())
+        assertEquals(0L, AlarmScheduler.snoozedUntil(app))
+    }
+
+    @Test fun dailyRingingKeepsLaterSnooze() {
+        val at = AlarmScheduler.snooze(app)
+        AlarmReceiver().onReceive(app, Intent())
+        assertEquals(at, AlarmScheduler.snoozedUntil(app))
+    }
+
+    @Test fun turnOffCancelsSnooze() {
+        AlarmScheduler.enable(app, 6, 45)
+        AlarmScheduler.snooze(app)
+        AlarmScheduler.disable(app)
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertEquals(0L, AlarmScheduler.snoozedUntil(app))
+    }
+
     @Test fun videoSetting() {
         assertEquals(AlarmScheduler.DEFAULT_VIDEO, AlarmScheduler.videoId(app))
         AlarmScheduler.setVideo(app, "abcdefghijk")

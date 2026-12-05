@@ -2,11 +2,11 @@ package com.ytalarm
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.UserManager
 import android.view.Gravity
 import android.view.View
@@ -26,6 +26,26 @@ import android.widget.TextView
  */
 class RingActivity : Activity() {
     private var web: WebView? = null
+    private lateinit var stop: Button
+    private lateinit var snooze: Button
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Walk to stop: keeps STOP disabled, showing the steps left, until they're walked. */
+    private val updateStop = object : Runnable {
+        override fun run() {
+            // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work.
+            val left = AlarmService.instance?.stepsLeft ?: 0
+            stop.isEnabled = left == 0
+            stop.text = when (left) {
+                0 -> "STOP"
+                1 -> "Walk 1 more step"
+                else -> "Walk $left more steps"
+            }
+            stop.textSize = if (left == 0) 28f else 20f
+            snooze.isEnabled = AlarmService.instance?.snoozeAllowed ?: true
+            handler.postDelayed(this, 250)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,19 +91,30 @@ class RingActivity : Activity() {
             gravity = Gravity.CENTER
         }
 
-        val stop = Button(this).apply {
+        stop = Button(this).apply {
             text = "STOP"
             textSize = 28f
-            setOnClickListener { AlarmService.stop(this@RingActivity); finish() }
+            setOnClickListener {
+                // Disabled until the steps are walked, but a click can still be sent (accessibility tools).
+                if ((AlarmService.instance?.stepsLeft ?: 0) > 0) return@setOnClickListener
+                AlarmService.stop(this@RingActivity)
+                finish()
+            }
         }
-        val openYt = Button(this).apply {
-            text = "Open in YouTube"
-            setOnClickListener { openInYouTube(videoId) }
+        snooze = Button(this).apply {
+            text = "Snooze ${AlarmScheduler.snoozeMinutes(this@RingActivity)} min"
+            textSize = 20f
+            setOnClickListener {
+                // Disabled until the steps are walked (if it needs them), but a click can still be sent.
+                if (AlarmService.instance?.snoozeAllowed == false) return@setOnClickListener
+                AlarmService.snooze(this@RingActivity)
+                finish()
+            }
         }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(openYt, LinearLayout.LayoutParams(0, 200, 1f))
+            addView(snooze, LinearLayout.LayoutParams(0, 200, 1f))
             addView(stop, LinearLayout.LayoutParams(0, 200, 1f))
         }
         setContentView(LinearLayout(this).apply {
@@ -98,6 +129,7 @@ class RingActivity : Activity() {
     override fun onStart() {
         super.onStart()
         AlarmService.screenVisible(this, true)
+        handler.post(updateStop)
         web?.evaluateJavascript("window.wantPlay = true; window.player && player.playVideo && player.playVideo()", null)
     }
 
@@ -116,6 +148,7 @@ class RingActivity : Activity() {
 
     // Out of sight (Back, Home, power button): the video pauses and the service plays the tone.
     override fun onStop() {
+        handler.removeCallbacks(updateStop)
         AlarmService.screenVisible(this, false)
         web?.evaluateJavascript("window.wantPlay = false; window.player && player.pauseVideo && player.pauseVideo()", null)
         super.onStop()
@@ -163,19 +196,5 @@ class RingActivity : Activity() {
         @JavascriptInterface fun position(state: Int, time: Double, muted: Boolean, volume: Int) =
             runOnUiThread { AlarmService.videoPosition(state, time, muted || volume == 0) }
         @JavascriptInterface fun failed() = runOnUiThread { AlarmService.videoFailed() }
-    }
-
-    private fun openInYouTube(id: String) {
-        // YouTube can't show over the lock screen, so ask the user to unlock first.
-        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
-            this,
-            object : KeyguardManager.KeyguardDismissCallback() {
-                override fun onDismissSucceeded() {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$id")))
-                    AlarmService.stop(this@RingActivity)
-                    finish()
-                }
-            },
-        )
     }
 }
