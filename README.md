@@ -6,6 +6,8 @@ Set a daily time and paste a YouTube link. When the alarm goes off, the video pl
 
 Only STOP ends the alarm, on the ring screen or on its notification. If you leave the ring screen any other way (Back, Home, the power button), the video pauses and the alarm tone plays until you come back to it or tap STOP.
 
+While it rings, media and alarm volume are raised to at least 80%, and put back when you stop it.
+
 The alarm rings whether the phone is locked or in use. If you fell asleep watching a video, that video pauses and the alarm takes over the screen.
 
 ## Setup

@@ -34,7 +34,8 @@ class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var tone: Ringtone? = null
     private var focus: AudioFocusRequest? = null
-    private var savedVolume = -1
+    // Volumes raised while ringing, by stream, to put back on STOP.
+    private val savedVolumes = mutableMapOf<Int, Int>()
     private var startedAt = 0L
     private var stopped = false
 
@@ -66,7 +67,8 @@ class AlarmService : Service() {
         startedAt = SystemClock.elapsedRealtime()
         lastProgressAt = startedAt
         getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
-        raiseMediaVolume()
+        raiseVolume(AudioManager.STREAM_MUSIC) // the video
+        raiseVolume(AudioManager.STREAM_ALARM) // the tone: a low alarm volume would make it too quiet to wake you
         takeAudioFocus()
         // With "Display over other apps" granted, Android lets us open the ring screen from the
         // background even while the phone is unlocked and in use, so it takes over from the video.
@@ -116,13 +118,13 @@ class AlarmService : Service() {
         val am = getSystemService(AudioManager::class.java)
         focus?.let { am.abandonAudioFocusRequest(it) }
         focus = null
-        if (savedVolume >= 0) {
+        for ((stream, volume) in savedVolumes) {
             try {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
+                am.setStreamVolume(stream, volume, 0)
             } catch (_: SecurityException) {
             }
-            savedVolume = -1
         }
+        savedVolumes.clear()
         if (instance === this) instance = null
         screen?.finish()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -142,17 +144,17 @@ class AlarmService : Service() {
     private fun headphonesConnected(): Boolean =
         getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADPHONES }
 
-    private fun raiseMediaVolume() {
+    /** Raises a stream to at least 80% for the length of the alarm; a louder setting is left alone. */
+    private fun raiseVolume(stream: Int) {
         val am = getSystemService(AudioManager::class.java)
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val now = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val target = (max * 0.8).toInt()
+        val now = am.getStreamVolume(stream)
+        val target = (am.getStreamMaxVolume(stream) * 0.8).toInt()
         if (now < target) {
             try {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-                savedVolume = now
+                am.setStreamVolume(stream, target, 0)
+                savedVolumes[stream] = now
             } catch (_: SecurityException) {
-                // Do Not Disturb can refuse volume changes; the fallback tone uses the alarm stream anyway.
+                // Do Not Disturb can refuse volume changes. For media the tone covers it (mediaMuted).
             }
         }
     }
