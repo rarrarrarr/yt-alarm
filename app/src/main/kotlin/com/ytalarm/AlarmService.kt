@@ -37,6 +37,8 @@ class AlarmService : Service() {
     private var tone: Tone? = null
     // Whether the watchdog wants the tone, even if nothing could be played (Tone retries each second).
     private var toneWanted = false
+    // When the tone last started (elapsedRealtime), while it's on.
+    private var toneSince: Long? = null
     private var focus: AudioFocusRequest? = null
     // Volumes raised while ringing, by stream, to put back on STOP.
     private val savedVolumes = mutableMapOf<Int, Int>()
@@ -110,7 +112,7 @@ class AlarmService : Service() {
     private fun check() {
         val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
         val needed = Rules.toneNeeded(
-            SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced,
+            SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced, toneSince,
         )
         if (needed) startTone() else stopTone()
     }
@@ -176,12 +178,14 @@ class AlarmService : Service() {
 
     /** Plays the tone, or checks it's still heard and moves to the next sound if not (see Tone). */
     private fun startTone() {
+        if (!toneWanted) toneSince = SystemClock.elapsedRealtime()
         toneWanted = true
         tone?.keepPlaying(SystemClock.elapsedRealtime())
     }
 
     private fun stopTone() {
         toneWanted = false
+        toneSince = null
         tone?.stop()
     }
 

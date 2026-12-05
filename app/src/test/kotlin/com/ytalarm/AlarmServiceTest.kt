@@ -66,9 +66,11 @@ class AlarmServiceTest {
 
     /** Lets [seconds] pass on the main thread's clock, with the video playing and reporting each second if [playing]. */
     private fun pass(seconds: Int, playing: Boolean = false, muted: Boolean = false) {
+        // The report comes mid-second, as on a phone: never in the same instant as the watchdog's check.
         repeat(seconds) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             if (playing) AlarmService.videoPosition(PLAYING, ++videoTime, muted)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         }
     }
 
@@ -179,6 +181,24 @@ class AlarmServiceTest {
         screen!!.pause().stop() // Home or the power button
         assertTrue(s.tonePlaying)
         screen!!.start().resume() // back from the notification
+        pass(1, playing = true)
+        assertFalse(s.tonePlaying)
+    }
+
+    // Seen on the emulator: back from Home the video stayed paused, and the tone went quiet
+    // until the 20 s stall check. It must keep going until the video moves.
+    @Test fun backToPausedVideoKeepsTone() {
+        val s = ring()
+        openScreen()
+        pass(5, playing = true)
+        screen!!.pause().stop()
+        pass(5)
+        assertTrue(s.tonePlaying)
+        screen!!.start().resume()
+        repeat(15) {
+            pass(1)
+            assertTrue("second $it back", s.tonePlaying)
+        }
         pass(1, playing = true)
         assertFalse(s.tonePlaying)
     }

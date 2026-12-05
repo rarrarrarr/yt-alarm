@@ -25,7 +25,8 @@ class ToneNeededTest {
         screenVisible: Boolean = true,
         videoFailed: Boolean = false,
         silenced: Boolean = false,
-    ) = Rules.toneNeeded(now, start, lastProgressAt, screenVisible, videoFailed, silenced)
+        toneSince: Long? = null,
+    ) = Rules.toneNeeded(now, start, lastProgressAt, screenVisible, videoFailed, silenced, toneSince)
 
     @Test fun videoPlayingNoTone() = assertFalse(tone())
 
@@ -44,6 +45,17 @@ class ToneNeededTest {
     @Test fun stalledAtLimitNoTone() = assertFalse(tone(now = start + 60_000, lastProgressAt = start + 60_000 - STALL_MS))
 
     @Test fun stalledPastLimit() = assertTrue(tone(now = start + 60_000, lastProgressAt = start + 60_000 - STALL_MS - 1))
+
+    // Back from Home to a paused video: the screen is up and the stall limit isn't reached, but the
+    // tone that started when the screen was left stays on until the video moves again.
+    @Test fun toneStaysUntilVideoMovesAgain() {
+        val now = start + 30_000
+        assertTrue(tone(now = now, lastProgressAt = now - 8_000, toneSince = now - 6_000))
+        assertFalse(tone(now = now, lastProgressAt = now - 500, toneSince = now - 6_000))
+    }
+
+    @Test fun progressAtSameMomentAsToneDoesNotCount() =
+        assertTrue(tone(now = start + 30_000, lastProgressAt = start + 25_000, toneSince = start + 25_000))
 
     // The service sets lastProgressAt = startedAt, so a video that never starts rings the tone after STALL_MS.
     @Test fun videoNeverStarts() {

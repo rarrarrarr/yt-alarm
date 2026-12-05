@@ -92,7 +92,7 @@ class RingActivity : Activity() {
     override fun onStart() {
         super.onStart()
         AlarmService.screenVisible(this, true)
-        web?.evaluateJavascript("window.player && player.playVideo && player.playVideo()", null)
+        web?.evaluateJavascript("window.wantPlay = true; window.player && player.playVideo && player.playVideo()", null)
     }
 
     override fun onResume() {
@@ -111,7 +111,7 @@ class RingActivity : Activity() {
     // Out of sight (Back, Home, power button): the video pauses and the service plays the tone.
     override fun onStop() {
         AlarmService.screenVisible(this, false)
-        web?.evaluateJavascript("window.player && player.pauseVideo && player.pauseVideo()", null)
+        web?.evaluateJavascript("window.wantPlay = false; window.player && player.pauseVideo && player.pauseVideo()", null)
         super.onStop()
     }
 
@@ -128,6 +128,8 @@ class RingActivity : Activity() {
         </head><body><div id="p"></div>
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
+          // Whether the ring screen is showing, so the video should be playing. Set by onStart/onStop.
+          window.wantPlay = true;
           function onYouTubeIframeAPIReady() {
             window.player = new YT.Player('p', {
               videoId: '$id',
@@ -141,6 +143,10 @@ class RingActivity : Activity() {
               if (!player.getPlayerState) return;
               // YouTube may start a video muted even after onReady unmuted it; keep asking.
               if (player.isMuted()) player.unMute();
+              // A single playVideo() when the screen comes back isn't always obeyed (seen on the emulator:
+              // the video stayed paused), so keep asking while it's paused, cued or not started.
+              var s = player.getPlayerState();
+              if (window.wantPlay && (s == -1 || s == 2 || s == 5)) player.playVideo();
               Alarm.position(player.getPlayerState(), player.getCurrentTime(), player.isMuted(), player.getVolume());
             }, 1000);
           }

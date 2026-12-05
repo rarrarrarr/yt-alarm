@@ -39,7 +39,9 @@ object Rules {
 
     /**
      * Whether the alarm tone has to play because the video isn't doing the job; see AlarmService's
-     * watchdog for the reasons. Times are SystemClock.elapsedRealtime() millis.
+     * watchdog for the reasons. Times are SystemClock.elapsedRealtime() millis. [toneSince] is when the
+     * tone started, or null if it's off: once on, it stays on until the video has moved since then,
+     * so coming back to a paused video (after Home, say) doesn't leave a silent gap until the stall check.
      */
     fun toneNeeded(
         now: Long,
@@ -48,10 +50,12 @@ object Rules {
         screenVisible: Boolean,
         videoFailed: Boolean,
         silenced: Boolean,
+        toneSince: Long? = null,
     ): Boolean {
         val noScreen = !screenVisible && now - startedAt > SCREEN_GRACE_MS
         val stalled = now - lastProgressAt > STALL_MS
-        return noScreen || videoFailed || stalled || silenced
+        val notBackYet = toneSince != null && lastProgressAt <= toneSince
+        return noScreen || videoFailed || stalled || silenced || notBackYet
     }
 
     /** Counts as progress only when the player says it's playing and the position has actually moved. */
