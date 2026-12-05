@@ -53,6 +53,14 @@ With `--pin` (emulator only) it sets a PIN and leaves the device locked after th
 
 Before the first unlock after a reboot the video can't play (Android keeps WebView's files locked), so the alarm rings with the tone.
 
+## Working on it with Claude Code
+
+The repo turns on Google's [Android CLI plugin](https://github.com/android/android-cli-plugin) (`.claude/settings.json`), which teaches Claude Code to use the [Android CLI](https://developer.android.com/tools/agents/android-cli) (`android`). After you trust the folder in Claude Code, install the plugin once if it isn't there yet:
+
+```shell
+claude plugin install android-cli@android-cli-plugin --scope project
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
