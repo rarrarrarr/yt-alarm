@@ -29,6 +29,13 @@ android {
     // The UI is Jetpack Compose (docs/compose-plan.md).
     buildFeatures.compose = true
 
+    // Release builds are shrunk and obfuscated by R8; what it must keep is in proguard-rules.pro.
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+
     // Robolectric reads the merged manifest and resources to run the app's components in tests.
     testOptions.unitTests.isIncludeAndroidResources = true
 
