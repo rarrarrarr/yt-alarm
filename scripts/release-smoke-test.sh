@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Checks the release build itself, as R8 shrank it, on the code R8 can break: what libraries reach by
+# reflection, which the unit and device tests (debug builds, no R8) never see. Installs the signed release
+# APK, starts the app from scratch, and checks:
+#
+#   - a video downloads: youtubedl-android unpacks Python (Apache Commons Compress) and reads the video's
+#     details (Jackson), run by WorkManager
+#   - yt-dlp updates itself: the OpenPGP signature check (Bouncy Castle)
+#   - "Test in 10 s" rings and the saved video plays (media3 ExoPlayer)
+#   - the app didn't crash
+#
+#     bash scripts/release-smoke-test.sh
+#
+# Emulator only: it CLEARS THE APP'S DATA (alarm, settings, saved videos) to start from scratch, so Python
+# is unpacked and yt-dlp updated again. Needs the release signing key (README, "Signing") and internet over
+# Wi-Fi, as the emulator has. With more than one device connected, pick one: ANDROID_SERIAL=emulator-5554.
+# Run it before putting a release build on the phone, and on updates to the libraries above.
+set -euo pipefail
+export MSYS_NO_PATHCONV=1 # Git Bash on Windows: don't rewrite the device's paths
+
+cd "$(dirname "$0")/.."
+
+pkg=com.ytalarm
+out="build/release-smoke-test" # Gradle's output and the ring screen's screenshots
+
+adb=adb
+if ! command -v adb >/dev/null; then
+    sdk="${ANDROID_HOME:-${LOCALAPPDATA:-}/Android/Sdk}"
+    adb="$sdk/platform-tools/adb"
+fi
+sh() { "$adb" shell "$@" | tr -d '\r'; }
+log() { sh logcat -d "$@"; }
+
+# Output is searched in a variable, never as "command | grep -q" or "| head": with pipefail, grep or head
+# stopping early makes the command before it fail on the closed pipe, and a match would count as none.
+has() { grep -qE "$1" <<<"$2"; }
+first() { local m; m=$(grep -oE "$1" <<<"$2" || true); echo "${m%%$'\n'*}"; }
+
+failed=""
+fail() { echo "  FAIL: $*"; failed=1; }
+ok() { echo "  ok: $*"; }
+
+screen() { # the screen's UI as XML
+    sh uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || true
+    sh cat /data/local/tmp/smoke.xml
+}
+
+tap() { # taps the first element whose text matches the regex; fails if there's none
+    local el b
+    el=$(first "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" "$(screen)")
+    b=$(first '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$el" | tr '[],' '   ')
+    [ -n "$b" ] || return 1
+    set -- $b
+    sh input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+
+wait_for() { # seconds, then a command; true once the command succeeds
+    local secs=$1
+    shift
+    for _ in $(seq "$secs"); do
+        "$@" && return 0
+        sleep 1
+    done
+    return 1
+}
+
+worker_done() { has "Worker result .*class=$pkg\\.$1" "$(log -s WM-WorkerWrapper)"; }
+top_activity() { first 'topResumedActivity=[^ ]+ [^ ]+ [^ ]+' "$(sh dumpsys activity activities)"; }
+ringing() { has RingActivity "$(top_activity)"; }
+open_app() { sh am start -n $pkg/.MainActivity >/dev/null 2>&1; }
+
+if [ "$(sh getprop ro.kernel.qemu)" != 1 ] && [ "$(sh getprop ro.boot.qemu)" != 1 ]; then
+    echo "Not an emulator. This clears the app's data (alarm, settings, saved videos): emulator only."
+    exit 1
+fi
+
+echo "Installing the release build..."
+mkdir -p "$out"
+if ! ./gradlew -q installRelease >"$out/gradle.log" 2>&1; then
+    cat "$out/gradle.log"
+    echo "Couldn't install. Without the signing key there's no installRelease (README, \"Signing\");"
+    echo "an emulator with a build signed by another key needs: adb uninstall $pkg"
+    exit 1
+fi
+version=$(first 'versionName=[^ ]+' "$(sh dumpsys package $pkg)")
+version=${version#versionName=}
+echo "Testing $version."
+
+echo "Clearing the app's data and starting it..."
+sh pm clear $pkg >/dev/null
+sh pm grant $pkg android.permission.POST_NOTIFICATIONS
+# Display over other apps, so the test alarm opens the ring screen rather than a banner.
+sh appops set $pkg SYSTEM_ALERT_WINDOW allow
+"$adb" logcat -c
+"$adb" logcat -b crash -c
+open_app
+
+echo "Waiting for the yt-dlp check and the wake-up video's download (up to 5 minutes)..."
+wait_for 300 worker_done YtDlpCheckWorker || fail "the yt-dlp check never finished"
+wait_for 300 worker_done DownloadWorker || fail "the download never finished (no Wi-Fi?)"
+workers=$(log -s WM-WorkerWrapper)
+if has "threw an exception" "$workers"; then
+    fail "a worker crashed:"
+    grep -A12 "threw an exception" <<<"$workers" | sed 's/^/    /'
+fi
+
+echo "Checking the main screen..."
+open_app
+sleep 3
+main=$(screen)
+saved=$(first 'text="Saved for offline[^"]*"' "$main")
+if [ -n "$saved" ]; then
+    ok "the video was saved ($(cut -d'"' -f2 <<<"$saved"))"
+else
+    fail "the video wasn't saved. The screen says:"
+    grep -oE 'text="[^"]+"' <<<"$main" | cut -d'"' -f2 | sed 's/^/    /'
+fi
+
+echo "Checking yt-dlp in Settings..."
+if tap Settings; then
+    sleep 2
+    sh input swipe 540 1800 540 400 300 # down to yt-dlp, near the end
+    sleep 1
+    ytdlp=$(first 'text="yt-dlp [^"]*"' "$(screen)" | cut -d'"' -f2 | sed 's/&#10;/\n/g')
+    sed 's/^/    /' <<<"$ytdlp"
+    if [ -z "$ytdlp" ]; then
+        fail "couldn't find yt-dlp's status in Settings"
+    elif has "couldn't be verified|Update failed|Couldn't check" "$ytdlp"; then
+        fail "the yt-dlp update failed"
+    elif has '^Updated ' "$ytdlp"; then
+        ok "yt-dlp updated, signature checked"
+    else
+        echo "  NOT CHECKED: no newer yt-dlp than the app's own, so the signature check didn't run."
+    fi
+    sh input keyevent BACK
+    sleep 2
+else
+    fail "couldn't open Settings"
+fi
+
+echo "Ringing with \"Test in 10 s\"..."
+"$adb" logcat -c
+if tap "Test in 10 s"; then
+    if wait_for 30 ringing; then
+        sleep 5 # let the video start
+        "$adb" exec-out screencap -p >"$out/ring-1.png"
+        sleep 3
+        "$adb" exec-out screencap -p >"$out/ring-2.png"
+        played=$(log)
+        if ! has 'ExoPlayerImpl: Init' "$played"; then
+            fail "the saved video's player didn't start (streaming instead?)"
+        elif has 'PlaybackException|ExoPlayerImplInternal: Playback error' "$played"; then
+            fail "the player reported an error:"
+            grep -E 'PlaybackException|Playback error' <<<"$played" | sed 's/^/    /'
+        elif cmp -s "$out/ring-1.png" "$out/ring-2.png"; then
+            fail "the picture didn't change in 3 s: the video isn't playing ($out/)"
+        else
+            ok "the saved video plays (frames 3 s apart differ: $out/)"
+        fi
+        tap STOP || sh am force-stop $pkg
+    else
+        fail "the ring screen didn't open; showing: $(top_activity)"
+        sh am force-stop $pkg
+    fi
+else
+    fail "couldn't find \"Test in 10 s\""
+fi
+
+echo "Checking for crashes..."
+crash=$(log -b crash)
+crash=$(grep -A20 "Process: $pkg" <<<"$crash" || true)
+if [ -n "$crash" ]; then
+    fail "the app crashed:"
+    sed 's/^/    /' <<<"$crash"
+else
+    ok "no crashes"
+fi
+
+if [ -n "$failed" ]; then
+    echo "FAIL: $version, see above. R8 problems show as missing classes or constructors: add a keep rule"
+    echo "to app/proguard-rules.pro (mapping: mappings/$version-mapping.txt)."
+    exit 1
+fi
+echo "PASS: $version"

@@ -105,6 +105,8 @@ class YtDlpUpdater(
     /** An update that was found but failed a check. */
     class Unverified(message: String) : Exception(message)
 
+    override fun installed(): String = installedVersion(c)
+
     override fun update(channel: YtDlpChannel): Boolean = synchronized(YtDlpUpdater) {
         try {
             install(channel)

@@ -130,6 +130,35 @@ class DownloadsTest {
         assertEquals(3, d.formats.size)
     }
 
+    /**
+     * On a fresh install the weekly check runs alongside the first download: it installs the newest stable while
+     * the bundled yt-dlp fails. The download's own update then finds nothing newer, and must still try that
+     * stable before going on to nightly.
+     */
+    @Test fun stableInstalledMeanwhileIsTriedBeforeNightly() {
+        VideoLibrary.add(app, id)
+        val u = object : YtDlpUpdates {
+            var version = "2025.11.12" // the bundled one, which fails
+            val asked = mutableListOf<YtDlpChannel>()
+            override fun installed() = version
+            override fun update(channel: YtDlpChannel): Boolean {
+                asked += channel
+                return channel == YtDlpChannel.NIGHTLY
+            }
+        }
+        val d = object : Downloader by FakeDownloader() {
+            override fun info(id: String): Downloader.Info {
+                if (u.version == "2025.11.12") {
+                    u.version = "2026.12.06" // the weekly check installs stable while this one fails
+                    throw Exception("HTTP Error 403: Forbidden")
+                }
+                return Downloader.Info("A title", "A channel", 60)
+            }
+        }
+        assertEquals(Outcome.SAVED, save(d, u))
+        assertEquals(listOf(YtDlpChannel.STABLE), u.asked) // never got as far as nightly
+    }
+
     @Test fun stillFailingMarksFailedWithYtDlpsError() {
         VideoLibrary.add(app, id)
         val u = FakeUpdates(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY)

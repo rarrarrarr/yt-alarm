@@ -110,6 +110,7 @@ object Downloads {
         onProgress: (Int) -> Unit = {},
     ): Outcome {
         var error: Exception? = null
+        var tried = updates.installed()
         for (channel in listOf(null, YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY)) {
             if (VideoLibrary.get(c, id) == null) return Outcome.GONE
             if (channel != null) {
@@ -118,7 +119,12 @@ object Downloads {
                 } catch (_: Exception) {
                     false
                 }
-                if (!updated) continue // the same yt-dlp would fail the same way
+                // Nothing newer to install, but another job (the weekly check, or another video's download) may
+                // have installed one since the last try: on a fresh install the first check runs alongside the
+                // first download. Skipping it would go on to nightly with a stable that was never tried.
+                val now = updates.installed()
+                if (!updated && (now == null || now == tried)) continue // the same yt-dlp would fail the same way
+                tried = now
             }
             try {
                 return attempt(c, id, downloader, height, onProgress)

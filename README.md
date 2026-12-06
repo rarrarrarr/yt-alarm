@@ -87,6 +87,14 @@ bash scripts/reboot-test.sh
 
 With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone, and with the ring screen showing its buttons. It removes the PIN afterwards.
 
+The tests above run debug builds, which R8 doesn't shrink. R8 can break code that libraries reach by reflection, which shows only in the release build, so check that build itself before putting it on the phone, and after updating youtubedl-android, media3, WorkManager or Bouncy Castle. It clears the app's data, so it runs on the emulator only, and needs the signing key:
+
+```shell
+bash scripts/release-smoke-test.sh
+```
+
+It installs the release APK, then checks a video downloads (unpacking Python, reading the video's details), yt-dlp updates with its signature checked, "Test in 10 s" plays the saved video, and nothing crashed. When it fails on a missing class or constructor, add a keep rule to `app/proguard-rules.pro`; `mappings/` has the build's mapping file to read the stack trace.
+
 ## Signing
 
 Without a key, `assembleRelease` makes unsigned APKs (`app-arm64-v8a-release-unsigned.apk` and the x86_64 one) and debug builds use the SDK's debug key. To sign with your own key, make one once, outside the repo, and keep it backed up: an update installs only if it's signed with the same key, so losing it means uninstalling the app (and its alarm and saved videos) to install a new build.

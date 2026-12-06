@@ -30,6 +30,9 @@ enum class YtDlpChannel { STABLE, NIGHTLY }
 fun interface YtDlpUpdates {
     /** Installs the newest yt-dlp from [channel] if it's newer than the one installed; returns whether it did. */
     fun update(channel: YtDlpChannel): Boolean
+
+    /** The installed yt-dlp's version, or null if unknown. */
+    fun installed(): String? = null
 }
 
 /**
