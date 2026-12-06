@@ -24,9 +24,23 @@ class AlarmReceiver : BroadcastReceiver() {
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
+        // It's exported, so any app can send it an intent naming it directly. These actions only the system can
+        // send; anything else is ignored.
+        if (intent.action !in ACTIONS) return
         AlarmScheduler.scheduleNext(c)
         AlarmScheduler.restoreSnooze(c)
         // After an app update: the old video setting has just moved into the list, to be saved.
         Downloads.queueAll(c)
+    }
+
+    companion object {
+        /** The manifest's intent filter for this receiver. */
+        val ACTIONS = setOf(
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED, // "android.intent.action.TIME_SET"
+        )
     }
 }

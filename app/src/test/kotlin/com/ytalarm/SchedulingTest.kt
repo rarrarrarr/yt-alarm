@@ -106,6 +106,15 @@ class SchedulingTest {
         assertNull(am.nextAlarmClock)
     }
 
+    /** It's exported: an intent another app sends it, with no action or another one, must do nothing. */
+    @Test fun bootReceiverIgnoresOtherActions() {
+        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
+        BootReceiver().onReceive(app, Intent())
+        BootReceiver().onReceive(app, Intent("com.example.SPOOF"))
+        assertNull(am.nextAlarmClock)
+    }
+
     @Test fun bootWhenDisabledSchedulesNothing() {
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertNull(shadowOf(am).peekNextScheduledAlarm())
@@ -123,13 +132,7 @@ class SchedulingTest {
 
     /** The manifest must keep sending these to BootReceiver, or the alarm is silently lost. */
     @Test fun bootReceiverIsRegistered() {
-        for (action in listOf(
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED,
-            Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_TIME_CHANGED,
-        )) {
+        for (action in BootReceiver.ACTIONS) {
             val found = app.packageManager.queryBroadcastReceivers(Intent(action).setPackage(app.packageName), 0)
             assertEquals(action, listOf(BootReceiver::class.java.name), found.map { it.activityInfo.name })
         }
