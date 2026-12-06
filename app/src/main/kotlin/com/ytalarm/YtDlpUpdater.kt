@@ -150,18 +150,21 @@ class YtDlpUpdater(
         } finally {
             tmp.delete()
         }
-        prefs(c).edit()
-            .putString(VERSION, name)
-            .putString(CHANNEL, channel.name.lowercase())
-            .putLong(UPDATED, System.currentTimeMillis())
-            .putLong(CHECKED, System.currentTimeMillis())
-            .remove(PROBLEM)
-            .commit()
+        prefs(c).save {
+            putString(VERSION, name)
+            putString(CHANNEL, channel.name.lowercase())
+            putLong(UPDATED, System.currentTimeMillis())
+            putLong(CHECKED, System.currentTimeMillis())
+            remove(PROBLEM)
+        }
         return true
     }
 
     private fun record(problem: String?) {
-        prefs(c).edit().putLong(CHECKED, System.currentTimeMillis()).putString(PROBLEM, problem).commit()
+        prefs(c).save {
+            putLong(CHECKED, System.currentTimeMillis())
+            putString(PROBLEM, problem)
+        }
     }
 
     companion object {
@@ -210,7 +213,11 @@ class YtDlpUpdater(
             val installed = prefs(c).getString(VERSION, null) ?: return
             if (!Rules.isNewerYtDlp(BUNDLED, installed)) return
             File(libraryDir(c), BIN).delete()
-            prefs(c).edit().remove(VERSION).remove(CHANNEL).remove(UPDATED).commit()
+            prefs(c).save {
+                remove(VERSION)
+                remove(CHANNEL)
+                remove(UPDATED)
+            }
         }
 
         /** Checks weekly for a stable release (YtDlpCheckWorker). Only while unlocked: see Downloads. */

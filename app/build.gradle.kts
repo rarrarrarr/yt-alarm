@@ -160,6 +160,8 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
     implementation(libs.activity.compose)
+    // Kotlin helpers for Android's own classes, such as String.toUri().
+    implementation(libs.core.ktx)
     // Runs a screen's refresh only while it's showing.
     implementation(libs.lifecycle.runtime.compose)
     // Checks the signature on yt-dlp updates (YtDlpUpdater).

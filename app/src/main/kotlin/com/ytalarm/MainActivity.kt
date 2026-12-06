@@ -7,7 +7,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -57,12 +56,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 class MainActivity : ComponentActivity() {
@@ -277,16 +277,16 @@ private fun permissionProblem(c: Context): Pair<String, Intent>? {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
         Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() ->
             "Allow full-screen alerts, or the alarm only shows as a small banner." to
-                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$pkg"))
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$pkg".toUri())
         !AlarmScheduler.canScheduleExact(c) -> "Allow alarms & reminders, or the alarm can't be set." to
-            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$pkg"))
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$pkg".toUri())
         !Settings.canDrawOverlays(c) ->
             "Allow display over other apps, or the alarm only rings as a banner while you're using the phone." to
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$pkg".toUri())
         !c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg) ->
             "Set battery use to unrestricted, or the phone may put the app to sleep and skip the alarm." to
                 @SuppressLint("BatteryLife")
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg"))
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$pkg".toUri())
         DoNotDisturb.blocksAlarms(c) ->
             "Do Not Disturb is set to block alarms, so it would silence this one too. Let alarms through." to
                 Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)

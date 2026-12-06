@@ -48,7 +48,10 @@ object AlarmScheduler {
     private fun moveVideoSetting(c: Context, prefs: SharedPreferences) {
         val id = prefs.getString("video", null) ?: DEFAULT_VIDEO
         VideoLibrary.add(c, id)
-        prefs.edit().putString("wake_video", id).remove("video").commit()
+        prefs.save {
+            putString("wake_video", id)
+            remove("video")
+        }
     }
 
     fun isEnabled(c: Context) = prefs(c).getBoolean("enabled", false)
@@ -91,30 +94,30 @@ object AlarmScheduler {
     fun setVideo(c: Context, id: String) {
         val p = prefs(c)
         VideoLibrary.add(c, id)
-        p.edit().putString("wake_video", id).commit()
+        p.save { putString("wake_video", id) }
     }
 
     fun setSaveVideos(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("save_videos", on).commit()
+        prefs(c).save { putBoolean("save_videos", on) }
     }
 
     fun setQuality(c: Context, height: Int) {
-        prefs(c).edit().putInt("quality", height).commit()
+        prefs(c).save { putInt("quality", height) }
     }
 
     fun setWifiOnly(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("wifi_only", on).commit()
+        prefs(c).save { putBoolean("wifi_only", on) }
     }
 
     fun setShuffle(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("shuffle", on).commit()
+        prefs(c).save { putBoolean("shuffle", on) }
     }
 
     /** Puts saved video [id] in the shuffle or leaves it out; returns false if it's the last one in and can't leave. */
     fun setInShuffle(c: Context, id: String, on: Boolean): Boolean {
         val excluded = shuffleExcluded(c)
         if (!on && !Rules.canLeaveShuffle(id, VideoLibrary.savedIds(c), excluded)) return false
-        prefs(c).edit().putStringSet("shuffle_excluded", if (on) excluded - id else excluded + id).commit()
+        prefs(c).save { putStringSet("shuffle_excluded", if (on) excluded - id else excluded + id) }
         return true
     }
 
@@ -134,13 +137,16 @@ object AlarmScheduler {
     fun deleteVideo(c: Context, id: String): Boolean {
         if (!canDelete(c, id)) return false
         VideoLibrary.remove(c, id)
-        val e = prefs(c).edit().putStringSet("shuffle_excluded", shuffleExcluded(c) - id)
-        if (wakeVideo(c) == id) {
-            val rest = VideoLibrary.all(c)
-            val next = rest.firstOrNull { it.state == VideoLibrary.State.SAVED } ?: rest.first()
-            e.putString("wake_video", next.id)
+        val excluded = shuffleExcluded(c)
+        val wake = wakeVideo(c)
+        prefs(c).save {
+            putStringSet("shuffle_excluded", excluded - id)
+            if (wake == id) {
+                val rest = VideoLibrary.all(c)
+                val next = rest.firstOrNull { it.state == VideoLibrary.State.SAVED } ?: rest.first()
+                putString("wake_video", next.id)
+            }
         }
-        e.commit()
         return true
     }
 
@@ -165,28 +171,31 @@ object AlarmScheduler {
                 null
             }
             ?: wakeVideo(c)
-        p.edit().remove("replay_video").putString("last_played", id).commit()
+        p.save {
+            remove("replay_video")
+            putString("last_played", id)
+        }
         return id
     }
 
     fun setSnoozeMinutes(c: Context, minutes: Int) {
-        prefs(c).edit().putInt("snooze_minutes", minutes).commit()
+        prefs(c).save { putInt("snooze_minutes", minutes) }
     }
 
     fun setWalkToStop(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("walk_to_stop", on).commit()
+        prefs(c).save { putBoolean("walk_to_stop", on) }
     }
 
     fun setWalkEscape(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("walk_escape", on).commit()
+        prefs(c).save { putBoolean("walk_escape", on) }
     }
 
     fun setWalkToSnooze(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("walk_to_snooze", on).commit()
+        prefs(c).save { putBoolean("walk_to_snooze", on) }
     }
 
     fun setWalkSteps(c: Context, steps: Int) {
-        prefs(c).edit().putInt("walk_steps", steps).commit()
+        prefs(c).save { putInt("walk_steps", steps) }
     }
 
     /**
@@ -196,9 +205,10 @@ object AlarmScheduler {
     fun snooze(c: Context, video: String? = null): Long {
         val at = System.currentTimeMillis() + snoozeMinutes(c) * 60_000L
         // The video that was ringing, so the snooze replays it rather than shuffling to another.
-        val e = prefs(c).edit().putLong("snooze_until", at)
-        if (video != null) e.putString("snooze_video", video) else e.remove("snooze_video")
-        e.commit()
+        prefs(c).save {
+            putLong("snooze_until", at)
+            if (video != null) putString("snooze_video", video) else remove("snooze_video")
+        }
         setAt(c, at, SNOOZE)
         return at
     }
@@ -219,9 +229,11 @@ object AlarmScheduler {
         if (at == 0L || at > System.currentTimeMillis() + 1000) return
         val p = prefs(c)
         val video = p.getString("snooze_video", null)
-        val e = p.edit().remove("snooze_until").remove("snooze_video")
-        if (video != null) e.putString("replay_video", video)
-        e.commit()
+        p.save {
+            remove("snooze_until")
+            remove("snooze_video")
+            if (video != null) putString("replay_video", video)
+        }
     }
 
     /** Cancels a snoozed alarm that hasn't rung yet. */
@@ -231,17 +243,24 @@ object AlarmScheduler {
     }
 
     private fun clearSnooze(c: Context) {
-        prefs(c).edit().remove("snooze_until").remove("snooze_video").commit()
+        prefs(c).save {
+            remove("snooze_until")
+            remove("snooze_video")
+        }
     }
 
     /** Saves the daily time and schedules its next occurrence; returns when that is. */
     fun enable(c: Context, hour: Int, minute: Int): Long {
-        prefs(c).edit().putBoolean("enabled", true).putInt("hour", hour).putInt("minute", minute).commit()
+        prefs(c).save {
+            putBoolean("enabled", true)
+            putInt("hour", hour)
+            putInt("minute", minute)
+        }
         return scheduleNext(c)
     }
 
     fun disable(c: Context) {
-        prefs(c).edit().putBoolean("enabled", false).commit()
+        prefs(c).save { putBoolean("enabled", false) }
         alarmManager(c).cancel(firePending(c, DAILY))
         // Turning the alarm off also cancels a snoozed one.
         cancelSnooze(c)
