@@ -26,11 +26,8 @@ cd "$(dirname "$0")/.."
 pkg=com.ytalarm
 out="build/release-smoke-test" # Gradle's output and the ring screen's screenshots
 
-adb=adb
-if ! command -v adb >/dev/null; then
-    sdk="${ANDROID_HOME:-${LOCALAPPDATA:-}/Android/Sdk}"
-    adb="$sdk/platform-tools/adb"
-fi
+. scripts/lib.sh
+find_adb
 sh() { "$adb" shell "$@" | tr -d '\r'; }
 log() { sh logcat -d "$@"; }
 
@@ -78,7 +75,8 @@ ytdlp_status() { # Settings' yt-dlp lines, from the main screen; goes back to it
     sleep 2
     sh input swipe 540 1800 540 400 300 # down to yt-dlp, near the end
     sleep 1
-    text=$(first 'text="yt-dlp [^"]*"' "$(screen)" | cut -d'"' -f2 | sed 's/&#10;/\n/g')
+    text=$(first 'text="yt-dlp [^"]*"' "$(screen)" | cut -d'"' -f2)
+    text=${text//&#10;/$'\n'} # the XML's line breaks (sed's \n works with GNU sed only)
     sh input keyevent BACK
     sleep 2
     echo "$text"

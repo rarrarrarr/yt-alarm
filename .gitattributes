@@ -1,0 +1,16 @@
+# Line endings, the same wherever the repo is checked out: Windows, macOS, Linux, CI and Dependabot. A repo's own
+# .gitattributes travels with it, unlike personal settings (core.autocrlf, ~/.gitattributes).
+
+# Text files: LF in the repo and in the working tree. text=auto leaves binary files alone.
+* text=auto eol=lf
+
+# Shell scripts stop working with CRLF ("bash\r: No such file or directory"), so they're LF even where
+# core.autocrlf would check out CRLF.
+/gradlew text eol=lf
+*.sh text eol=lf
+
+# Batch files want CRLF: cmd.exe can misread labels and goto with LF. Gradle's wrapper task writes gradlew.bat with
+# CRLF, and so do Dependabot's wrapper updates; text=auto keeps a file committed with CRLF as it is.
+*.bat text=auto eol=crlf
+
+*.jar binary

@@ -21,12 +21,12 @@ cd "$(dirname "$0")/.."
 pin=""
 [ "${1:-}" = --pin ] && pin=1357
 
-adb=adb
-if ! command -v adb >/dev/null; then
-    sdk="${ANDROID_HOME:-${LOCALAPPDATA:-}/Android/Sdk}"
-    adb="$sdk/platform-tools/adb"
-fi
+. scripts/lib.sh
+find_adb
 sh() { "$adb" shell "$@" | tr -d '\r'; }
+# Output is searched in a variable, never as "command | grep -q": with pipefail, grep -q stopping at its first match
+# makes the command fail on the closed pipe, and a match would count as none.
+has() { grep -qE "$1" <<<"$2"; }
 
 instrument() { # phase, then extra "-e name value" arguments
     local phase=$1 out
@@ -77,7 +77,7 @@ if [ -n "$pin" ]; then
     echo "Setting PIN $pin..."
     disabled=$(sh locksettings get-disabled)
     sh locksettings set-disabled false >/dev/null
-    if ! sh locksettings set-pin "$pin" | grep -q "set to"; then
+    if ! has "set to" "$(sh locksettings set-pin "$pin")"; then
         [ "$disabled" = true ] && sh locksettings set-disabled true >/dev/null
         echo "Couldn't set a PIN: the device has a lock of its own. Use --pin on the emulator only."
         exit 1
@@ -87,7 +87,8 @@ if [ -n "$pin" ]; then
 fi
 
 echo "Setting the daily alarm..."
-instrument before "${ahead[@]}"
+# ${a[@]+...}: an empty array is "unbound" to set -u in bash 3.2 (macOS).
+instrument before ${ahead[@]+"${ahead[@]}"}
 # Whether a saved video should play when it rings (RebootDeviceTest reports it), or the tone.
 expect=$(grep -o 'expect=[a-z]*' <<<"$last_out" | head -1 | cut -d= -f2)
 
@@ -99,7 +100,7 @@ echo "Booted."
 failed=""
 if [ -n "$pin" ]; then
     echo "Still locked, never unlocked since the reboot. Checking the alarm is set..."
-    if sh dumpsys alarm | grep -qE 'origWhen [0-9]+ whenElapsed -?[0-9]+ com\.ytalarm\}'; then
+    if has 'origWhen [0-9]+ whenElapsed -?[0-9]+ com\.ytalarm\}' "$(sh dumpsys alarm)"; then
         echo "  set."
     else
         echo "  NOT set: the app didn't set its alarm before the first unlock."
@@ -108,7 +109,7 @@ if [ -n "$pin" ]; then
     echo "Waiting for it to ring (up to 5 minutes)..."
     rang=""
     for _ in $(seq 60); do
-        if sh dumpsys activity services com.ytalarm | grep -q 'ServiceRecord.*AlarmService'; then
+        if has 'ServiceRecord.*AlarmService' "$(sh dumpsys activity services com.ytalarm)"; then
             rang=1
             break
         fi
@@ -140,7 +141,7 @@ if [ -n "$pin" ]; then
         # check it drew its buttons over the lock screen.
         # /data/local/tmp: the shared storage (/sdcard) is locked until the first unlock.
         sh uiautomator dump /data/local/tmp/ring.xml >/dev/null 2>&1 || true
-        if sh cat /data/local/tmp/ring.xml | grep -q 'text="Snooze [0-9]* min"'; then
+        if has 'text="Snooze [0-9]* min"' "$(sh cat /data/local/tmp/ring.xml)"; then
             echo "  The ring screen shows its buttons."
         else
             echo "  The ring screen did NOT show its buttons."

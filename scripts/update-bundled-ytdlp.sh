@@ -15,6 +15,14 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+. scripts/lib.sh
+
+for tool in curl gpg unzip; do
+    if ! command -v $tool >/dev/null; then
+        echo "Needs $tool (macOS: brew install gnupg for gpg; Linux: your package manager)."
+        exit 1
+    fi
+done
 
 fingerprint=AC0CBBE6848D6A873464AF4E57CF65933B5A7581
 key=app/src/main/res/raw/ytdlp_signing_key.asc
@@ -55,7 +63,7 @@ fi
 echo "Checking the checksum and the version inside..."
 sums=$(cat "$work/SHA2-256SUMS")
 sha=$(grep -E '^[0-9a-f]{64}  yt-dlp$' <<<"$sums" | cut -d' ' -f1 || true)
-if [ -z "$sha" ] || [ "$(sha256sum "$work/yt-dlp" | cut -d' ' -f1)" != "$sha" ]; then
+if [ -z "$sha" ] || [ "$(sha256_of "$work/yt-dlp")" != "$sha" ]; then
     echo "yt-dlp doesn't have the checksum SHA2-256SUMS lists. Nothing changed."
     exit 1
 fi
