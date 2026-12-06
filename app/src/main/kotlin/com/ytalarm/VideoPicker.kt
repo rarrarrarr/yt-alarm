@@ -215,7 +215,7 @@ private fun PickerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Thumbnail(e.id, 72.dp, 40.dp)
+        Thumbnail(e, 72.dp, 40.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 VideoText.title(e), color = if (pickable) Palette.Text else Palette.TextDim, fontSize = 15.sp,

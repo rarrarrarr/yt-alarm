@@ -71,7 +71,7 @@ fun VideoCard(modifier: Modifier = Modifier) {
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Thumbnail(s.wake.id, 96.dp, 54.dp)
+                Thumbnail(s.wake, 96.dp, 54.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(VideoText.title(s.wake), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(VideoText.byline(s.wake), color = Palette.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -230,13 +231,21 @@ fun AlarmBadge(modifier: Modifier = Modifier) = Text(
     color = Palette.OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium,
 )
 
-/** The video's saved thumbnail with rounded corners, or a grey box until there is one. Read off the main thread. */
+/** Marks a shown thumbnail image, for tests: it has no description (the title next to it says what it is). */
+internal const val THUMBNAIL_TAG = "thumbnail"
+
+/**
+ * The video's saved thumbnail with rounded corners, or a grey box until there is one. Read off the main thread,
+ * and again when the video's entry says its files changed (saved, saved again, or gone), not only when the
+ * video does: a video added here has no thumbnail until its download finishes.
+ */
 @Composable
-fun Thumbnail(id: String, width: Dp, height: Dp, modifier: Modifier = Modifier) {
+fun Thumbnail(video: VideoLibrary.Entry, width: Dp, height: Dp, modifier: Modifier = Modifier) {
+    val id = video.id
     val context = LocalContext.current
     // Previews have no files to read: the grey box.
     val preview = LocalInspectionMode.current
-    val image by produceState<ImageBitmap?>(null, id) {
+    val image by produceState<ImageBitmap?>(null, id, video.thumb, video.savedAt) {
         if (preview) return@produceState
         value = withContext(Dispatchers.IO) {
             val f = File(VideoFiles.dir(context, id), VideoFiles.THUMB)
@@ -244,7 +253,7 @@ fun Thumbnail(id: String, width: Dp, height: Dp, modifier: Modifier = Modifier) 
         }
     }
     Box(modifier.size(width, height).clip(RoundedCornerShape(6.dp)).background(Palette.Placeholder)) {
-        image?.let { Image(it, contentDescription = null, Modifier.size(width, height), contentScale = ContentScale.Crop) }
+        image?.let { Image(it, contentDescription = null, Modifier.size(width, height).testTag(THUMBNAIL_TAG), contentScale = ContentScale.Crop) }
     }
 }
 
@@ -308,7 +317,7 @@ private fun RowsPreview() = PreviewFrame {
     SectionDivider()
     SectionHeader("Offline video")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Thumbnail("none", 56.dp, 32.dp)
+        Thumbnail(VideoLibrary.Entry("none"), 56.dp, 32.dp)
         Text("A video title", Modifier.weight(1f), fontSize = 15.sp)
         AlarmBadge()
     }

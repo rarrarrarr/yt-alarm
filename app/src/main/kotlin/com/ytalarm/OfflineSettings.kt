@@ -167,7 +167,7 @@ private fun SavedVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Thumbnail(e.id, 56.dp, 32.dp)
+        Thumbnail(e, 56.dp, 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(VideoText.title(e), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
