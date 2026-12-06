@@ -2,14 +2,9 @@ package com.ytalarm
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.UserManager
-import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -17,41 +12,49 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import androidx.media3.ui.PlayerView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.R as MR
 
 /**
  * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)
  * is AlarmService: leaving this screen without STOP doesn't end it. A saved video's sound carries on;
  * a streamed one pauses and the tone plays instead.
+ *
+ * The activity makes the player view or WebView and runs its lifecycle; RingScreen (Compose) only lays it
+ * out with the buttons.
  */
-class RingActivity : AppCompatActivity() {
+class RingActivity : ComponentActivity() {
     private var web: WebView? = null
     private var playerView: PlayerView? = null
-    private lateinit var stop: MaterialButton
-    private lateinit var snooze: MaterialButton
-    private val handler = Handler(Looper.getMainLooper())
-
-    /** Walk to stop: keeps STOP disabled, showing the steps left, until they're walked. */
-    private val updateStop = object : Runnable {
-        override fun run() {
-            // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work.
-            val left = AlarmService.instance?.stepsLeft ?: 0
-            stop.isEnabled = left == 0
-            stop.text = when (left) {
-                0 -> "STOP"
-                1 -> "Walk 1 more step"
-                else -> "Walk $left more steps"
-            }
-            stop.textSize = if (left == 0) 28f else 20f
-            snooze.isEnabled = AlarmService.instance?.snoozeAllowed ?: true
-            handler.postDelayed(this, 250)
-        }
-    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,82 +106,35 @@ class RingActivity : AppCompatActivity() {
             AlarmService.videoFailed()
             null
         }
-        val content: View = playerView ?: web ?: TextView(this).apply {
-            text = "The video can't play, so the alarm tone is playing."
-            textSize = 20f
-            setTextColor(Ui.TEXT)
-            setPadding(Ui.dp(this@RingActivity, 24), 0, Ui.dp(this@RingActivity, 24), 0)
-            gravity = Gravity.CENTER
-        }
-
-        stop = ringButton(filled = true).apply {
-            text = "STOP"
-            textSize = 28f
-            letterSpacing = 0.05f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setOnClickListener {
-                // Disabled until the steps are walked, but a click can still be sent (accessibility tools).
-                if ((AlarmService.instance?.stepsLeft ?: 0) > 0) return@setOnClickListener
-                AlarmService.stop(this@RingActivity)
-                finish()
+        val content: View? = playerView ?: web
+        val snoozeMinutes = AlarmScheduler.snoozeMinutes(this)
+        setContent {
+            YtAlarmTheme {
+                RingScreen(
+                    content = content,
+                    snoozeMinutes = snoozeMinutes,
+                    onStop = {
+                        // Disabled until the steps are walked, but a click can still be sent (accessibility tools).
+                        if ((AlarmService.instance?.stepsLeft ?: 0) == 0) {
+                            AlarmService.stop(this)
+                            finish()
+                        }
+                    },
+                    onSnooze = {
+                        // Disabled until the steps are walked (if it needs them), but a click can still be sent.
+                        if (AlarmService.instance?.snoozeAllowed != false) {
+                            AlarmService.snooze(this)
+                            finish()
+                        }
+                    },
+                )
             }
         }
-        snooze = ringButton(filled = false).apply {
-            text = "Snooze ${AlarmScheduler.snoozeMinutes(this@RingActivity)} min"
-            textSize = 20f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setOnClickListener {
-                // Disabled until the steps are walked (if it needs them), but a click can still be sent.
-                if (AlarmService.instance?.snoozeAllowed == false) return@setOnClickListener
-                AlarmService.snooze(this@RingActivity)
-                finish()
-            }
-        }
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(Ui.dp(this@RingActivity, 16), Ui.dp(this@RingActivity, 16), Ui.dp(this@RingActivity, 16), Ui.dp(this@RingActivity, 28))
-            addView(snooze, LinearLayout.LayoutParams(0, Ui.dp(this@RingActivity, 84), 1f))
-            addView(stop, LinearLayout.LayoutParams(0, Ui.dp(this@RingActivity, 84), 1f).apply {
-                marginStart = Ui.dp(this@RingActivity, 12)
-            })
-        }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            fitsSystemWindows = true
-            addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        })
     }
-
-    /**
-     * STOP (M3 filled, in the accent) or Snooze (M3 outlined, on the card colour), as in the mockups. While walk
-     * to stop keeps one off it turns dark, but its words stay readable (M3's disabled 38% would be too faint for
-     * "Walk 12 more steps" half asleep).
-     */
-    private fun ringButton(filled: Boolean): MaterialButton =
-        (if (filled) MaterialButton(this) else MaterialButton(this, null, MR.attr.materialButtonOutlinedStyle)).apply {
-            insetTop = 0
-            insetBottom = 0
-            cornerRadius = Ui.dp(this@RingActivity, 20)
-            val off = intArrayOf(-android.R.attr.state_enabled)
-            backgroundTintList = ColorStateList(
-                arrayOf(off, intArrayOf()),
-                intArrayOf(Ui.SURFACE, if (filled) Ui.ACCENT else Ui.SURFACE),
-            )
-            setTextColor(ColorStateList(arrayOf(off, intArrayOf()), intArrayOf(Ui.TEXT_DIM, if (filled) Ui.ON_ACCENT else Ui.TEXT)))
-            strokeWidth = Ui.dp(this@RingActivity, 1)
-            strokeColor = ColorStateList(
-                arrayOf(off, intArrayOf()),
-                intArrayOf(Ui.OUTLINE_DIM, if (filled) Color.TRANSPARENT else Ui.OUTLINE),
-            )
-        }
 
     override fun onStart() {
         super.onStart()
         AlarmService.screenVisible(this, true)
-        handler.post(updateStop)
         web?.evaluateJavascript("window.wantPlay = true; window.player && player.playVideo && player.playVideo()", null)
     }
 
@@ -197,7 +153,6 @@ class RingActivity : AppCompatActivity() {
 
     // Out of sight (Back, Home, power button): the video pauses and the service plays the tone.
     override fun onStop() {
-        handler.removeCallbacks(updateStop)
         AlarmService.screenVisible(this, false)
         web?.evaluateJavascript("window.wantPlay = false; window.player && player.pauseVideo && player.pauseVideo()", null)
         super.onStop()
@@ -248,3 +203,90 @@ class RingActivity : AppCompatActivity() {
         @JavascriptInterface fun failed() = runOnUiThread { AlarmService.videoFailed() }
     }
 }
+
+/**
+ * The ring screen on black: the video ([content], the activity's player view or WebView; null shows why the
+ * tone plays instead), and Snooze and STOP below it. STOP's words and whether each button works are read from
+ * AlarmService every 250 ms while the screen shows (walk to stop).
+ */
+@Composable
+fun RingScreen(content: View?, snoozeMinutes: Int, onStop: () -> Unit, onSnooze: () -> Unit) {
+    pollWhile(250, Lifecycle.State.STARTED)
+    // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work.
+    val left = AlarmService.instance?.stepsLeft ?: 0
+    val snoozeAllowed = AlarmService.instance?.snoozeAllowed ?: true
+    Column(Modifier.fillMaxSize().background(ComposeColor.Black).safeDrawingPadding()) {
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            if (content != null) {
+                AndroidView({ content }, Modifier.fillMaxSize())
+            } else {
+                Text(
+                    "The video can't play, so the alarm tone is playing.",
+                    Modifier.padding(horizontal = 24.dp),
+                    fontSize = 20.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RingButton(
+                "Snooze $snoozeMinutes min", filled = false, enabled = snoozeAllowed, onClick = onSnooze,
+                fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+            )
+            RingButton(
+                when (left) {
+                    0 -> "STOP"
+                    1 -> "Walk 1 more step"
+                    else -> "Walk $left more steps"
+                },
+                filled = true, enabled = left == 0, onClick = onStop,
+                fontSize = if (left == 0) 28.sp else 20.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 0.05.em, modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
+ * STOP (M3 filled, in the accent) or Snooze (M3 outlined look, on the card colour), 84 dp tall, as in the
+ * mockups. While walk to stop keeps one off it turns dark, but its words stay readable (M3's disabled 38%
+ * would be too faint for "Walk 12 more steps" half asleep).
+ */
+@Composable
+private fun RingButton(
+    label: String,
+    filled: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    modifier: Modifier = Modifier,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+) {
+    Button(
+        onClick,
+        modifier.height(84.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (filled) Palette.Accent else Palette.Surface,
+            contentColor = if (filled) Palette.OnAccent else Palette.Text,
+            disabledContainerColor = Palette.Surface,
+            disabledContentColor = Palette.TextDim,
+        ),
+        border = when {
+            !enabled -> BorderStroke(1.dp, Palette.OutlineDim)
+            filled -> null
+            else -> BorderStroke(1.dp, Palette.Outline)
+        },
+    ) {
+        Text(label, fontSize = fontSize, fontWeight = fontWeight, letterSpacing = letterSpacing, textAlign = TextAlign.Center)
+    }
+}
+
+@Preview(widthDp = 411, heightDp = 891)
+@Composable
+private fun RingScreenPreview() = YtAlarmTheme { RingScreen(null, 8, {}, {}) }

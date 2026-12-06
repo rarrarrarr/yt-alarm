@@ -2,9 +2,9 @@
 <resources>
     <!--
     Material 3, with the mockups' colours as its colour scheme (docs/offline-video-plan.md has the link): the
-    window colours for every screen, and the colours of the ring screen's Material Components buttons until it
-    moves to Compose (docs/compose-plan.md). The Compose screens take theirs from Theme.kt, which has the same
-    values. Fixed colours, not dynamic colour: the wallpaper would replace the salmon accent.
+    window colours for every screen. The screens are Compose and take theirs from Theme.kt, which has the same
+    values; this theme shrinks to the window colours when Material Components goes (docs/compose-plan.md,
+    phase 5). Fixed colours, not dynamic colour: the wallpaper would replace the salmon accent.
     -->
     <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">#FFB4A8</item>

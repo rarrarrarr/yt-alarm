@@ -117,6 +117,12 @@ The Compose sheet shows its video list on opening; the View sheet could open wit
 
 ### 4. Ring screen (last, most care)
 
+Done 2026-12-06. AlarmServiceTest finds the buttons through the Compose test rule. Its `pass()` also advances
+Compose's clock, which the 250 ms check runs on. Ui.kt is gone. On the emulator: RingingDeviceTest,
+LockScreenDeviceTest and SavedVideoDeviceTest pass, and `scripts/reboot-test.sh --pin` too. That script now
+also checks that the ring screen shows its buttons before the first unlock, and looks at the sound five times
+rather than once: the saved video's sound pauses for a moment now and then.
+
 - `RingActivity` becomes a `ComponentActivity`. `setShowWhenLocked`, `setTurnScreenOn`, keep-screen-on, the
   service calls, the WebView creation and its lifecycle all stay as they are; only the layout and the buttons
   move to Compose.

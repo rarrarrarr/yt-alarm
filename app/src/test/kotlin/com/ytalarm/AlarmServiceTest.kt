@@ -6,7 +6,13 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Looper
-import android.widget.Button
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
 import com.ytalarm.Rules.PLAYING
 import com.ytalarm.Rules.SCREEN_GRACE_MS
 import com.ytalarm.Rules.STALL_MS
@@ -18,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -35,6 +42,8 @@ import java.time.Duration
  */
 @RunWith(RobolectricTestRunner::class)
 class AlarmServiceTest {
+    // Finds the ring screen's Compose buttons, in whichever activity shows them.
+    @get:Rule val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
     private val audio = app.getSystemService(AudioManager::class.java)
     private val notifications = app.getSystemService(NotificationManager::class.java)
@@ -67,6 +76,8 @@ class AlarmServiceTest {
 
     private fun openScreen(): RingActivity {
         screen = Robolectric.buildActivity(RingActivity::class.java).setup()
+        // Lets Compose attach the screen's content, so the test rule can find it.
+        shadowOf(Looper.getMainLooper()).idle()
         return screen!!.get()
     }
 
@@ -77,6 +88,8 @@ class AlarmServiceTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             if (playing) AlarmService.videoPosition(PLAYING, ++videoTime, muted)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            // The ring screen's 250 ms check of the steps left runs on Compose's clock, not the looper's.
+            compose.mainClock.advanceTimeBy(1000)
         }
     }
 
@@ -238,7 +251,7 @@ class AlarmServiceTest {
         val ringScreen = openScreen()
         AlarmService.videoFailed()
         assertTrue(s.tonePlaying)
-        ringScreen.window.decorView.findButton("STOP").performClick()
+        button("STOP").performClick()
         assertNull(AlarmService.instance)
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
@@ -264,7 +277,7 @@ class AlarmServiceTest {
         val s = ring()
         val ringScreen = openScreen()
         val before = System.currentTimeMillis()
-        ringScreen.window.decorView.findButton("Snooze 3 min").performClick()
+        button("Snooze 3 min").performClick()
         val after = System.currentTimeMillis()
         assertNull(AlarmService.instance)
         assertFalse(s.tonePlaying)
@@ -276,7 +289,8 @@ class AlarmServiceTest {
 
     @Test fun snoozeLengthDefaultsTo8Minutes() {
         ring()
-        openScreen().window.decorView.findButton("Snooze 8 min")
+        openScreen()
+        button("Snooze 8 min").assertExists()
     }
 
     @Test fun notificationSnoozeActionSnoozes() {
@@ -295,21 +309,17 @@ class AlarmServiceTest {
         AlarmScheduler.setWalkToStop(app, true)
         AlarmScheduler.setWalkSteps(app, 3)
         val s = ring()
-        val ringScreen = openScreen()
+        openScreen()
         pass(1)
-        val stop = ringScreen.window.decorView.findButton("Walk 3 more steps")
-        assertFalse(stop.isEnabled)
-        stop.performClick()
+        button("Walk 3 more steps").assertIsNotEnabled().performClick()
         assertSame(s, AlarmService.instance)
         s.stepTaken()
         s.stepTaken()
         pass(1)
-        assertEquals("Walk 1 more step", stop.text)
+        button("Walk 1 more step").assertIsNotEnabled()
         s.stepTaken()
         pass(1)
-        assertTrue(stop.isEnabled)
-        assertEquals("STOP", stop.text)
-        stop.performClick()
+        button("STOP").assertIsEnabled().performClick()
         assertNull(AlarmService.instance)
     }
 
@@ -325,7 +335,8 @@ class AlarmServiceTest {
     @Test fun walkToStopStillSnoozes() {
         AlarmScheduler.setWalkToStop(app, true)
         val s = ring()
-        openScreen().window.decorView.findButton("Snooze 8 min").performClick()
+        openScreen()
+        button("Snooze 8 min").performClick()
         assertNull(AlarmService.instance)
         assertFalse(s.tonePlaying)
     }
@@ -336,19 +347,16 @@ class AlarmServiceTest {
         AlarmScheduler.setWalkSteps(app, 2)
         val s = ring()
         assertTrue(shadowOf(s).lastForegroundNotification!!.actions.isNullOrEmpty())
-        val ringScreen = openScreen()
+        openScreen()
         pass(1)
-        val snooze = ringScreen.window.decorView.findButton("Snooze 8 min")
-        assertFalse(snooze.isEnabled)
-        snooze.performClick()
+        button("Snooze 8 min").assertIsNotEnabled().performClick()
         s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.SNOOZE"), 0, 2)
         assertSame(s, AlarmService.instance)
         assertEquals(0L, AlarmScheduler.snoozedUntil(app))
         s.stepTaken()
         s.stepTaken()
         pass(1)
-        assertTrue(snooze.isEnabled)
-        snooze.performClick()
+        button("Snooze 8 min").assertIsEnabled().performClick()
         assertNull(AlarmService.instance)
         assertTrue(AlarmScheduler.snoozedUntil(app) > 0)
     }
@@ -357,7 +365,8 @@ class AlarmServiceTest {
         AlarmScheduler.setWalkToSnooze(app, true)
         val s = ring()
         assertEquals(listOf("Snooze", "Stop"), shadowOf(s).lastForegroundNotification!!.actions.map { it.title })
-        openScreen().window.decorView.findButton("Snooze 8 min").performClick()
+        openScreen()
+        button("Snooze 8 min").performClick()
         assertNull(AlarmService.instance)
     }
 
@@ -365,23 +374,23 @@ class AlarmServiceTest {
         AlarmScheduler.setWalkToStop(app, true)
         AlarmScheduler.setWalkEscape(app, true)
         val s = ring()
-        val ringScreen = openScreen()
+        openScreen()
         AlarmScheduler.setWalkToSnooze(app, true) // read when the alarm began: still off for this one
         pass((Rules.WALK_ESCAPE_MS / 1000).toInt())
         assertEquals(0, s.stepsLeft)
         assertTrue(s.snoozeAllowed)
-        assertTrue(ringScreen.window.decorView.findButton("STOP").isEnabled)
+        button("STOP").assertIsEnabled()
     }
 
     @Test fun walkToStopNeverUnlocksByDefault() {
         AlarmScheduler.setWalkToStop(app, true)
         AlarmScheduler.setWalkToSnooze(app, true)
         val s = ring()
-        val ringScreen = openScreen()
+        openScreen()
         pass(2 * (Rules.WALK_ESCAPE_MS / 1000).toInt())
         assertEquals(AlarmScheduler.walkSteps(app), s.stepsLeft)
         assertFalse(s.snoozeAllowed)
-        assertFalse(ringScreen.window.decorView.findButton("Walk 6 more steps").isEnabled)
+        button("Walk 6 more steps").assertIsNotEnabled()
     }
 
     @Test fun walkToStopWithoutAnySensorAsksForNoSteps() {
@@ -420,13 +429,6 @@ class AlarmServiceTest {
         assertEquals(AlarmService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
     }
 
-    private fun android.view.View.findButton(text: String): Button {
-        if (this is Button && this.text == text) return this
-        if (this is android.view.ViewGroup) {
-            for (i in 0 until childCount) {
-                runCatching { return getChildAt(i).findButton(text) }
-            }
-        }
-        throw NoSuchElementException(text)
-    }
+    /** The ring screen's button showing [text]. */
+    private fun button(text: String): SemanticsNodeInteraction = compose.onNode(hasText(text) and hasClickAction())
 }

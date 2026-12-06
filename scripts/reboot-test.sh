@@ -116,18 +116,35 @@ if [ -n "$pin" ]; then
     done
     if [ -n "$rang" ]; then
         sleep 8
+        # Five looks a second apart: the video's sound pauses for a moment now and then (seen around
+        # dumpsys and uiautomator calls), and one look can land in that moment.
+        started=""
+        for _ in 1 2 3 4 5; do
+            started+=$(sh dumpsys audio | grep 'state:started' || true)$'\n'
+            sleep 1
+        done
         echo "  ringing. Playing as an alarm:"
-        sh dumpsys audio | grep 'state:started' | grep -o 'usage=USAGE_[A-Z_]*' | sort -u | sed 's/^/    /' || true
-        if ! sh dumpsys audio | grep 'state:started' | grep -q 'usage=USAGE_ALARM'; then
+        grep -o 'usage=USAGE_[A-Z_]*' <<<"$started" | sort -u | sed 's/^/    /' || true
+        if ! grep -q 'usage=USAGE_ALARM' <<<"$started"; then
             echo "  NOT making a sound."
             failed=1
-        elif sh dumpsys audio | grep 'state:started' | grep -q 'usage=USAGE_ALARM content=CONTENT_TYPE_MOVIE'; then
+        elif grep -q 'usage=USAGE_ALARM content=CONTENT_TYPE_MOVIE' <<<"$started"; then
             echo "  The saved video is playing." # its sound plays as an alarm (VideoPlayer)
         elif [ "$expect" = video ]; then
             echo "  The tone is playing, but a saved video should have."
             failed=1
         else
             echo "  The tone is playing (no saved video for the alarm, so it can't play before the first unlock)."
+        fi
+        # The ring screen is Compose, whose androidx.startup setup doesn't run before the first unlock:
+        # check it drew its buttons over the lock screen.
+        # /data/local/tmp: the shared storage (/sdcard) is locked until the first unlock.
+        sh uiautomator dump /data/local/tmp/ring.xml >/dev/null 2>&1 || true
+        if sh cat /data/local/tmp/ring.xml | grep -q 'text="Snooze [0-9]* min"'; then
+            echo "  The ring screen shows its buttons."
+        else
+            echo "  The ring screen did NOT show its buttons."
+            failed=1
         fi
         sh am force-stop com.ytalarm # STOP: can't tap it from here
     else
