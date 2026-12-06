@@ -28,6 +28,11 @@ class YtDlpUpdaterTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val installed get() = File(YtDlpUpdater.libraryDir(app), "yt-dlp")
 
+    private companion object {
+        /** A release newer than any yt-dlp the app could bundle (app/ytdlp.properties). */
+        const val NEWER = "2999.01.01"
+    }
+
     @After fun cleanUp() {
         YtDlpUpdater.libraryDir(app).deleteRecursively()
         app.getSharedPreferences("ytdlp", 0).edit().clear().commit()
@@ -101,10 +106,10 @@ class YtDlpUpdaterTest {
 
     @Test fun installsNewerAndRecordsIt() {
         installOld()
-        publish(YtDlpChannel.STABLE, "2026.12.06")
+        publish(YtDlpChannel.STABLE, NEWER)
         assertTrue(updater().update(YtDlpChannel.STABLE))
-        assertEquals("2026.12.06", YtDlpUpdater.versionInside(installed))
-        assertEquals("2026.12.06", YtDlpUpdater.installedVersion(app))
+        assertEquals(NEWER, YtDlpUpdater.versionInside(installed))
+        assertEquals(NEWER, YtDlpUpdater.installedVersion(app))
         assertEquals("stable", YtDlpUpdater.installedChannel(app))
         assertTrue(YtDlpUpdater.updatedAt(app) > 0)
         assertTrue(YtDlpUpdater.checkedAt(app) > 0)
@@ -113,13 +118,13 @@ class YtDlpUpdaterTest {
     }
 
     @Test fun nightly() {
-        publish(YtDlpChannel.NIGHTLY, "2026.12.06.003813")
+        publish(YtDlpChannel.NIGHTLY, "$NEWER.003813")
         assertTrue(updater().update(YtDlpChannel.NIGHTLY))
         assertEquals("nightly", YtDlpUpdater.installedChannel(app))
         // Stable from the same day is older: it stays on nightly.
-        publish(YtDlpChannel.STABLE, "2026.12.06")
+        publish(YtDlpChannel.STABLE, NEWER)
         assertFalse(updater().update(YtDlpChannel.STABLE))
-        assertEquals("2026.12.06.003813", YtDlpUpdater.installedVersion(app))
+        assertEquals("$NEWER.003813", YtDlpUpdater.installedVersion(app))
     }
 
     @Test fun notNewerDownloadsNothing() {
@@ -133,7 +138,7 @@ class YtDlpUpdaterTest {
 
     @Test fun badSignatureInstallsNothing() {
         installOld()
-        publish(YtDlpChannel.STABLE, "2026.12.06")
+        publish(YtDlpChannel.STABLE, NEWER)
         signatureGood = false
         assertFalse(updater().update(YtDlpChannel.STABLE))
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
@@ -144,7 +149,7 @@ class YtDlpUpdaterTest {
 
     @Test fun wrongChecksumInstallsNothing() {
         installOld()
-        publish(YtDlpChannel.STABLE, "2026.12.06", bin = ytDlp("2026.12.06"), listedBin = ytDlp("something else"))
+        publish(YtDlpChannel.STABLE, NEWER, bin = ytDlp(NEWER), listedBin = ytDlp("something else"))
         assertFalse(updater().update(YtDlpChannel.STABLE))
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
         assertEquals("Update couldn't be verified: the download's checksum is wrong", YtDlpUpdater.problem(app))
@@ -154,14 +159,14 @@ class YtDlpUpdaterTest {
     @Test fun olderSignedReleaseUnderANewerNameIsRefused() {
         installOld()
         // Validly signed and listed, but it's really an old version.
-        publish(YtDlpChannel.STABLE, "2026.12.06", bin = ytDlp("2025.01.01"))
+        publish(YtDlpChannel.STABLE, NEWER, bin = ytDlp("2025.01.01"))
         assertFalse(updater().update(YtDlpChannel.STABLE))
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
-        assertEquals("Update couldn't be verified: the download is version 2025.01.01, not 2026.12.06", YtDlpUpdater.problem(app))
+        assertEquals("Update couldn't be verified: the download is version 2025.01.01, not $NEWER", YtDlpUpdater.problem(app))
     }
 
     @Test fun missingFilesInstallNothing() {
-        publish(YtDlpChannel.STABLE, "2026.12.06", leaveOut = "SHA2-256SUMS.sig")
+        publish(YtDlpChannel.STABLE, NEWER, leaveOut = "SHA2-256SUMS.sig")
         assertFalse(updater().update(YtDlpChannel.STABLE))
         assertEquals("Update couldn't be verified: the release has no SHA2-256SUMS.sig", YtDlpUpdater.problem(app))
         assertFalse(installed.exists())
@@ -186,7 +191,7 @@ class YtDlpUpdaterTest {
 
     @Test fun appUpdateWithNewerBundledDropsTheOldInstall() {
         publish(YtDlpChannel.STABLE, "2025.01.01")
-        // Pretend 2025.01.01 was installed by an update before this app version bundled 2025.11.12.
+        // Pretend 2025.01.01 was installed by an update before this app version bundled a newer one.
         app.getSharedPreferences("ytdlp", 0).edit().putString("version", "2025.01.01").commit()
         installed.parentFile!!.mkdirs()
         installed.writeBytes(ytDlp("2025.01.01"))
@@ -195,11 +200,28 @@ class YtDlpUpdaterTest {
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.installedVersion(app))
     }
 
+    /**
+     * A phone that never updated yt-dlp runs the copy an older app version bundled, which the library installed
+     * and nothing here recorded. An app update bundling a newer one must still replace it.
+     */
+    @Test fun appUpdateReplacesTheOldBundledCopyToo() {
+        installed.parentFile!!.mkdirs()
+        installed.writeBytes(ytDlp("2025.11.12")) // youtubedl-android 0.18.1's own
+        YtDlpUpdater.dropIfOlderThanBundled(app)
+        assertFalse(installed.exists())
+    }
+
+    @Test fun theBundledCopyIsKept() {
+        installOld() // the bundled version itself
+        YtDlpUpdater.dropIfOlderThanBundled(app)
+        assertTrue(installed.exists())
+    }
+
     @Test fun newerInstallIsKeptAcrossAppUpdates() {
-        publish(YtDlpChannel.STABLE, "2026.12.06")
+        publish(YtDlpChannel.STABLE, NEWER)
         updater().update(YtDlpChannel.STABLE)
         YtDlpUpdater.dropIfOlderThanBundled(app)
         assertTrue(installed.exists())
-        assertEquals("2026.12.06", YtDlpUpdater.installedVersion(app))
+        assertEquals(NEWER, YtDlpUpdater.installedVersion(app))
     }
 }

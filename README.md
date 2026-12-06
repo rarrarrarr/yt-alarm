@@ -35,7 +35,15 @@ Downloads run in the background (they show a notification) and carry on after th
 
 ### yt-dlp updates
 
-YouTube changes often, and an old yt-dlp stops working (the one bundled with the app gets "HTTP Error 403"). So the app updates yt-dlp itself: after a download fails (the stable release, then the nightly one), and once a week. Each check asks GitHub's API for the latest release of [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) or [yt-dlp/yt-dlp-nightly-builds](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases), and downloads that release's `yt-dlp`, `SHA2-256SUMS` and `SHA2-256SUMS.sig` from GitHub. It installs the update only if:
+The app bundles a recent stable yt-dlp, in place of the older one youtubedl-android comes with, so the first download works without an update. Which release is pinned, by version and SHA-256, in `app/ytdlp.properties`; the build downloads it from GitHub and fails if the checksum differs. To move it to the latest stable release, with the same checks the app makes (below):
+
+```shell
+bash scripts/update-bundled-ytdlp.sh
+```
+
+then run the release smoke test (Tests) and commit `app/ytdlp.properties`. An app update that bundles a newer yt-dlp replaces an older one on the phone.
+
+YouTube changes often, and an old yt-dlp stops working ("HTTP Error 403"). So the app also updates yt-dlp itself: after a download fails (the stable release, then the nightly one), and once a week. Each check asks GitHub's API for the latest release of [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) or [yt-dlp/yt-dlp-nightly-builds](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases), and downloads that release's `yt-dlp`, `SHA2-256SUMS` and `SHA2-256SUMS.sig` from GitHub. It installs the update only if:
 
 1. it's newer than the installed yt-dlp (never an older one);
 2. `SHA2-256SUMS` is signed by yt-dlp's signing key, which is built into the app, with fingerprint `AC0CBBE6848D6A873464AF4E57CF65933B5A7581`;
@@ -93,7 +101,7 @@ The tests above run debug builds, which R8 doesn't shrink. R8 can break code tha
 bash scripts/release-smoke-test.sh
 ```
 
-It installs the release APK, then checks a video downloads (unpacking Python, reading the video's details), yt-dlp updates with its signature checked, "Test in 10 s" plays the saved video, and nothing crashed. When it fails on a missing class or constructor, add a keep rule to `app/proguard-rules.pro`; `mappings/` has the build's mapping file to read the stack trace.
+It installs the release APK, then checks a video downloads (unpacking Python, reading the video's details), "Test in 10 s" plays the saved video, yt-dlp updates with its signature checked, and nothing crashed. For the update it adds a video that doesn't exist: its download fails, so the app updates to the nightly yt-dlp (the bundled one is already the latest stable). When it fails on a missing class or constructor, add a keep rule to `app/proguard-rules.pro`; `mappings/` has the build's mapping file to read the stack trace.
 
 ## Signing
 

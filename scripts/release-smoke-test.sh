@@ -5,8 +5,11 @@
 #
 #   - a video downloads: youtubedl-android unpacks Python (Apache Commons Compress) and reads the video's
 #     details (Jackson), run by WorkManager
-#   - yt-dlp updates itself: the OpenPGP signature check (Bouncy Castle)
 #   - "Test in 10 s" rings and the saved video plays (media3 ExoPlayer)
+#   - yt-dlp updates itself: the OpenPGP signature check (Bouncy Castle). The app bundles the latest stable
+#     yt-dlp (app/ytdlp.properties), so nothing would update on its own: the script adds a video that doesn't
+#     exist, and when it fails to download, the app falls back to the nightly yt-dlp, checking its signature.
+#     That video becomes the wake-up video, so this comes last.
 #   - the app didn't crash
 #
 #     bash scripts/release-smoke-test.sh
@@ -69,6 +72,21 @@ top_activity() { first 'topResumedActivity=[^ ]+ [^ ]+ [^ ]+' "$(sh dumpsys acti
 ringing() { has RingActivity "$(top_activity)"; }
 open_app() { sh am start -n $pkg/.MainActivity >/dev/null 2>&1; }
 
+ytdlp_status() { # Settings' yt-dlp lines, from the main screen; goes back to it
+    local text
+    tap Settings || return 1
+    sleep 2
+    sh input swipe 540 1800 540 400 300 # down to yt-dlp, near the end
+    sleep 1
+    text=$(first 'text="yt-dlp [^"]*"' "$(screen)" | cut -d'"' -f2 | sed 's/&#10;/\n/g')
+    sh input keyevent BACK
+    sleep 2
+    echo "$text"
+}
+
+# A video ID that's well formed but, as far as anyone knows, belongs to no video.
+missing_video=Zq9_nOtReAl
+
 if [ "$(sh getprop ro.kernel.qemu)" != 1 ] && [ "$(sh getprop ro.boot.qemu)" != 1 ]; then
     echo "Not an emulator. This clears the app's data (alarm, settings, saved videos): emulator only."
     exit 1
@@ -117,25 +135,16 @@ else
 fi
 
 echo "Checking yt-dlp in Settings..."
-if tap Settings; then
-    sleep 2
-    sh input swipe 540 1800 540 400 300 # down to yt-dlp, near the end
-    sleep 1
-    ytdlp=$(first 'text="yt-dlp [^"]*"' "$(screen)" | cut -d'"' -f2 | sed 's/&#10;/\n/g')
-    sed 's/^/    /' <<<"$ytdlp"
-    if [ -z "$ytdlp" ]; then
-        fail "couldn't find yt-dlp's status in Settings"
-    elif has "couldn't be verified|Update failed|Couldn't check" "$ytdlp"; then
-        fail "the yt-dlp update failed"
-    elif has '^Updated ' "$ytdlp"; then
-        ok "yt-dlp updated, signature checked"
-    else
-        echo "  NOT CHECKED: no newer yt-dlp than the app's own, so the signature check didn't run."
-    fi
-    sh input keyevent BACK
-    sleep 2
+ytdlp=$(ytdlp_status || true)
+sed 's/^/    /' <<<"$ytdlp"
+if [ -z "$ytdlp" ]; then
+    fail "couldn't find yt-dlp's status in Settings"
+elif has "couldn't be verified|Update failed|Couldn't check" "$ytdlp"; then
+    fail "a yt-dlp update failed"
+elif has '^The version that came with the app' "$ytdlp"; then
+    ok "the first download used the yt-dlp the app bundles"
 else
-    fail "couldn't open Settings"
+    ok "yt-dlp was updated: a newer stable than the bundled one is out (scripts/update-bundled-ytdlp.sh)"
 fi
 
 echo "Ringing with \"Test in 10 s\"..."
@@ -164,6 +173,35 @@ if tap "Test in 10 s"; then
     fi
 else
     fail "couldn't find \"Test in 10 s\""
+fi
+
+echo "Adding a video that doesn't exist, so yt-dlp updates to nightly (up to 5 minutes)..."
+open_app
+sleep 2
+couldnt_save() { has 'text="Couldn.t save' "$(screen)" || { sleep 4; false; }; }
+if tap Change && sleep 2 && tap "Paste a YouTube link"; then
+    sh input text "$missing_video"
+    tap Add || true
+    sleep 1
+    sh input keyevent BACK # the keyboard
+    sleep 1
+    sh input keyevent BACK # the picker
+    if wait_for 60 couldnt_save; then
+        ytdlp=$(ytdlp_status || true)
+        sed 's/^/    /' <<<"$ytdlp"
+        if has "couldn't be verified|Update failed" "$ytdlp"; then
+            fail "the yt-dlp update failed (\"signature doesn't match\": R8 may have broken Bouncy Castle)"
+        elif has '\(nightly\)' "$ytdlp" && has '^Updated ' "$ytdlp"; then
+            ok "yt-dlp updated to nightly, signature checked"
+        else
+            echo "  NOT CHECKED: no nightly newer than the installed yt-dlp, so the signature check didn't run."
+        fi
+    else
+        fail "the missing video never failed to save. The screen says:"
+        grep -oE 'text="[^"]+"' <<<"$(screen)" | cut -d'"' -f2 | sed 's/^/    /'
+    fi
+else
+    fail "couldn't add a video in the picker"
 fi
 
 echo "Checking for crashes..."

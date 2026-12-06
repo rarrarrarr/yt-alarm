@@ -171,10 +171,10 @@ class YtDlpUpdater(
 
     companion object {
         /**
-         * The yt-dlp bundled in youtubedl-android 0.18.1 (its `res/raw/ytdlp`, `yt_dlp/version.py`).
-         * Update it with the library.
+         * The yt-dlp the app bundles, as its `res/raw/ytdlp` in place of youtubedl-android's own: pinned in
+         * app/ytdlp.properties (scripts/update-bundled-ytdlp.sh).
          */
-        const val BUNDLED = "2025.11.12"
+        const val BUNDLED = BuildConfig.YTDLP_BUNDLED
         const val WEEK_MS = 7 * 24 * 3600_000L
         private const val BIN = "yt-dlp"
         private const val SUMS = "SHA2-256SUMS"
@@ -209,12 +209,15 @@ class YtDlpUpdater(
 
         /**
          * Before the library starts: an app update may bundle a newer yt-dlp than the one installed here.
-         * Deleting the installed copy makes the library put the bundled one back.
+         * Deleting the installed copy makes the library put the bundled one back. The version is read from the
+         * file itself: a copy the library installed from an older app's bundle has no record here.
          */
         fun dropIfOlderThanBundled(c: Context) {
-            val installed = prefs(c).getString(VERSION, null) ?: return
+            val file = File(libraryDir(c), BIN)
+            if (!file.exists()) return
+            val installed = versionInside(file) ?: return // unreadable: leave it to the library
             if (!Rules.isNewerYtDlp(BUNDLED, installed)) return
-            File(libraryDir(c), BIN).delete()
+            file.delete()
             prefs(c).save {
                 remove(VERSION)
                 remove(CHANNEL)

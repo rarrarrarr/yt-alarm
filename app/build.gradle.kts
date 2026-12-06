@@ -1,4 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
+import java.net.URI
+import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -23,6 +26,58 @@ val appVersionName = if (commitCount == null) {
     "1.0.$commitCount-${git("rev-parse", "--short", "HEAD")}" + if (dirty) "-dirty" else ""
 }
 
+// The yt-dlp the app bundles: a stable release pinned by version and SHA-256 (scripts/update-bundled-ytdlp.sh
+// checks its signature and writes the pin). It replaces youtubedl-android's own res/raw/ytdlp, which is old enough
+// that YouTube refuses it, so a fresh install's first download works without updating yt-dlp first.
+val ytDlpPin = Properties().apply { file("ytdlp.properties").reader().use { load(it) } }
+val bundledYtDlp: String = ytDlpPin.getProperty("version")
+
+/** Downloads the pinned yt-dlp (kept in Gradle's cache folder), checks its SHA-256, and puts it in res/raw. */
+abstract class BundleYtDlp : DefaultTask() {
+    @get:Input abstract val version: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Internal abstract val cacheDir: DirectoryProperty
+    @get:OutputDirectory abstract val resDir: DirectoryProperty
+
+    private fun sha256Of(f: File) = f.inputStream().use { input ->
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(1 shl 16)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            md.update(buf, 0, n)
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    @TaskAction fun bundle() {
+        val expected = sha256.get()
+        val cached = cacheDir.file("${version.get()}/yt-dlp").get().asFile
+        if (!cached.exists() || sha256Of(cached) != expected) {
+            cached.parentFile.mkdirs()
+            val part = File(cached.path + ".part")
+            val url = "https://github.com/yt-dlp/yt-dlp/releases/download/${version.get()}/yt-dlp"
+            URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            val got = sha256Of(part)
+            if (got != expected) {
+                part.delete()
+                throw GradleException("yt-dlp ${version.get()} from GitHub has SHA-256 $got, not the pinned $expected")
+            }
+            part.renameTo(cached)
+        }
+        val out = resDir.file("raw/ytdlp").get().asFile
+        out.parentFile.mkdirs()
+        cached.copyTo(out, overwrite = true)
+    }
+}
+
+val bundleYtDlp = tasks.register<BundleYtDlp>("bundleYtDlp") {
+    version = bundledYtDlp
+    sha256 = ytDlpPin.getProperty("sha256")
+    cacheDir = File(gradle.gradleUserHomeDir, "caches/yt-alarm/yt-dlp")
+    resDir = layout.buildDirectory.dir("generated/ytdlp/res")
+}
+
 android {
     namespace = "com.ytalarm"
     // 37.2, not 37.0: Compose 1.13 needs a compileSdk of 37.1 or later (SDK package platforms;android-37.2).
@@ -36,6 +91,8 @@ android {
         versionName = appVersionName
         // Device tests (app/src/androidTest): ./gradlew connectedDebugAndroidTest
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // YtDlpUpdater.BUNDLED: the version of the yt-dlp bundled above.
+        buildConfigField("String", "YTDLP_BUNDLED", "\"$bundledYtDlp\"")
     }
 
     // youtubedl-android bundles Python for four ABIs. Keep the phone's and the emulator's, each in an APK of its
@@ -55,6 +112,7 @@ android {
 
     // The UI is Jetpack Compose (docs/compose-plan.md).
     buildFeatures.compose = true
+    buildFeatures.buildConfig = true
 
     // Release builds are shrunk and obfuscated by R8; what it must keep is in proguard-rules.pro.
     buildTypes.getByName("release") {
@@ -133,6 +191,8 @@ android {
 // R8 rewrites each release's mapping.txt, which a crash's stack trace needs to be read. Keep a copy of each,
 // named by version, in mappings/ (outside build/, so a clean doesn't delete them; not in git).
 androidComponents {
+    // The app's own res/raw/ytdlp wins over the library's.
+    onVariants { variant -> variant.sources.res?.addGeneratedSourceDirectory(bundleYtDlp, BundleYtDlp::resDir) }
     onVariants(selector().withBuildType("release")) { variant ->
         val cap = variant.name.replaceFirstChar { it.uppercase() }
         val keep = tasks.register<Copy>("keep${cap}Mapping") {
