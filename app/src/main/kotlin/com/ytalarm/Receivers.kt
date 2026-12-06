@@ -26,5 +26,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
         AlarmScheduler.scheduleNext(c)
         AlarmScheduler.restoreSnooze(c)
+        // After an app update: the old video setting has just moved into the list, to be saved.
+        Downloads.queueAll(c)
     }
 }

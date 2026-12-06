@@ -107,6 +107,23 @@ Snooze stored the video. Shuffle and delete have no screens until Phase 5, so th
 
 ## Phase 3: downloading
 
+**Built 2026-12-05** (`Downloader.kt`, `Downloads.kt` with `DownloadWorker`, `App.kt`; tests in `DownloadsTest`).
+Differences from the plan below: the library doesn't start up in `App`. `YoutubeDL.init` unpacks Python into normal
+storage, which is locked when the process starts before the first unlock to ring an alarm, so it starts on the first
+download instead. `App` only gives WorkManager on-demand startup (its automatic start is turned off in the manifest),
+for the same reason, and nothing queues work while the phone is locked. `jniLibs.useLegacyPackaging` stands in for
+`extractNativeLibs`. New settings with no screen yet: `quality` (720) and `wifi_only` (on). A video is queued when
+it's added (the link field), when the main screen opens, and after an app update or a reboot (BootReceiver); a failed
+one waits for **Try again**, a temporary line on the main screen until Phase 5's card. The video-format choice falls back
+to any MP4, then any stream, at the height cap, when there's no H.264. The thumbnail is YouTube's fixed
+`hqdefault.jpg`, not yt-dlp's choice, which is often WebP; without it the video still counts as saved. The updater is a
+`YtDlpUpdates` interface that installs nothing until Phase 4, so a failure goes straight to failed.
+
+Checked on the emulator: the bundled yt-dlp (2025.11.12) failed with "HTTP Error 403: Forbidden", shown with Try again.
+After copying in yt-dlp 2026.12.06 by hand (its `SHA2-256SUMS.sig` checked with gpg against the pinned key first), Try
+again saved the default video (title, channel, length, a 30 MB video, 3 MB audio and the thumbnail), and it rang from
+that file in airplane mode. So Phase 4 matters before any of this is useful on the phone. The debug APK is 52 MB.
+
 - **New dependencies:** youtubedl-android `library` and `androidx.work`.
 - **Build settings:** `abiFilters "arm64-v8a", "x86_64"` (the phone, plus the emulator);
   `android:extractNativeLibs="true"`, which the library requires; the library starts up in a new `Application` class.

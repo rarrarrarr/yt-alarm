@@ -14,7 +14,13 @@ android {
         versionName = "1.0"
         // Device tests (app/src/androidTest): ./gradlew connectedDebugAndroidTest
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // youtubedl-android bundles Python for four ABIs: keep the phone's and the emulator's.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+
+    // youtubedl-android runs Python from its native libraries as files, so they have to be unpacked
+    // at install (the manifest's extractNativeLibs="true").
+    packaging.jniLibs.useLegacyPackaging = true
 
     // Robolectric reads the merged manifest and resources to run the app's components in tests.
     testOptions.unitTests.isIncludeAndroidResources = true
@@ -24,6 +30,10 @@ dependencies {
     // Plays saved videos (docs/offline-video-plan.md).
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
+    // Downloads videos with yt-dlp, which it bundles with Python. Pinned: YtDlpUpdater (Phase 4) writes into its folder.
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    // Runs the downloads: in the background, when there's a network, and again after a restart.
+    implementation("androidx.work:work-runtime:2.12.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

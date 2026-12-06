@@ -14,6 +14,7 @@ object AlarmScheduler {
     const val DEFAULT_VIDEO = "2N0ShfOOEq4"
     const val DEFAULT_SNOOZE_MINUTES = 8
     const val DEFAULT_WALK_STEPS = 6 // about 12 feet
+    const val DEFAULT_QUALITY = 720
 
     private const val PREFS = "alarm"
     internal var movedPrefs = false // internal: tests reset it
@@ -62,6 +63,10 @@ object AlarmScheduler {
      * videos join it on their own.
      */
     fun shuffleExcluded(c: Context): Set<String> = prefs(c).getStringSet("shuffle_excluded", null)?.toSet() ?: emptySet()
+    /** The highest video quality to save, as a height such as 720. Applies to new downloads only. */
+    fun quality(c: Context) = prefs(c).getInt("quality", DEFAULT_QUALITY)
+    /** Download videos only on an unmetered network (Wi-Fi). On unless turned off: a video can be tens of MB. */
+    fun wifiOnly(c: Context) = prefs(c).getBoolean("wifi_only", true)
     /** The video the alarm played last (or is playing), or null if it hasn't rung since this setting began. */
     fun lastPlayed(c: Context): String? = prefs(c).getString("last_played", null)
     fun snoozeMinutes(c: Context) = prefs(c).getInt("snooze_minutes", DEFAULT_SNOOZE_MINUTES)
@@ -82,6 +87,14 @@ object AlarmScheduler {
         val p = prefs(c)
         VideoLibrary.add(c, id)
         p.edit().putString("wake_video", id).commit()
+    }
+
+    fun setQuality(c: Context, height: Int) {
+        prefs(c).edit().putInt("quality", height).commit()
+    }
+
+    fun setWifiOnly(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("wifi_only", on).commit()
     }
 
     fun setShuffle(c: Context, on: Boolean) {

@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
@@ -25,6 +27,16 @@ import android.widget.TimePicker
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var fixButton: Button
+    // The wake-up video's download: saved, saving with a percentage, or failed with Try again.
+    private lateinit var videoState: TextView
+    private lateinit var tryAgain: Button
+    private val handler = Handler(Looper.getMainLooper())
+    private val updateVideoState = object : Runnable {
+        override fun run() {
+            showVideoState()
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +52,14 @@ class MainActivity : Activity() {
             setText("https://www.youtube.com/watch?v=" + AlarmScheduler.wakeVideo(this@MainActivity))
         }
         status = TextView(this).apply { textSize = 18f; setPadding(0, 24, 0, 24) }
+        videoState = TextView(this).apply { textSize = 16f; setPadding(0, 8, 0, 8) }
+        tryAgain = Button(this).apply {
+            text = "Try again"
+            setOnClickListener {
+                Downloads.retry(this@MainActivity, AlarmScheduler.wakeVideo(this@MainActivity))
+                showVideoState()
+            }
+        }
 
         val set = Button(this).apply {
             text = "Set alarm (daily)"
@@ -73,7 +93,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(48, 48, 48, 48)
-                listOf(picker, link, set, off, test, settings, status, fixButton).forEach {
+                listOf(picker, link, videoState, tryAgain, set, off, test, settings, status, fixButton).forEach {
                     addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
             })
@@ -95,6 +115,24 @@ class MainActivity : Activity() {
             return
         }
         refresh()
+        Downloads.queueAll(this)
+        handler.post(updateVideoState)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(updateVideoState)
+        super.onPause()
+    }
+
+    private fun showVideoState() {
+        val e = VideoLibrary.get(this, AlarmScheduler.wakeVideo(this))
+        videoState.text = when (e?.state) {
+            VideoLibrary.State.SAVED -> "Saved on the phone" + (e.title?.let { ": $it" } ?: "")
+            VideoLibrary.State.FAILED -> "Couldn't save the video: ${e.error}. The alarm streams it instead."
+            else -> e?.let { Downloads.progress[it.id] }?.let { "Saving the video: $it%" }
+                ?: "Waiting to save the video" + if (AlarmScheduler.wifiOnly(this)) " (on Wi-Fi)" else ""
+        }
+        tryAgain.visibility = if (e?.state == VideoLibrary.State.FAILED) Button.VISIBLE else Button.GONE
     }
 
     private fun saveVideo(link: EditText): Boolean {
@@ -104,6 +142,8 @@ class MainActivity : Activity() {
             return false
         }
         AlarmScheduler.setVideo(this, id)
+        Downloads.queueAll(this)
+        showVideoState()
         return true
     }
 
