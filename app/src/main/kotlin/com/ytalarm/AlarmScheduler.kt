@@ -45,6 +45,8 @@ object AlarmScheduler {
     /** Walk to stop: STOP works only after walking [walkSteps] steps. */
     fun walkToStop(c: Context) = prefs(c).getBoolean("walk_to_stop", false)
     fun walkSteps(c: Context) = prefs(c).getInt("walk_steps", DEFAULT_WALK_STEPS)
+    /** With walk to stop on: STOP (and Snooze) work anyway after Rules.WALK_ESCAPE_MS of ringing. Off unless chosen. */
+    fun walkEscape(c: Context) = prefs(c).getBoolean("walk_escape", false)
     /** With walk to stop on: Snooze also works only after walking the steps. */
     fun walkToSnooze(c: Context) = prefs(c).getBoolean("walk_to_snooze", false)
     /** When a snoozed alarm rings again (epoch millis), or 0 if none is waiting. */
@@ -62,6 +64,10 @@ object AlarmScheduler {
 
     fun setWalkToStop(c: Context, on: Boolean) {
         prefs(c).edit().putBoolean("walk_to_stop", on).commit()
+    }
+
+    fun setWalkEscape(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("walk_escape", on).commit()
     }
 
     fun setWalkToSnooze(c: Context, on: Boolean) {

@@ -45,7 +45,7 @@ class SettingsActivity : Activity() {
         }
         val walkAbout = TextView(this).apply {
             text = "STOP stays off until you've walked this many steps (about 2 feet each), so you have to " +
-                "get out of bed. It works anyway after ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing."
+                "get out of bed."
         }
         val steps = NumberPicker(this).apply {
             minValue = 1
@@ -61,10 +61,17 @@ class SettingsActivity : Activity() {
             isChecked = AlarmScheduler.walkToSnooze(this@SettingsActivity)
             setOnCheckedChangeListener { _, on -> AlarmScheduler.setWalkToSnooze(this@SettingsActivity, on) }
         }
+        val walkEscape = Switch(this).apply {
+            text = "Unlock without walking after ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing"
+            textSize = 16f
+            setPadding(0, 24, 0, 0)
+            isChecked = AlarmScheduler.walkEscape(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on -> AlarmScheduler.setWalkEscape(this@SettingsActivity, on) }
+        }
         walkHow = TextView(this).apply { setPadding(0, 24, 0, 0) }
         walkSteps = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            listOf(walkAbout, label("Steps"), steps, walkSnooze, walkHow).forEach {
+            listOf(walkAbout, label("Steps"), steps, walkSnooze, walkEscape, walkHow).forEach {
                 addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }
         }

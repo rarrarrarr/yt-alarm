@@ -53,6 +53,7 @@ class AlarmService : Service() {
     private var stepsNeeded = 0
     private var stepsTaken = 0
     private var snoozeNeedsSteps = false
+    private var walkEscape = false
     private var accelSteps: AccelSteps? = null
 
     override fun onBind(intent: Intent?) = null
@@ -90,7 +91,9 @@ class AlarmService : Service() {
             stepsNeeded = AlarmScheduler.walkSteps(this)
             stepsTaken = 0
             snoozeNeedsSteps = AlarmScheduler.walkToSnooze(this)
-            countSteps()
+            walkEscape = AlarmScheduler.walkEscape(this)
+            // With no sensor to count them, steps could never be walked: don't ask for any.
+            if (!countSteps()) stepsNeeded = 0
         }
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
@@ -166,7 +169,7 @@ class AlarmService : Service() {
     }
 
     /** Steps still to walk before STOP works; 0 when walk to stop is off. */
-    val stepsLeft get() = Rules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt)
+    val stepsLeft get() = Rules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt, walkEscape)
 
     /** Whether Snooze works yet: always, unless "Snooze needs walking too" is on and steps are left. */
     val snoozeAllowed get() = !snoozeNeedsSteps || stepsLeft == 0
@@ -175,16 +178,16 @@ class AlarmService : Service() {
      * Counts steps while ringing, here rather than on the ring screen so that walking with the screen
      * off counts too (a foreground service gets sensor readings). The step detector is the accurate
      * way, but needs a sensor some phones lack and the "Physical activity" permission; otherwise
-     * steps are counted from the accelerometer (AccelSteps). With neither, STOP waits for WALK_ESCAPE_MS.
+     * steps are counted from the accelerometer (AccelSteps). Returns false if neither could be used.
      */
-    private fun countSteps() {
-        val sm = getSystemService(SensorManager::class.java) ?: return
+    private fun countSteps(): Boolean {
+        val sm = getSystemService(SensorManager::class.java) ?: return false
         val allowed = checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
         val detector = if (allowed) sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) else null
-        if (detector != null && sm.registerListener(stepListener, detector, SensorManager.SENSOR_DELAY_FASTEST)) return
-        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        if (detector != null && sm.registerListener(stepListener, detector, SensorManager.SENSOR_DELAY_FASTEST)) return true
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
         accelSteps = AccelSteps()
-        sm.registerListener(stepListener, accel, SensorManager.SENSOR_DELAY_GAME)
+        return sm.registerListener(stepListener, accel, SensorManager.SENSOR_DELAY_GAME)
     }
 
     private val stepListener = object : SensorEventListener {

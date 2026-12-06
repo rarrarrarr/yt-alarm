@@ -42,6 +42,12 @@ class AlarmServiceTest {
     private var screen: ActivityController<RingActivity>? = null
     private var videoTime = 0.0
 
+    private val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
+    private val accel = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_ACCELEROMETER)
+
+    // Robolectric's phone has no sensors unless given one; walk to stop needs one to ask for steps.
+    @Before fun giveAccelerometer() = shadowOf(sensors).addSensor(accel)
+
     @Before fun quietPhone() {
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 2, 0)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
@@ -355,8 +361,9 @@ class AlarmServiceTest {
         assertNull(AlarmService.instance)
     }
 
-    @Test fun walkToStopGivesUpAfterTenMinutes() {
+    @Test fun walkToStopUnlocksAfterTenMinutesIfChosen() {
         AlarmScheduler.setWalkToStop(app, true)
+        AlarmScheduler.setWalkEscape(app, true)
         val s = ring()
         val ringScreen = openScreen()
         AlarmScheduler.setWalkToSnooze(app, true) // read when the alarm began: still off for this one
@@ -366,11 +373,26 @@ class AlarmServiceTest {
         assertTrue(ringScreen.window.decorView.findButton("STOP").isEnabled)
     }
 
+    @Test fun walkToStopNeverUnlocksByDefault() {
+        AlarmScheduler.setWalkToStop(app, true)
+        AlarmScheduler.setWalkToSnooze(app, true)
+        val s = ring()
+        val ringScreen = openScreen()
+        pass(2 * (Rules.WALK_ESCAPE_MS / 1000).toInt())
+        assertEquals(AlarmScheduler.walkSteps(app), s.stepsLeft)
+        assertFalse(s.snoozeAllowed)
+        assertFalse(ringScreen.window.decorView.findButton("Walk 6 more steps").isEnabled)
+    }
+
+    @Test fun walkToStopWithoutAnySensorAsksForNoSteps() {
+        shadowOf(sensors).removeSensor(accel)
+        AlarmScheduler.setWalkToStop(app, true)
+        val s = ring()
+        assertEquals(0, s.stepsLeft)
+    }
+
     @Test fun walkToStopCountsAccelerometerSteps() {
         AlarmScheduler.setWalkToStop(app, true)
-        val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
-        val accel = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_ACCELEROMETER)
-        shadowOf(sensors).addSensor(accel)
         val s = ring()
         val needed = s.stepsLeft
         // Two seconds of walking, 50 readings a second.

@@ -109,10 +109,11 @@ class DoNotDisturbTest {
 }
 
 class StepsLeftTest {
-    @Test fun offNeedsNone() = assertEquals(0, Rules.stepsLeft(0, 0, 0))
-    @Test fun countsDown() = assertEquals(4, Rules.stepsLeft(6, 2, 60_000))
-    @Test fun doneAtNeeded() = assertEquals(0, Rules.stepsLeft(6, 6, 60_000))
-    @Test fun extraStepsAreZeroNotNegative() = assertEquals(0, Rules.stepsLeft(6, 9, 60_000))
-    @Test fun escapeAfterTenMinutes() = assertEquals(0, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS))
-    @Test fun noEscapeJustBefore() = assertEquals(6, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS - 1))
+    @Test fun offNeedsNone() = assertEquals(0, Rules.stepsLeft(0, 0, 0, false))
+    @Test fun countsDown() = assertEquals(4, Rules.stepsLeft(6, 2, 60_000, false))
+    @Test fun doneAtNeeded() = assertEquals(0, Rules.stepsLeft(6, 6, 60_000, false))
+    @Test fun extraStepsAreZeroNotNegative() = assertEquals(0, Rules.stepsLeft(6, 9, 60_000, false))
+    @Test fun escapeAfterTenMinutes() = assertEquals(0, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS, true))
+    @Test fun noEscapeJustBefore() = assertEquals(6, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS - 1, true))
+    @Test fun noEscapeWhenOff() = assertEquals(6, Rules.stepsLeft(6, 0, 10 * Rules.WALK_ESCAPE_MS, false))
 }

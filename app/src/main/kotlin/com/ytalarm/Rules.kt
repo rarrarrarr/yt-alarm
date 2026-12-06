@@ -14,7 +14,7 @@ object Rules {
     // How long the ring screen gets to appear before the tone plays.
     const val SCREEN_GRACE_MS = 3_000L
     const val PLAYING = 1 // YT.PlayerState.PLAYING
-    // Walk to stop: after this long ringing STOP works anyway, so a broken sensor can't trap you.
+    // Walk to stop, with "Unlock without walking" on: after this long ringing STOP works anyway.
     const val WALK_ESCAPE_MS = 10 * 60_000L
 
     /**
@@ -63,9 +63,12 @@ object Rules {
     /** Counts as progress only when the player says it's playing and the position has actually moved. */
     fun isProgress(state: Int, time: Double, lastTime: Double) = state == PLAYING && time != lastTime
 
-    /** Steps still to walk before STOP works: 0 once [taken] reaches [needed], or after ringing [WALK_ESCAPE_MS]. */
-    fun stepsLeft(needed: Int, taken: Int, ringingMs: Long): Int =
-        if (ringingMs >= WALK_ESCAPE_MS) 0 else maxOf(0, needed - taken)
+    /**
+     * Steps still to walk before STOP works: 0 once [taken] reaches [needed], or, if [escape] is on,
+     * after ringing [WALK_ESCAPE_MS].
+     */
+    fun stepsLeft(needed: Int, taken: Int, ringingMs: Long, escape: Boolean): Int =
+        if (escape && ringingMs >= WALK_ESCAPE_MS) 0 else maxOf(0, needed - taken)
 
     /** The volume to raise a stream to so it's at least 80% of max, or null if it already is. */
     fun raisedVolume(current: Int, max: Int): Int? {
