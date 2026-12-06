@@ -1,0 +1,19 @@
+# Weekly pull requests for newer versions, each checked by CI (.github/workflows/ci.yml).
+version: 2
+updates:
+  # Plugins and libraries in gradle/libs.versions.toml, and the Gradle wrapper.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for all of them, except youtubedl-android: it gets its own, because updating it
+      # needs a release build checked by hand (gradle/libs.versions.toml).
+      dependencies:
+        patterns: ["*"]
+        exclude-patterns: ["io.github.junkfood02.youtubedl-android*"]
+  # The actions in .github/workflows, pinned by commit: Dependabot moves the commit and its version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

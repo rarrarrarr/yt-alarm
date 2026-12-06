@@ -1,8 +1,8 @@
 import com.android.build.api.artifact.SingleArtifact
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 // The version comes from git, so every build says which commit it is: the version code is the number of
@@ -61,6 +61,18 @@ android {
         isMinifyEnabled = true
         isShrinkResources = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+
+    // Lint fails the build on any warning not in lint-baseline.xml, so new ones can't hide among the old.
+    // To accept the current ones after a deliberate change: ./gradlew updateLintBaseline
+    lint {
+        baseline = file("lint-baseline.xml")
+        warningsAsErrors = true
+        // These report newer releases, not problems in the code: Dependabot proposes the updates, and targetSdk
+        // is raised on purpose.
+        disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable", "OldTargetApi")
+        // commit(), not apply(), is deliberate: a setting must be on disk before the process can end (AlarmScheduler).
+        disable += "ApplySharedPref"
     }
 
     // Robolectric reads the merged manifest and resources to run the app's components in tests.
@@ -133,35 +145,36 @@ androidComponents {
 }
 
 dependencies {
+    // Versions: gradle/libs.versions.toml.
     // Plays saved videos (docs/offline-video-plan.md).
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
-    // Downloads videos with yt-dlp, which it bundles with Python. Pinned: YtDlpUpdater (Phase 4) writes into its folder.
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+    // Downloads videos with yt-dlp, which it bundles with Python.
+    implementation(libs.youtubedl)
     // Runs the downloads: in the background, when there's a network, and again after a restart.
-    implementation("androidx.work:work-runtime:2.12.0")
+    implementation(libs.work.runtime)
     // The UI: Jetpack Compose with Material 3 (docs/compose-plan.md). The BOM picks the Compose libraries' versions.
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.activity.compose)
     // Runs a screen's refresh only while it's showing.
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation(libs.lifecycle.runtime.compose)
     // Checks the signature on yt-dlp updates (YtDlpUpdater).
-    implementation("org.bouncycastle:bcpg-jdk18on:1.87")
+    implementation(libs.bouncycastle.bcpg)
 
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     // Runs DownloadWorker in tests (TestWorkerBuilder).
-    testImplementation("androidx.work:work-testing:2.12.0")
+    testImplementation(libs.work.testing)
     // Drives Compose screens in Robolectric tests.
-    testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.uiautomator)
 }
