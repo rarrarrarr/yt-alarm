@@ -16,8 +16,15 @@ android {
         versionName = "1.0"
         // Device tests (app/src/androidTest): ./gradlew connectedDebugAndroidTest
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // youtubedl-android bundles Python for four ABIs: keep the phone's and the emulator's.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    // youtubedl-android bundles Python for four ABIs. Keep the phone's and the emulator's, each in an APK of its
+    // own (app-arm64-v8a-release.apk, app-x86_64-release.apk), so neither carries the other's Python.
+    splits.abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "x86_64")
+        isUniversalApk = false
     }
 
     // youtubedl-android runs Python from its native libraries as files, so they have to be unpacked

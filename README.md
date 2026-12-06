@@ -89,7 +89,7 @@ With `--pin` (emulator only) it sets a PIN and leaves the device locked after th
 
 ## Signing
 
-Without a key, `assembleRelease` makes an unsigned APK (`app-release-unsigned.apk`) and debug builds use the SDK's debug key. To sign with your own key, make one once, outside the repo, and keep it backed up: an update installs only if it's signed with the same key, so losing it means uninstalling the app (and its alarm and saved videos) to install a new build.
+Without a key, `assembleRelease` makes unsigned APKs (`app-arm64-v8a-release-unsigned.apk` and the x86_64 one) and debug builds use the SDK's debug key. To sign with your own key, make one once, outside the repo, and keep it backed up: an update installs only if it's signed with the same key, so losing it means uninstalling the app (and its alarm and saved videos) to install a new build.
 
 ```shell
 keytool -genkeypair -keystore "$HOME/.android/ytalarm-release.jks" -alias ytalarm -keyalg RSA -keysize 4096 -validity 36500
@@ -116,7 +116,7 @@ SIGNING_STORE_PASSWORD_DPAPI_FILE=C:/Users/you/.android/ytalarm-release.pass
 SIGNING_KEY_ALIAS=ytalarm
 ```
 
-Elsewhere, or in CI, give the password itself as `SIGNING_STORE_PASSWORD` instead (it wins over the file). For a keystore whose key has a password of its own, add `SIGNING_KEY_PASSWORD`. Environment variables of the same names work too. With a key, release builds are signed (`app-release.apk`, installed with `./gradlew installRelease`), and so are debug builds, with the same key, so the two install over each other. A phone with a build signed by another key (such as the SDK's debug key) needs the app uninstalled once first.
+Elsewhere, or in CI, give the password itself as `SIGNING_STORE_PASSWORD` instead (it wins over the file). For a keystore whose key has a password of its own, add `SIGNING_KEY_PASSWORD`. Environment variables of the same names work too. With a key, release builds are signed (`app-arm64-v8a-release.apk` for phones, `app-x86_64-release.apk` for the emulator, installed with `./gradlew installRelease`), and so are debug builds, with the same key, so the two install over each other. A phone with a build signed by another key (such as the SDK's debug key) needs the app uninstalled once first.
 
 ## Working on it with Claude Code
 
