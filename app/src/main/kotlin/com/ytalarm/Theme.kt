@@ -1,9 +1,11 @@
 package com.ytalarm
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
@@ -77,6 +79,9 @@ private val typography = Typography().let { t ->
     )
 }
 
+/** The app's Material 3 theme. Text and icons are light by default, on any screen, without a Surface around them. */
 @Composable
 fun YtAlarmTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    MaterialTheme(colorScheme = scheme, typography = typography) {
+        CompositionLocalProvider(LocalContentColor provides Palette.Text, content = content)
+    }

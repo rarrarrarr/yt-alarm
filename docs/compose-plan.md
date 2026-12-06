@@ -65,6 +65,8 @@ between phases.
 
 ### 1. Theme and shared pieces
 
+Done 2026-12-06: Theme.kt, Components.kt, VideoText.kt.
+
 - `Theme.kt`: `YtAlarmTheme` with a `darkColorScheme(...)` built from the values in `themes.xml` (primary
   #FFB4A8, surfaces, outline, error, the tertiary override so the time picker's AM/PM isn't purple), and the
   extra colours M3 has no slot for (`OK`, `ACCENT_CONTAINER` if used beyond primaryContainer) as a small
@@ -79,7 +81,8 @@ between phases.
 
 ### 2. Settings
 
-The simplest screen, so it proves the setup.
+The simplest screen, so it proves the setup. Done 2026-12-06, with SettingsScreenTest; checked on the
+emulator against screenshots of the View version.
 
 - `SettingsActivity` becomes a `ComponentActivity` with `setContent { YtAlarmTheme { SettingsScreen(...) } }`.
 - `OfflineSettings` becomes a composable: Quality as an M3 `SingleChoiceSegmentedButtonRow`, Wi-Fi only as a

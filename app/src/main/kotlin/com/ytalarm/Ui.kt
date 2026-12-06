@@ -17,11 +17,8 @@ import android.view.ViewOutlineProvider
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.NumberPicker
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 import com.google.android.material.R as MR
 
@@ -127,78 +124,6 @@ object Ui {
             }, LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)).apply { marginEnd = dp(a, 8) })
         }
         addView(text(a, title, 22f, bold = true).apply { isFocusable = true; isAccessibilityHeading = true })
-    }
-
-    /** A section's heading in the accent colour, as Settings' "Offline video". */
-    fun sectionHeader(c: Context, title: String) = text(c, title, 14f, ACCENT, bold = true).apply {
-        isAccessibilityHeading = true
-    }
-
-    /** A thin line between sections. */
-    fun divider(c: Context) = View(c).apply { setBackgroundColor(PLACEHOLDER) }
-
-    /**
-     * A setting with a switch: its label, an optional line under it ([about], which can be changed),
-     * and the switch on the right. Tapping anywhere on the row flips it.
-     */
-    class SwitchRow(c: Context, label: String, about: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-        val switch = MaterialSwitch(c).apply {
-            isChecked = checked
-            contentDescription = label
-            setOnCheckedChangeListener { _, on -> onChange(on) }
-        }
-        val about: TextView = text(c, about ?: "", 13f, TEXT_DIM).apply {
-            setLineSpacing(0f, 1.15f)
-            visibility = if (about == null) View.GONE else View.VISIBLE
-        }
-        val view: View = row(
-            c, 16,
-            column(c, 2, text(c, label, 16f), this.about).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            },
-            switch,
-        ).apply {
-            minimumHeight = dp(c, 52)
-            setPadding(0, dp(c, 4), 0, dp(c, 4))
-            setOnClickListener { switch.toggle() }
-        }
-    }
-
-    /** A setting shown as its value on the right, as "Snooze length  8 min"; tapping it calls [onClick]. */
-    class ValueRow(c: Context, label: String, onClick: () -> Unit) {
-        val value: TextView = text(c, "", 16f, TEXT_DIM)
-        val view: View = row(
-            c, 16,
-            text(c, label, 16f).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) },
-            value,
-        ).apply {
-            minimumHeight = dp(c, 52)
-            background = pressable(rounded(c, Color.TRANSPARENT, 8))
-            setOnClickListener { onClick() }
-        }
-    }
-
-    /**
-     * Asks for a whole number from [min] to [max] in a dialog with a number wheel, as Settings' snooze
-     * length and steps. [onSet] gets the number when OK is pressed.
-     */
-    fun askNumber(a: Activity, title: String, unit: String, min: Int, max: Int, current: Int, onSet: (Int) -> Unit) {
-        val picker = NumberPicker(a).apply {
-            minValue = min
-            maxValue = max
-            value = current.coerceIn(min, max)
-            wrapSelectorWheel = false
-        }
-        val box = row(a, 12, picker, text(a, unit, 16f, TEXT_DIM)).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(a, 12), 0, 0)
-        }
-        MaterialAlertDialogBuilder(a)
-            .setTitle(title)
-            .setView(box)
-            .setPositiveButton("OK") { _, _ -> onSet(picker.value) }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     /** The video's saved thumbnail with rounded corners, or a grey box until there is one. */

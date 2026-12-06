@@ -1,182 +1,240 @@
 package com.ytalarm
 
-import android.app.Activity
-import android.graphics.Color
+import android.content.Context
 import android.text.format.DateFormat
-import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.TextView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Icon
 import com.ytalarm.VideoLibrary.State
-import com.ytalarm.Ui.dp
-import com.ytalarm.Ui.oneLine
-import com.google.android.material.R as MR
+
+private val qualities = listOf(360, 720, 1080)
 
 /**
  * Settings' Offline video section, as in the mockups: save videos on the phone, quality, Wi-Fi only,
  * the saved videos with their delete buttons (Rules.canDelete decides which), and the yt-dlp line.
- * With saving off, the rest is hidden; the files stay.
+ * With saving off, the rest is hidden; the files stay. [tick] is Settings' once-a-second refresh, for
+ * download progress.
  */
-class OfflineSettings(private val a: Activity) {
-    private val details = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-    private val list = LinearLayout(a).apply {
-        orientation = LinearLayout.VERTICAL
-        background = Ui.rounded(a, Ui.SURFACE, 16)
-        setPadding(dp(a, 12), dp(a, 4), dp(a, 4), dp(a, 4))
-    }
-    private val total = Ui.text(a, sizeSp = 13f, color = Ui.TEXT_DIM)
-    private val ytDlp = Ui.text(a, sizeSp = 12f, color = Ui.TEXT_DIM).apply { setLineSpacing(0f, 1.3f) }
-    private val qualities = listOf(360, 720, 1080)
-    private var shown: String? = null
+@Composable
+fun OfflineSettings(tick: Long) {
+    val c = LocalContext.current
+    // Bumped when something changes here, so it shows at once rather than at the next tick.
+    var changed by remember { mutableIntStateOf(0) }
+    val s = remember(tick, changed) { OfflineState.read(c) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val view: View = LinearLayout(a).apply {
-        orientation = LinearLayout.VERTICAL
-        val save = Ui.SwitchRow(
-            a, "Save videos on the phone",
+    Column {
+        SectionHeader("Offline video")
+        SwitchRow(
+            "Save videos on the phone",
             "No internet needed at ring time, no ads, and they play right after a restart.",
-            AlarmScheduler.saveVideos(a),
-        ) { on ->
-            AlarmScheduler.setSaveVideos(a, on)
-            if (on) Downloads.queueAll(a) else Downloads.cancelAll(a)
-            update(force = true)
-        }.view
-        val wifi = Ui.SwitchRow(a, "Download on Wi-Fi only", null, AlarmScheduler.wifiOnly(a)) { on ->
-            AlarmScheduler.setWifiOnly(a, on)
-            Downloads.requeue(a)
-        }.view
-        val quality = Ui.row(
-            a, 12,
-            Ui.text(a, "Quality", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-            // Material 3's segmented buttons: one is always chosen, in the accent container colour.
-            MaterialButtonToggleGroup(a).apply {
-                contentDescription = "Quality"
-                isSingleSelection = true
-                isSelectionRequired = true
-                val ids = qualities.associateWith { View.generateViewId() }
-                for (q in qualities) {
-                    addView(MaterialButton(a, null, MR.attr.materialButtonOutlinedStyle).apply {
-                        id = ids.getValue(q)
-                        text = "${q}p"
-                        textSize = 14f
-                        insetTop = 0
-                        insetBottom = 0
-                        minWidth = dp(a, 70)
-                        minimumWidth = dp(a, 70)
-                    }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(a, 44)))
-                }
-                check(ids[AlarmScheduler.quality(a)] ?: ids.getValue(720))
-                addOnButtonCheckedListener { _, id, checked ->
-                    if (checked) AlarmScheduler.setQuality(a, ids.entries.first { it.value == id }.key)
-                }
+            s.save,
+            onChange = { on ->
+                AlarmScheduler.setSaveVideos(c, on)
+                if (on) Downloads.queueAll(c) else Downloads.cancelAll(c)
+                changed++
             },
+            Modifier.padding(top = 8.dp),
         )
-        val note = Ui.text(a, "Quality applies to videos saved from now on.", 12f, Ui.TEXT_DIM)
-        val savedHeader = Ui.row(
-            a, 8,
-            Ui.text(a, "Saved videos", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-            total,
-        )
-        listOf(quality to 10, note to 4, wifi to 8, savedHeader to 14, list to 6).forEach { (v, gap) ->
-            details.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
-        }
-        val header = Ui.sectionHeader(a, "Offline video")
-        listOf(header to 0, save to 8, details to 0, ytDlp to 14).forEach { (v, gap) ->
-            addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
-        }
-    }
-
-    /** Redraws the list and the yt-dlp line; each second from Settings, only when something changed. */
-    fun update(force: Boolean = false) {
-        val save = AlarmScheduler.saveVideos(a)
-        val entries = VideoLibrary.all(a)
-        val now = listOf(
-            save, entries, AlarmScheduler.wakeVideo(a), AlarmScheduler.shuffle(a), AlarmScheduler.shuffleExcluded(a),
-            entries.map { Downloads.progress[it.id] }, YtDlpUpdater.checkedAt(a), YtDlpUpdater.problem(a),
-        ).toString()
-        if (!force && now == shown) return
-        shown = now
-
-        ytDlp.text = ytDlpStatus()
-        details.visibility = if (save) View.VISIBLE else View.GONE
-        if (!save) return
-        val saved = entries.filter { it.state == State.SAVED }
-        total.text = "${saved.size} ${if (saved.size == 1) "video" else "videos"} · ${Rules.size(saved.sumOf { it.bytes })}"
-        val shuffle = AlarmScheduler.shuffle(a)
-        val wake = AlarmScheduler.wakeVideo(a)
-        list.removeAllViews()
-        for (e in entries) {
-            val sub = if (e.state == State.SAVED) {
-                listOfNotNull(e.lengthSeconds?.let(Rules::duration), Rules.size(e.bytes), DateFormat.format("d MMM", e.savedAt))
-                    .joinToString(" · ")
-            } else if (e.state == State.FAILED) {
-                "Couldn't save it: ${e.error ?: "the download failed"}"
-            } else {
-                VideoText.state(e, true)
+        if (s.save) {
+            QualityRow(s.quality, onPick = { AlarmScheduler.setQuality(c, it); changed++ }, Modifier.padding(top = 10.dp))
+            Text("Quality applies to videos saved from now on.", Modifier.padding(top = 4.dp), color = Palette.TextDim, fontSize = 12.sp)
+            SwitchRow("Download on Wi-Fi only", null, s.wifiOnly, onChange = {
+                AlarmScheduler.setWifiOnly(c, it)
+                Downloads.requeue(c)
+                changed++
+            }, Modifier.padding(top = 8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Saved videos", Modifier.weight(1f), fontSize = 16.sp)
+                val saved = s.entries.filter { it.state == State.SAVED }
+                Text(
+                    "${saved.size} ${if (saved.size == 1) "video" else "videos"} · ${Rules.size(saved.sumOf { it.bytes })}",
+                    color = Palette.TextDim, fontSize = 13.sp,
+                )
             }
-            val words = Ui.column(
-                a, 2,
-                Ui.text(a, VideoText.title(e), 15f).oneLine(),
-                Ui.text(a, sub, 12f, if (e.state == State.FAILED) Ui.ERROR else Ui.TEXT_DIM).apply { maxLines = 2 },
-            ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-            val parts = mutableListOf<View>(Ui.thumbnail(a, e.id, 56, 32), words)
-            if (!shuffle && e.id == wake) parts += badge()
-            if (e.state == State.FAILED) {
-                parts += Ui.textButton(a, "Try again").apply {
-                    setOnClickListener {
-                        Downloads.retry(a, e.id)
-                        update(force = true)
+            if (s.entries.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 6.dp)
+                        .background(Palette.Surface, RoundedCornerShape(16.dp))
+                        .padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+                ) {
+                    for (e in s.entries) {
+                        SavedVideoRow(
+                            e,
+                            progress = s.progress[e.id],
+                            isAlarm = !s.shuffle && e.id == s.wake,
+                            canDelete = e.id in s.deletable,
+                            onRetry = { Downloads.retry(c, e.id); changed++ },
+                            onDelete = { deleting = e.id },
+                        )
                     }
                 }
             }
-            if (AlarmScheduler.canDelete(a, e.id)) parts += deleteButton(e)
-            list.addView(
-                Ui.row(a, 12, *parts.toTypedArray()).apply { minimumHeight = dp(a, 56) },
-                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+        }
+        Text(s.ytDlp, Modifier.padding(top = 14.dp), color = Palette.TextDim, fontSize = 12.sp, lineHeight = 12.sp * 1.5f)
+    }
+
+    val toDelete = deleting?.let { id -> s.entries.find { it.id == id } }
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this video?") },
+            text = { Text("${VideoText.title(toDelete)}\n\nIts files are removed from the phone. You can add it again later.") },
+            confirmButton = {
+                TextButton({
+                    Downloads.delete(c, toDelete.id)
+                    deleting = null
+                    changed++
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Material 3's segmented buttons: one is always chosen, in the accent container colour, without M3's tick. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QualityRow(quality: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Quality", Modifier.weight(1f), fontSize = 16.sp)
+        SingleChoiceSegmentedButtonRow(Modifier.semantics { contentDescription = "Quality" }) {
+            qualities.forEachIndexed { i, q ->
+                SegmentedButton(
+                    selected = q == quality,
+                    onClick = { onPick(q) },
+                    shape = SegmentedButtonDefaults.itemShape(i, qualities.size),
+                    modifier = Modifier.widthIn(min = 70.dp).heightIn(min = 44.dp),
+                    colors = SegmentedButtonDefaults.colors(
+                        inactiveContentColor = Palette.Text,
+                        activeBorderColor = Palette.Outline,
+                        inactiveBorderColor = Palette.Outline,
+                    ),
+                    icon = {},
+                ) { Text("${q}p", fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+            }
+        }
+    }
+}
+
+/** One saved (or saving, or failed) video: thumbnail, title, what state it's in, and its buttons. */
+@Composable
+private fun SavedVideoRow(
+    e: VideoLibrary.Entry,
+    progress: Int?,
+    isAlarm: Boolean,
+    canDelete: Boolean,
+    onRetry: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val sub = when (e.state) {
+        State.SAVED -> listOfNotNull(e.lengthSeconds?.let(Rules::duration), Rules.size(e.bytes), DateFormat.format("d MMM", e.savedAt))
+            .joinToString(" · ")
+        State.FAILED -> "Couldn't save it: ${e.error ?: "the download failed"}"
+        State.SAVING -> VideoText.state(e, saving = true, progress = progress)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Thumbnail(e.id, 56.dp, 32.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(VideoText.title(e), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                sub, color = if (e.state == State.FAILED) Palette.Error else Palette.TextDim, fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isAlarm) AlarmBadge()
+        if (e.state == State.FAILED) AccentTextButton("Try again", onClick = onRetry)
+        if (canDelete) {
+            IconButton(onClick = onDelete, Modifier.size(44.dp)) {
+                Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete ${VideoText.title(e)}", tint = Palette.TextDim)
+            }
+        }
+    }
+}
+
+/** What the section shows, read from the settings, the video list and the downloads in one go. */
+private data class OfflineState(
+    val save: Boolean,
+    val quality: Int,
+    val wifiOnly: Boolean,
+    val entries: List<VideoLibrary.Entry>,
+    val progress: Map<String, Int?>,
+    val wake: String,
+    val shuffle: Boolean,
+    val deletable: Set<String>,
+    val ytDlp: String,
+) {
+    companion object {
+        fun read(c: Context): OfflineState {
+            val entries = VideoLibrary.all(c)
+            val ids = entries.map { it.id }
+            val saved = entries.filter { it.state == State.SAVED }.map { it.id }
+            val wake = AlarmScheduler.wakeVideo(c)
+            val shuffle = AlarmScheduler.shuffle(c)
+            val excluded = AlarmScheduler.shuffleExcluded(c)
+            return OfflineState(
+                save = AlarmScheduler.saveVideos(c),
+                quality = AlarmScheduler.quality(c).takeIf { it in qualities } ?: 720,
+                wifiOnly = AlarmScheduler.wifiOnly(c),
+                entries = entries,
+                progress = entries.associate { it.id to Downloads.progress[it.id] },
+                wake = wake,
+                shuffle = shuffle,
+                // As AlarmScheduler.canDelete, from the list read once here (it reads the list again for each video).
+                deletable = ids.filter { Rules.canDelete(it, ids, saved, wake, shuffle, excluded) }.toSet(),
+                ytDlp = ytDlpStatus(c),
             )
         }
     }
+}
 
-    private fun badge(): TextView = Ui.text(a, "Alarm", 12f, Ui.ON_ACCENT, bold = true).apply {
-        background = Ui.rounded(a, Ui.ACCENT, 10)
-        setPadding(dp(a, 10), dp(a, 3), dp(a, 10), dp(a, 3))
-        contentDescription = "The wake-up video"
-    }
-
-    private fun deleteButton(e: VideoLibrary.Entry) = ImageButton(a).apply {
-        setImageResource(R.drawable.ic_delete)
-        imageTintList = android.content.res.ColorStateList.valueOf(Ui.TEXT_DIM)
-        background = Ui.pressable(Ui.rounded(a, Color.TRANSPARENT, 22))
-        contentDescription = "Delete ${VideoText.title(e)}"
-        layoutParams = LinearLayout.LayoutParams(dp(a, 44), dp(a, 44))
-        setOnClickListener {
-            MaterialAlertDialogBuilder(a)
-                .setTitle("Delete this video?")
-                .setMessage("${VideoText.title(e)}\n\nIts files are removed from the phone. You can add it again later.")
-                .setPositiveButton("Delete") { _, _ ->
-                    Downloads.delete(a, e.id)
-                    update(force = true)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-    }
-
-    /** The yt-dlp that saves videos: its version, when it was updated and checked, and any problem. */
-    private fun ytDlpStatus(): String {
-        fun date(ms: Long) = DateFormat.format("d MMM yyyy", ms)
-        val lines = mutableListOf("yt-dlp ${YtDlpUpdater.installedVersion(a)} (${YtDlpUpdater.installedChannel(a)})")
-        val updated = YtDlpUpdater.updatedAt(a)
-        lines += if (updated > 0) "Updated ${date(updated)}" else "The version that came with the app"
-        val checked = YtDlpUpdater.checkedAt(a)
-        lines += if (checked > 0) "Last checked for updates ${date(checked)}" else "Not checked for updates yet"
-        YtDlpUpdater.problem(a)?.let { lines += it }
-        lines += "Updates come from yt-dlp's GitHub releases and are installed only with yt-dlp's signature. " +
-            "If yt-dlp changes its signing key, updates stop until the app is updated."
-        return lines.joinToString("\n")
-    }
+/** The yt-dlp that saves videos: its version, when it was updated and checked, and any problem. */
+private fun ytDlpStatus(c: Context): String {
+    fun date(ms: Long) = DateFormat.format("d MMM yyyy", ms)
+    val lines = mutableListOf("yt-dlp ${YtDlpUpdater.installedVersion(c)} (${YtDlpUpdater.installedChannel(c)})")
+    val updated = YtDlpUpdater.updatedAt(c)
+    lines += if (updated > 0) "Updated ${date(updated)}" else "The version that came with the app"
+    val checked = YtDlpUpdater.checkedAt(c)
+    lines += if (checked > 0) "Last checked for updates ${date(checked)}" else "Not checked for updates yet"
+    YtDlpUpdater.problem(c)?.let { lines += it }
+    lines += "Updates come from yt-dlp's GitHub releases and are installed only with yt-dlp's signature. " +
+        "If yt-dlp changes its signing key, updates stop until the app is updated."
+    return lines.joinToString("\n")
 }

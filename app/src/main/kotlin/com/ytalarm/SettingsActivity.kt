@@ -1,148 +1,157 @@
 package com.ytalarm
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** The app's preferences. Each one is saved as soon as it changes. */
-class SettingsActivity : AppCompatActivity() {
-    private lateinit var walk: Ui.SwitchRow
-    private lateinit var walkSteps: View
-    private lateinit var walkHow: TextView
-    private lateinit var snooze: Ui.ValueRow
-    private lateinit var steps: Ui.ValueRow
-    private lateinit var offline: OfflineSettings
-    private val handler = Handler(Looper.getMainLooper())
-    // Each second while showing: download progress in the saved videos list.
-    private val updateOffline = object : Runnable {
-        override fun run() {
-            offline.update()
-            handler.postDelayed(this, 1000)
-        }
-    }
-
+class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        snooze = Ui.ValueRow(this, "Snooze length") {
-            Ui.askNumber(this, "Snooze length", "min", 1, MAX_SNOOZE_MINUTES, AlarmScheduler.snoozeMinutes(this)) {
-                AlarmScheduler.setSnoozeMinutes(this, it)
-                refresh()
-            }
-        }
-        walk = Ui.SwitchRow(this, "Walk to stop", "", AlarmScheduler.walkToStop(this)) { on ->
-            AlarmScheduler.setWalkToStop(this, on)
-            if (on) askForStepSensor()
-            refresh()
-        }
-        val walkAbout = Ui.text(
-            this,
-            "STOP stays off until you've walked this many steps (about 2 feet each), so you have to get out of bed.",
-            13f, Ui.TEXT_DIM,
-        )
-        steps = Ui.ValueRow(this, "Steps") {
-            Ui.askNumber(this, "Steps to walk", "steps", 1, MAX_WALK_STEPS, AlarmScheduler.walkSteps(this)) {
-                AlarmScheduler.setWalkSteps(this, it)
-                refresh()
-            }
-        }
-        val walkSnooze = Ui.SwitchRow(this, "Snooze needs walking too", null, AlarmScheduler.walkToSnooze(this)) { on ->
-            AlarmScheduler.setWalkToSnooze(this, on)
-        }
-        val walkEscape = Ui.SwitchRow(
-            this, "Unlock without walking", "After ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing, STOP works without the steps.",
-            AlarmScheduler.walkEscape(this),
-        ) { on -> AlarmScheduler.setWalkEscape(this, on) }
-        walkHow = Ui.text(this, "", 13f, Ui.TEXT_DIM)
-        walkSteps = Ui.column(this, 0, walkAbout, steps.view, walkSnooze.view, walkEscape.view, walkHow).apply {
-            (walkHow.layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(this@SettingsActivity, 6)
-        }
-
-        offline = OfflineSettings(this)
-
-        setContentView(ScrollView(this).apply {
-            fitsSystemWindows = true
-            // Opened without a touch first (keyboard, adb), it takes focus and greys the whole screen.
-            defaultFocusHighlightEnabled = false
-            addView(Ui.column(
-                this@SettingsActivity, 0,
-                Ui.topBar(this@SettingsActivity, "Settings", back = true),
-                LinearLayout(this@SettingsActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(Ui.dp(this@SettingsActivity, 20), 0, Ui.dp(this@SettingsActivity, 20), Ui.dp(this@SettingsActivity, 20))
-                    listOf(snooze.view to 0, walk.view to 2, walkSteps to 0).forEach { (v, gap) ->
-                        addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@SettingsActivity, gap) })
-                    }
-                    addView(Ui.divider(this@SettingsActivity), LinearLayout.LayoutParams(MATCH_PARENT, Ui.dp(this@SettingsActivity, 1)).apply {
-                        setMargins(0, Ui.dp(this@SettingsActivity, 8), 0, Ui.dp(this@SettingsActivity, 16))
-                    })
-                    addView(offline.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                },
-            ))
-        })
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refresh()
-        offline.update(force = true)
-        handler.post(updateOffline)
-    }
-
-    override fun onPause() {
-        handler.removeCallbacks(updateOffline)
-        super.onPause()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        refresh()
-    }
-
-    private fun stepPermission() =
-        checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-
-    private fun hasStepDetector() =
-        getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
-
-    /** The step detector is more accurate than counting from the accelerometer, but needs "Physical activity". */
-    private fun askForStepSensor() {
-        if (hasStepDetector() && !stepPermission()) {
-            requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 1)
-        }
-    }
-
-    /** Shows the values, the step settings while walk to stop is on, and how the steps will be counted. */
-    private fun refresh() {
-        snooze.value.text = "${AlarmScheduler.snoozeMinutes(this)} min"
-        val walkOn = AlarmScheduler.walkToStop(this)
-        val n = AlarmScheduler.walkSteps(this)
-        steps.value.text = "$n"
-        walk.about.text = if (walkOn) "On · $n ${if (n == 1) "step" else "steps"}" else "Off"
-        walkSteps.visibility = if (walkOn) View.VISIBLE else View.GONE
-        walkHow.text = when {
-            !hasStepDetector() ->
-                "This phone has no step sensor, so steps are counted from its motion. Shaking the phone may count too."
-            !stepPermission() ->
-                "Allow \"Physical activity\" (in the app's permissions) to count steps with the step sensor. " +
-                    "Until then they're counted from the phone's motion, and shaking it may count too."
-            else -> "Steps are counted by the phone's step sensor."
-        }
+        setContent { YtAlarmTheme { SettingsScreen(onBack = ::finish) } }
     }
 
     companion object {
         const val MAX_SNOOZE_MINUTES = 60
         const val MAX_WALK_STEPS = 50
     }
+}
+
+private enum class NumberSetting { SNOOZE, STEPS }
+
+/**
+ * Snooze length, walk to stop and its settings, then Offline video. The values are read from AlarmScheduler
+ * each time they could have changed: when one is set here, and each second while the screen shows (also
+ * on coming back to it, as after allowing "Physical activity" in the phone's settings).
+ */
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val c = LocalContext.current
+    val tick = pollWhile(1000)
+    // Bumped when a setting changes here, so the screen reads it at once rather than at the next tick.
+    var changed by remember { mutableIntStateOf(0) }
+    val stepPermission = rememberLauncherForActivityResult(RequestPermission()) { changed++ }
+    var asking by rememberSaveable { mutableStateOf<NumberSetting?>(null) }
+
+    // Read on each tick and change; the keys make the reads run again.
+    val s = remember(tick, changed) {
+        Prefs(
+            snooze = AlarmScheduler.snoozeMinutes(c),
+            walk = AlarmScheduler.walkToStop(c),
+            steps = AlarmScheduler.walkSteps(c),
+            walkSnooze = AlarmScheduler.walkToSnooze(c),
+            walkEscape = AlarmScheduler.walkEscape(c),
+            how = stepCountingText(c),
+        )
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        TopBar("Settings", onBack = onBack)
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+            ValueRow("Snooze length", "${s.snooze} min", onClick = { asking = NumberSetting.SNOOZE })
+            SwitchRow(
+                "Walk to stop", if (s.walk) "On · ${s.steps} ${if (s.steps == 1) "step" else "steps"}" else "Off", s.walk,
+                onChange = { on ->
+                    AlarmScheduler.setWalkToStop(c, on)
+                    // The step detector is more accurate than counting from the accelerometer, but needs "Physical activity".
+                    if (on && hasStepDetector(c) && !hasStepPermission(c)) {
+                        stepPermission.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    }
+                    changed++
+                },
+                Modifier.padding(top = 2.dp),
+            )
+            if (s.walk) {
+                Text(
+                    "STOP stays off until you've walked this many steps (about 2 feet each), so you have to get out of bed.",
+                    color = Palette.TextDim, fontSize = 13.sp,
+                )
+                ValueRow("Steps", "${s.steps}", onClick = { asking = NumberSetting.STEPS })
+                SwitchRow("Snooze needs walking too", null, s.walkSnooze, onChange = {
+                    AlarmScheduler.setWalkToSnooze(c, it)
+                    changed++
+                })
+                SwitchRow(
+                    "Unlock without walking",
+                    "After ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing, STOP works without the steps.",
+                    s.walkEscape,
+                    onChange = {
+                        AlarmScheduler.setWalkEscape(c, it)
+                        changed++
+                    },
+                )
+                Text(s.how, Modifier.padding(top = 6.dp), color = Palette.TextDim, fontSize = 13.sp)
+            }
+            SectionDivider(Modifier.padding(top = 8.dp, bottom = 16.dp))
+            OfflineSettings(tick)
+        }
+    }
+
+    when (asking) {
+        NumberSetting.SNOOZE -> NumberDialog(
+            "Snooze length", "min", 1, SettingsActivity.MAX_SNOOZE_MINUTES, s.snooze,
+            onSet = { AlarmScheduler.setSnoozeMinutes(c, it); changed++ },
+            onDismiss = { asking = null },
+        )
+        NumberSetting.STEPS -> NumberDialog(
+            "Steps to walk", "steps", 1, SettingsActivity.MAX_WALK_STEPS, s.steps,
+            onSet = { AlarmScheduler.setWalkSteps(c, it); changed++ },
+            onDismiss = { asking = null },
+        )
+        null -> {}
+    }
+}
+
+private data class Prefs(
+    val snooze: Int,
+    val walk: Boolean,
+    val steps: Int,
+    val walkSnooze: Boolean,
+    val walkEscape: Boolean,
+    val how: String,
+)
+
+private fun hasStepPermission(c: Context) =
+    c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
+private fun hasStepDetector(c: Context) =
+    c.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
+
+/** How the steps will be counted. */
+private fun stepCountingText(c: Context) = when {
+    !hasStepDetector(c) ->
+        "This phone has no step sensor, so steps are counted from its motion. Shaking the phone may count too."
+    !hasStepPermission(c) ->
+        "Allow \"Physical activity\" (in the app's permissions) to count steps with the step sensor. " +
+            "Until then they're counted from the phone's motion, and shaking it may count too."
+    else -> "Steps are counted by the phone's step sensor."
 }
