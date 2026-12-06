@@ -71,8 +71,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /*
- * The pieces every Compose screen builds from, in the mockups' look (docs/compose-plan.md). They replace
- * Ui.kt's View builders one screen at a time.
+ * The pieces every Compose screen builds from, in the mockups' look (docs/compose-plan.md).
  */
 
 /**

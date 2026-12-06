@@ -1,184 +1,222 @@
 package com.ytalarm
 
-import android.app.Activity
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.FrameLayout
-import com.google.android.material.button.MaterialButton
-import android.widget.LinearLayout
-import android.widget.ProgressBar
+import android.content.Context
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ytalarm.VideoLibrary.State
-import com.ytalarm.Ui.dp
-import com.ytalarm.Ui.oneLine
 
 /**
  * The main screen's wake-up video card, as in the mockups: the video (or Shuffle), whether it's saved
  * on the phone, saving with a percentage, or failed with **Try again**, and **Change**, which opens the
- * picker. [update] redraws it, only when something it shows has changed.
+ * picker. [tick] changes when it should read the video list and settings again.
  */
-class VideoCard(private val a: Activity) {
-    private val content = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-    private val state = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-    private var shown: String? = null
+@Composable
+fun VideoCard(tick: Long, modifier: Modifier = Modifier) {
+    val c = LocalContext.current
+    var picking by rememberSaveable { mutableStateOf(false) }
+    // Bumped by Try again and when the picker closes, so the card shows the change at once.
+    var changed by remember { mutableIntStateOf(0) }
+    val s = remember(tick, changed) { CardState.read(c) }
 
-    val view: View = LinearLayout(a).apply {
-        orientation = LinearLayout.VERTICAL
-        background = Ui.rounded(a, Ui.SURFACE, 16)
-        setPadding(dp(a, 14), dp(a, 2), dp(a, 14), dp(a, 14))
-        val change = Ui.textButton(a, "Change").apply {
-            setIconResource(R.drawable.ic_chevron)
-            iconGravity = MaterialButton.ICON_GRAVITY_END
-            iconSize = dp(a, 18)
-            iconPadding = dp(a, 2)
-            setPadding(dp(a, 12), 0, dp(a, 4), 0)
-            setOnClickListener { VideoPicker(a) { update() }.show() }
+    Column(
+        modifier.fillMaxWidth().background(Palette.Surface, RoundedCornerShape(16.dp))
+            .padding(start = 14.dp, top = 2.dp, end = 14.dp, bottom = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Wake-up video", Modifier.weight(1f), color = Palette.TextDim, fontSize = 13.sp)
+            AccentTextButton("Change", onClick = { picking = true }, iconAfter = R.drawable.ic_chevron)
         }
-        val header = Ui.row(
-            a, 8,
-            Ui.text(a, "Wake-up video", 13f, Ui.TEXT_DIM).apply {
-                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
-            },
-            change,
-        )
-        addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        addView(content, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        addView(state, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, 10) })
-    }
-
-    fun update() {
-        val save = AlarmScheduler.saveVideos(a)
-        val shuffle = save && AlarmScheduler.shuffle(a)
-        val entries = VideoLibrary.all(a)
-        val wake = AlarmScheduler.wakeVideo(a)
-        val excluded = AlarmScheduler.shuffleExcluded(a)
-        val now = listOf(save, shuffle, entries, wake, excluded, AlarmScheduler.wifiOnly(a), entries.map { Downloads.progress[it.id] })
-            .toString()
-        if (now == shown) return
-        shown = now
-
-        content.removeAllViews()
-        state.removeAllViews()
-        val saved = entries.filter { it.state == State.SAVED }
-        val pool = Rules.shufflePool(saved.map { it.id }, excluded)
-        val wakeEntry = entries.find { it.id == wake } ?: VideoLibrary.Entry(wake)
-
-        if (shuffle) {
-            val icon = shuffleStack()
-            val about = when (pool.size) {
-                0 -> "Nothing saved yet: until a video is saved, the alarm streams ${VideoText.title(wakeEntry)}"
-                1 -> "Only 1 saved video in it so far"
-                else -> "A different one each morning, from ${pool.size} videos"
+        if (s.shuffle) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShuffleStack()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Shuffle", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        when (s.pool.size) {
+                            0 -> "Nothing saved yet: until a video is saved, the alarm streams ${VideoText.title(s.wake)}"
+                            1 -> "Only 1 saved video in it so far"
+                            else -> "A different one each morning, from ${s.pool.size} videos"
+                        },
+                        color = Palette.TextDim, fontSize = 13.sp,
+                    )
+                }
             }
-            content.addView(
-                Ui.row(
-                    a, 12, icon,
-                    Ui.column(a, 2, Ui.text(a, "Shuffle", 15f, bold = true), Ui.text(a, about, 13f, Ui.TEXT_DIM))
-                        .apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-                ),
-            )
         } else {
-            content.addView(
-                Ui.row(
-                    a, 12, Ui.thumbnail(a, wake, 96, 54),
-                    Ui.column(
-                        a, 2,
-                        Ui.text(a, VideoText.title(wakeEntry), 15f, bold = true).apply { maxLines = 2 },
-                        Ui.text(a, VideoText.byline(wakeEntry), 13f, Ui.TEXT_DIM).oneLine(),
-                    ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-                ),
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Thumbnail(s.wake.id, 96.dp, 54.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(VideoText.title(s.wake), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(VideoText.byline(s.wake), color = Palette.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Column(Modifier.padding(top = 10.dp)) { CardStatus(s, onRetry = {
+            s.failed.forEach { Downloads.retry(c, it.id) }
+            changed++
+        }) }
+    }
+
+    if (picking) {
+        VideoPicker(tick, onClose = {
+            picking = false
+            changed++
+        })
+    }
+}
+
+/** Under the video: saved, saving (with a bar), failed (with Try again), or streaming because saving is off. */
+@Composable
+private fun CardStatus(s: CardState, onRetry: () -> Unit) {
+    if (!s.save) {
+        Note("Streams from YouTube. Saving videos on the phone is off in Settings.")
+        return
+    }
+    when {
+        s.failed.isNotEmpty() -> {
+            val what = if (s.failed.size == 1) "Couldn't save ${if (s.shuffle) VideoText.title(s.failed[0]) else "the video"}"
+            else "Couldn't save ${s.failed.size} videos"
+            StatusLine(R.drawable.ic_warning, "$what: ${s.failed[0].error ?: "the download failed"}", Palette.Error)
+            Note(
+                if (s.shuffle) "The shuffle uses the videos that are saved." else
+                    "The alarm still works: it streams the video, and plays the tone if that fails too.",
+                Modifier.padding(top = 8.dp),
+            )
+            Pill("Try again", filled = false, onClick = onRetry, Modifier.padding(top = 10.dp))
+        }
+        s.saving.isNotEmpty() -> {
+            val e = s.saving[0]
+            val percent = s.progress[e.id]
+            val what = if (s.shuffle) VideoText.title(e) else "for offline play"
+            StatusLine(
+                R.drawable.ic_download,
+                if (percent != null) "Saving $what… $percent%"
+                else "Waiting to save $what" + if (s.wifiOnly) " (on Wi-Fi)" else "",
+                Palette.Text,
+            )
+            if (percent != null) {
+                LinearProgressIndicator(
+                    progress = { percent / 100f },
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    color = Palette.Accent, trackColor = Palette.Placeholder, strokeCap = StrokeCap.Butt,
+                    gapSize = 0.dp, drawStopIndicator = {},
+                )
+            }
+            Note(
+                if (s.shuffle) "It joins the shuffle once it's saved." else "Until it's saved, the alarm streams the video.",
+                Modifier.padding(top = 8.dp),
             )
         }
-
-        if (!save) {
-            state.addView(note("Streams from YouTube. Saving videos on the phone is off in Settings."))
-            return
-        }
-        // Shuffle: the state of all the videos it can pick from, or will once saved; otherwise the one video.
-        val watched = if (shuffle) entries.filter { it.id !in excluded } else listOf(wakeEntry)
-        val failed = watched.filter { it.state == State.FAILED }
-        val saving = watched.filter { it.state == State.SAVING }
-        when {
-            failed.isNotEmpty() -> {
-                val what = if (failed.size == 1) "Couldn't save ${if (shuffle) VideoText.title(failed[0]) else "the video"}"
-                else "Couldn't save ${failed.size} videos"
-                state.addView(line(R.drawable.ic_warning, "$what: ${failed[0].error ?: "the download failed"}", Ui.ERROR))
-                state.addView(gap(note(
-                    if (shuffle) "The shuffle uses the videos that are saved." else
-                        "The alarm still works: it streams the video, and plays the tone if that fails too.",
-                )))
-                state.addView(Ui.pill(a, "Try again", filled = false).apply {
-                    setOnClickListener {
-                        failed.forEach { Downloads.retry(a, it.id) }
-                        update()
-                    }
-                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(a, 10) })
-            }
-            saving.isNotEmpty() -> {
-                val e = saving[0]
-                val percent = Downloads.progress[e.id]
-                val what = if (shuffle) VideoText.title(e) else "for offline play"
-                state.addView(line(
-                    R.drawable.ic_download,
-                    if (percent != null) "Saving $what… $percent%"
-                    else "Waiting to save $what" + if (AlarmScheduler.wifiOnly(a)) " (on Wi-Fi)" else "",
-                    Ui.TEXT,
-                ))
-                if (percent != null) {
-                    state.addView(gap(ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
-                        max = 100
-                        progress = percent
-                        progressTintList = ColorStateList.valueOf(Ui.ACCENT)
-                        progressBackgroundTintList = ColorStateList.valueOf(Ui.PLACEHOLDER)
-                    }, 6))
-                }
-                state.addView(gap(note(
-                    if (shuffle) "It joins the shuffle once it's saved." else "Until it's saved, the alarm streams the video.",
-                )))
-            }
-            shuffle -> state.addView(line(
-                R.drawable.ic_check_circle,
-                if (pool.isEmpty()) "No saved videos in the shuffle"
-                else "All ${pool.size} saved for offline · ${Rules.size(saved.filter { it.id in pool }.sumOf { it.bytes })}",
-                Ui.OK,
-            ))
-            else -> state.addView(line(
-                R.drawable.ic_check_circle,
-                listOfNotNull("Saved for offline", wakeEntry.quality?.let { "${it}p" }, Rules.size(wakeEntry.bytes)).joinToString(" · "),
-                Ui.OK,
-            ))
-        }
+        s.shuffle -> StatusLine(
+            R.drawable.ic_check_circle,
+            if (s.pool.isEmpty()) "No saved videos in the shuffle"
+            else "All ${s.pool.size} saved for offline · ${Rules.size(s.saved.filter { it.id in s.pool }.sumOf { it.bytes })}",
+            Palette.Ok,
+        )
+        else -> StatusLine(
+            R.drawable.ic_check_circle,
+            listOfNotNull("Saved for offline", s.wake.quality?.let { "${it}p" }, Rules.size(s.wake.bytes)).joinToString(" · "),
+            Palette.Ok,
+        )
     }
+}
 
-    private fun line(icon: Int, text: String, color: Int) = Ui.row(
-        a, 8,
-        Ui.icon(a, icon, color),
-        Ui.text(a, text, 14f, color).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-    )
-
-    /** Shuffle's picture, as in the mockups: three video cards stacked, the shuffle icon on the front one. */
-    private fun shuffleStack() = FrameLayout(a).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(a, 96), dp(a, 54))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        listOf(Triple(16, 0, Ui.SURFACE_HIGH), Triple(8, 7, Ui.PLACEHOLDER), Triple(0, 14, Color.parseColor("#403E45")))
-            .forEachIndexed { i, (x, y, color) ->
-                val card = FrameLayout(a).apply {
-                    background = Ui.rounded(a, color, 6, Ui.OUTLINE_DIM)
-                    if (i == 2) addView(Ui.icon(a, R.drawable.ic_shuffle, Ui.TEXT, 20), FrameLayout.LayoutParams(dp(a, 20), dp(a, 20), Gravity.CENTER))
-                }
-                addView(card, FrameLayout.LayoutParams(dp(a, 72), dp(a, 40)).apply {
-                    leftMargin = dp(a, x)
-                    topMargin = dp(a, y)
-                })
-            }
+@Composable
+private fun StatusLine(@DrawableRes icon: Int, text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppIcon(icon, color)
+        Text(text, Modifier.weight(1f), color = color, fontSize = 14.sp)
     }
+}
 
-    private fun note(text: String) = Ui.text(a, text, 13f, Ui.TEXT_DIM)
+@Composable
+private fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = Palette.TextDim, fontSize = 13.sp)
 
-    private fun <T : View> gap(v: T, dpTop: Int = 8): T = v.apply {
-        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, dpTop) }
+/** Shuffle's picture, as in the mockups: three video cards stacked, the shuffle icon on the front one. */
+@Composable
+private fun ShuffleStack() {
+    Box(Modifier.size(96.dp, 54.dp)) {
+        StackCard(16.dp, 0.dp, Palette.SurfaceHigh)
+        StackCard(8.dp, 7.dp, Palette.Placeholder)
+        StackCard(0.dp, 14.dp, Color(0xFF403E45)) { AppIcon(R.drawable.ic_shuffle, Palette.Text, size = 20.dp) }
+    }
+}
+
+@Composable
+private fun StackCard(x: Dp, y: Dp, color: Color, content: @Composable () -> Unit = {}) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        Modifier.offset(x, y).size(72.dp, 40.dp).background(color, shape).border(1.dp, Palette.OutlineDim, shape),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/** What the card shows, read in one go. */
+private data class CardState(
+    val save: Boolean,
+    val shuffle: Boolean,
+    val wifiOnly: Boolean,
+    /** The wake-up video (also what a shuffle with nothing saved streams). */
+    val wake: VideoLibrary.Entry,
+    val saved: List<VideoLibrary.Entry>,
+    val pool: List<String>,
+    /**
+     * Of the videos the alarm uses (shuffle: those it picks from, or will once saved; otherwise the one
+     * video), the ones that failed to save, and the ones saving.
+     */
+    val failed: List<VideoLibrary.Entry>,
+    val saving: List<VideoLibrary.Entry>,
+    val progress: Map<String, Int?>,
+) {
+    companion object {
+        fun read(c: Context): CardState {
+            val save = AlarmScheduler.saveVideos(c)
+            val shuffle = save && AlarmScheduler.shuffle(c)
+            val entries = VideoLibrary.all(c)
+            val wakeId = AlarmScheduler.wakeVideo(c)
+            val excluded = AlarmScheduler.shuffleExcluded(c)
+            val saved = entries.filter { it.state == State.SAVED }
+            val wake = entries.find { it.id == wakeId } ?: VideoLibrary.Entry(wakeId)
+            val watched = if (shuffle) entries.filter { it.id !in excluded } else listOf(wake)
+            return CardState(
+                save = save,
+                shuffle = shuffle,
+                wifiOnly = AlarmScheduler.wifiOnly(c),
+                wake = wake,
+                saved = saved,
+                pool = Rules.shufflePool(saved.map { it.id }, excluded),
+                failed = watched.filter { it.state == State.FAILED },
+                saving = watched.filter { it.state == State.SAVING },
+                progress = entries.associate { it.id to Downloads.progress[it.id] },
+            )
+        }
     }
 }

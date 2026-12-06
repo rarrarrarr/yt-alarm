@@ -1,165 +1,20 @@
 package com.ytalarm
 
-import android.app.Activity
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.BitmapFactory
-import android.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import android.graphics.Outline
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.view.ViewOutlineProvider
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import com.google.android.material.button.MaterialButton
-import java.io.File
-import com.google.android.material.R as MR
 
 /**
- * The app's look, as in the mockups (docs/offline-video-plan.md has the link): colours and the pieces
- * every screen builds from. Buttons, switches and dialogs are Material 3's (Material Components), coloured
- * by the theme's colour scheme in res/values/themes.xml; these colours are Palette's (Theme.kt), for what's
- * drawn by hand (cards, rows, thumbnails). The screens are moving to Compose (docs/compose-plan.md), whose
- * pieces are in Components.kt; this file goes once none of them is made of Views.
+ * Palette's colours (Theme.kt) as colour ints, and dp, for the ring screen while it's still made of Views.
+ * This file goes when the ring screen moves to Compose (docs/compose-plan.md, phase 4).
  */
 object Ui {
-    val BACKGROUND = Palette.Background.toArgb()
     val SURFACE = Palette.Surface.toArgb()
-    val SURFACE_HIGH = Palette.SurfaceHigh.toArgb()
-    val PLACEHOLDER = Palette.Placeholder.toArgb()
     val TEXT = Palette.Text.toArgb()
     val TEXT_DIM = Palette.TextDim.toArgb()
     val OUTLINE = Palette.Outline.toArgb()
     val OUTLINE_DIM = Palette.OutlineDim.toArgb()
     val ACCENT = Palette.Accent.toArgb()
     val ON_ACCENT = Palette.OnAccent.toArgb()
-    /** A chosen item's background (the picked Quality, the wake-up video in the picker). */
-    val ACCENT_CONTAINER = Palette.AccentContainer.toArgb()
-    val ON_ACCENT_CONTAINER = Palette.OnAccentContainer.toArgb()
-    val OK = Palette.Ok.toArgb()
-    val ERROR = Palette.Error.toArgb()
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
-
-    fun rounded(c: Context, color: Int, radiusDp: Int, strokeColor: Int? = null) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(c, radiusDp).toFloat()
-        if (strokeColor != null) setStroke(dp(c, 1), strokeColor)
-    }
-
-    fun text(c: Context, s: CharSequence = "", sizeSp: Float = 15f, color: Int = TEXT, bold: Boolean = false) =
-        TextView(c).apply {
-            text = s
-            textSize = sizeSp
-            setTextColor(color)
-            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-
-    /** One line, cut short with "…". */
-    fun TextView.oneLine() = apply {
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-
-    /** [shape] with a ripple when pressed, clipped to the shape. */
-    fun pressable(shape: GradientDrawable): RippleDrawable =
-        RippleDrawable(ColorStateList.valueOf(Color.argb(40, 255, 255, 255)), shape, shape)
-
-    /**
-     * A Material 3 button: filled with the accent, or outlined. Fully rounded; [heightDp] is the height drawn
-     * (M3's default 6 dp insets above and below are taken out, so the layout's gaps are the mockups').
-     */
-    fun pill(c: Context, label: String, filled: Boolean, heightDp: Int = 44, sizeSp: Float = 15f): MaterialButton =
-        (if (filled) MaterialButton(c) else MaterialButton(c, null, MR.attr.materialButtonOutlinedStyle)).apply {
-            text = label
-            textSize = sizeSp
-            insetTop = 0
-            insetBottom = 0
-            minHeight = dp(c, heightDp)
-            minimumHeight = dp(c, heightDp)
-            cornerRadius = dp(c, heightDp / 2)
-            // The mockups' outlined buttons have light words; M3's default is the accent.
-            if (!filled) setTextColor(TEXT)
-        }
-
-    /** A Material 3 text button in the accent colour, at least 44 dp tall. */
-    fun textButton(c: Context, label: String, sizeSp: Float = 14f): MaterialButton =
-        MaterialButton(c, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-            text = label
-            textSize = sizeSp
-            insetTop = 0
-            insetBottom = 0
-            minHeight = dp(c, 44)
-            minimumHeight = dp(c, 44)
-        }
-
-    /** One of the mockups' stroke icons (res/drawable), in [color]. Decoration: screen readers skip it. */
-    fun icon(c: Context, res: Int, color: Int, sizeDp: Int = 18) = ImageView(c).apply {
-        setImageResource(res)
-        imageTintList = ColorStateList.valueOf(color)
-        layoutParams = LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
-    /** A screen's title bar, 64 dp: the title, after a back arrow that closes [back] if given. */
-    fun topBar(a: Activity, title: String, back: Boolean = false): View = LinearLayout(a).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(a, 64)
-        setPadding(dp(a, if (back) 8 else 20), 0, dp(a, 20), 0)
-        if (back) {
-            addView(ImageButton(a).apply {
-                setImageResource(R.drawable.ic_back)
-                imageTintList = ColorStateList.valueOf(TEXT)
-                background = pressable(rounded(a, Color.TRANSPARENT, 24))
-                contentDescription = "Back"
-                setOnClickListener { a.finish() }
-            }, LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)).apply { marginEnd = dp(a, 8) })
-        }
-        addView(text(a, title, 22f, bold = true).apply { isFocusable = true; isAccessibilityHeading = true })
-    }
-
-    /** The video's saved thumbnail with rounded corners, or a grey box until there is one. */
-    fun thumbnail(c: Context, id: String, widthDp: Int, heightDp: Int): ImageView = ImageView(c).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(c, widthDp), dp(c, heightDp))
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        background = rounded(c, PLACEHOLDER, 6)
-        clipToOutline = true
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) =
-                outline.setRoundRect(0, 0, view.width, view.height, dp(c, 6).toFloat())
-        }
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        val f = File(VideoFiles.dir(c, id), VideoFiles.THUMB)
-        if (f.length() > 0) BitmapFactory.decodeFile(f.path)?.let { setImageBitmap(it) }
-    }
-
-    /** A row of [children] laid out side by side, centred vertically. */
-    fun row(c: Context, gapDp: Int, vararg children: View) = LinearLayout(c).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        children.forEachIndexed { i, v ->
-            val lp = (v.layoutParams as? LinearLayout.LayoutParams)
-                ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            if (i > 0) lp.marginStart = dp(c, gapDp)
-            addView(v, lp)
-        }
-    }
-
-    /** A column of [children], each as wide as the column. */
-    fun column(c: Context, gapDp: Int, vararg children: View) = LinearLayout(c).apply {
-        orientation = LinearLayout.VERTICAL
-        children.forEachIndexed { i, v ->
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            if (i > 0) lp.topMargin = dp(c, gapDp)
-            addView(v, lp)
-        }
-    }
 }

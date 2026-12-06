@@ -95,6 +95,10 @@ emulator against screenshots of the View version.
 
 ### 3. Main screen, video card and picker
 
+Done 2026-12-06, with MainScreenTest; checked on the emulator, and RingingDeviceTest passes (7). The time
+picker keeps the keyboard button for typing the time (ic_keyboard/ic_clock, drawn in the mockups' stroke style).
+The Compose sheet shows its video list on opening; the View sheet could open without it.
+
 - `MainActivity` content: top bar, the clock (tap opens the picker), the permission problem box with Fix, the
   video card, Set alarm, Turn off / Test in 10 s, Settings, the status line.
 - Time picker: Compose M3 `TimePicker` in a dialog, with `rememberTimePickerState(is24Hour = ...)`.

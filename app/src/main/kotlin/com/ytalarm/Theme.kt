@@ -13,8 +13,8 @@ import androidx.compose.ui.unit.sp
 
 /**
  * The mockups' colours (docs/offline-video-plan.md has the link). The Compose theme is built from them, and so
- * are Ui.kt's colours for the screens still made of Views. res/values/themes.xml repeats them for those
- * screens' Material Components widgets until they move to Compose (docs/compose-plan.md).
+ * are Ui.kt's colours for the ring screen, still made of Views. res/values/themes.xml repeats them for its
+ * Material Components buttons until it moves to Compose (docs/compose-plan.md).
  */
 object Palette {
     val Background = Color(0xFF141317)
