@@ -59,13 +59,13 @@ Use **Test in 10 s** to check that everything works.
 
 ## Build
 
-Requires Android 10 (API 29) or later. Set `ANDROID_HOME` and `JAVA_HOME`, or open the project in Android Studio, then:
+Requires Android 10 (API 29) or later. The screens are [Jetpack Compose](https://developer.android.com/compose) with Material 3, in the mockups' colours (`Theme.kt`); the ring screen holds the video in a media3 `PlayerView` (saved) or a `WebView` (streamed). Set `ANDROID_HOME` and `JAVA_HOME`, or open the project in Android Studio, then:
 
 ```shell
 ./gradlew installDebug
 ```
 
-Tests run on the computer, with no phone or emulator. Plain unit tests cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise, picking and deleting saved videos, and the yt-dlp update checks, including the signature on a real yt-dlp release's checksum file (and a tampered copy). [Robolectric](https://robolectric.org) tests run the app's components on a simulated Android: scheduling and the boot/time-zone receivers, the ringing service with its ring screen, volumes, Do Not Disturb, STOP and Snooze, saved videos playing (before the first unlock too), the video list, downloads with a fake downloader, and installing yt-dlp updates from a fake GitHub. Real YouTube downloads and real yt-dlp updates are tested by hand: YouTube blocks the servers CI runs on. Gradle fetches everything they need; the first run also downloads Robolectric's copy of Android (into `~/.m2`).
+Tests run on the computer, with no phone or emulator. Plain unit tests cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise, picking and deleting saved videos, and the yt-dlp update checks, including the signature on a real yt-dlp release's checksum file (and a tampered copy). [Robolectric](https://robolectric.org) tests run the app's components on a simulated Android: scheduling and the boot/time-zone receivers, the ringing service with its ring screen, the main screen and Settings, volumes, Do Not Disturb, STOP and Snooze, saved videos playing (before the first unlock too), the video list, downloads with a fake downloader, and installing yt-dlp updates from a fake GitHub. Real YouTube downloads and real yt-dlp updates are tested by hand: YouTube blocks the servers CI runs on. Gradle fetches everything they need; the first run also downloads Robolectric's copy of Android (into `~/.m2`).
 
 ```shell
 ./gradlew test
@@ -85,7 +85,7 @@ The reboot test checks that the daily alarm is set again after a restart. It reb
 bash scripts/reboot-test.sh
 ```
 
-With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone. It removes the PIN afterwards.
+With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone, and with the ring screen showing its buttons. It removes the PIN afterwards.
 
 ## Working on it with Claude Code
 

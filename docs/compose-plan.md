@@ -138,6 +138,12 @@ rather than once: the saved video's sound pauses for a moment now and then.
 
 ### 5. Clean up
 
+Done 2026-12-06. Ui.kt went in phase 4, and the other screens were rewritten in place. Material Components is
+gone. youtubedl-android still brings in AppCompat 1.4.2 for itself; the app doesn't use it. `themes.xml` is now
+based on `android:Theme.Material.NoActionBar` and sets the window and system bar colours, plus the text,
+divider and accent colours of the number wheel (`NumberPicker`). Screenshots of every screen before and after
+this phase match. The device tests and `scripts/reboot-test.sh --pin` pass.
+
 - Delete the View helpers from `Ui.kt` (or the file), `VideoCard`/`VideoPicker`/`OfflineSettings` View classes.
 - Remove Material Components and AppCompat dependencies; shrink `themes.xml`.
 - README: mention Compose where it describes the UI.

@@ -1,42 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-    Material 3, with the mockups' colours as its colour scheme (docs/offline-video-plan.md has the link): the
-    window colours for every screen. The screens are Compose and take theirs from Theme.kt, which has the same
-    values; this theme shrinks to the window colours when Material Components goes (docs/compose-plan.md,
-    phase 5). Fixed colours, not dynamic colour: the wallpaper would replace the salmon accent.
+    The screens are Compose and take their colours from Theme.kt (the mockups' colours). This theme covers
+    what shows before Compose draws, the window and system bars, and the one platform widget left: the number
+    wheel in Settings (NumberPicker), which reads its text, divider and cursor colours from here.
     -->
-    <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#FFB4A8</item>
-        <item name="colorOnPrimary">#2D1512</item>
-        <item name="colorPrimaryContainer">#4A3A37</item>
-        <item name="colorOnPrimaryContainer">#FFDAD4</item>
-        <item name="colorSecondaryContainer">#4A3A37</item>
-        <item name="colorOnSecondaryContainer">#FFDAD4</item>
-        <!-- M3 uses tertiary for some highlights (the time picker's AM/PM): no purple here. -->
-        <item name="colorTertiaryContainer">#4A3A37</item>
-        <item name="colorOnTertiaryContainer">#FFDAD4</item>
-        <item name="colorError">#FFB4AB</item>
-
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorBackground">#141317</item>
-        <item name="colorOnBackground">#E7E1E6</item>
-        <item name="colorSurface">#141317</item>
-        <item name="colorOnSurface">#E7E1E6</item>
-        <item name="colorOnSurfaceVariant">#CAC4CF</item>
-        <item name="colorSurfaceContainerLowest">#0F0D13</item>
-        <item name="colorSurfaceContainerLow">#1D1B20</item>
-        <item name="colorSurfaceContainer">#211F26</item>
-        <item name="colorSurfaceContainerHigh">#2B2930</item>
-        <item name="colorSurfaceContainerHighest">#36343B</item>
-        <item name="colorOutline">#938F99</item>
-        <item name="colorOutlineVariant">#49454F</item>
-
         <item name="android:windowBackground">@color/background</item>
         <item name="android:statusBarColor">@color/background</item>
         <item name="android:navigationBarColor">@color/background</item>
+
+        <!-- The number wheel: Palette.Text, TextDim and Accent. -->
+        <item name="android:textColorPrimary">#E7E1E6</item>
+        <item name="android:textColorSecondary">#CAC4CF</item>
+        <item name="android:colorControlNormal">#CAC4CF</item>
+        <item name="android:colorAccent">#FFB4A8</item>
     </style>
 
-    <!-- The ring screen: the same M3 scheme, full screen on black, around the video. -->
+    <!-- The ring screen: full screen on black, around the video, from its first frame. -->
     <style name="AppTheme.Ring">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowBackground">@android:color/black</item>

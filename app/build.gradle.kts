@@ -26,7 +26,7 @@ android {
     // Bouncy Castle's jars each carry the same license and module files, which can't all go in the APK.
     packaging.resources.excludes += listOf("META-INF/LICENSE.md", "META-INF/versions/*/OSGI-INF/MANIFEST.MF")
 
-    // The UI is moving to Jetpack Compose (docs/compose-plan.md).
+    // The UI is Jetpack Compose (docs/compose-plan.md).
     buildFeatures.compose = true
 
     // Robolectric reads the merged manifest and resources to run the app's components in tests.
@@ -41,9 +41,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     // Runs the downloads: in the background, when there's a network, and again after a restart.
     implementation("androidx.work:work-runtime:2.12.0")
-    // Material 3 widgets and theme (switches, buttons, dialogs, time picker, bottom sheet), in the mockups' colours.
-    implementation("com.google.android.material:material:1.14.0")
-    // Jetpack Compose with Material 3 (docs/compose-plan.md). The BOM picks the Compose libraries' versions.
+    // The UI: Jetpack Compose with Material 3 (docs/compose-plan.md). The BOM picks the Compose libraries' versions.
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
