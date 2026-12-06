@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,15 +44,15 @@ private val qualities = listOf(360, 720, 1080)
 /**
  * Settings' Offline video section, as in the mockups: save videos on the phone, quality, Wi-Fi only,
  * the saved videos with their delete buttons (Rules.canDelete decides which), and the yt-dlp line.
- * With saving off, the rest is hidden; the files stay. [tick] is Settings' once-a-second refresh, for
- * download progress.
+ * With saving off, the rest is hidden; the files stay. Read again whenever the video list, a setting or
+ * the yt-dlp line changes (changes()).
  */
 @Composable
-fun OfflineSettings(tick: Long) {
+fun OfflineSettings() {
     val c = LocalContext.current
-    // Bumped when something changes here, so it shows at once rather than at the next tick.
-    var changed by remember { mutableIntStateOf(0) }
-    val s = remember(tick, changed) { OfflineState.read(c) }
+    val version = changes()
+    val s = remember(version) { OfflineState.read(c) }
+    val progress = downloadProgress()
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column {
@@ -65,17 +64,15 @@ fun OfflineSettings(tick: Long) {
             onChange = { on ->
                 AlarmScheduler.setSaveVideos(c, on)
                 if (on) Downloads.queueAll(c) else Downloads.cancelAll(c)
-                changed++
             },
             Modifier.padding(top = 8.dp),
         )
         if (s.save) {
-            QualityRow(s.quality, onPick = { AlarmScheduler.setQuality(c, it); changed++ }, Modifier.padding(top = 10.dp))
+            QualityRow(s.quality, onPick = { AlarmScheduler.setQuality(c, it) }, Modifier.padding(top = 10.dp))
             Text("Quality applies to videos saved from now on.", Modifier.padding(top = 4.dp), color = Palette.TextDim, fontSize = 12.sp)
             SwitchRow("Download on Wi-Fi only", null, s.wifiOnly, onChange = {
                 AlarmScheduler.setWifiOnly(c, it)
                 Downloads.requeue(c)
-                changed++
             }, Modifier.padding(top = 8.dp))
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Saved videos", Modifier.weight(1f), fontSize = 16.sp)
@@ -94,10 +91,10 @@ fun OfflineSettings(tick: Long) {
                     for (e in s.entries) {
                         SavedVideoRow(
                             e,
-                            progress = s.progress[e.id],
+                            progress = progress[e.id],
                             isAlarm = !s.shuffle && e.id == s.wake,
                             canDelete = e.id in s.deletable,
-                            onRetry = { Downloads.retry(c, e.id); changed++ },
+                            onRetry = { Downloads.retry(c, e.id) },
                             onDelete = { deleting = e.id },
                         )
                     }
@@ -117,7 +114,6 @@ fun OfflineSettings(tick: Long) {
                 TextButton({
                     Downloads.delete(c, toDelete.id)
                     deleting = null
-                    changed++
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
@@ -195,7 +191,6 @@ private data class OfflineState(
     val quality: Int,
     val wifiOnly: Boolean,
     val entries: List<VideoLibrary.Entry>,
-    val progress: Map<String, Int?>,
     val wake: String,
     val shuffle: Boolean,
     val deletable: Set<String>,
@@ -214,7 +209,6 @@ private data class OfflineState(
                 quality = AlarmScheduler.quality(c).takeIf { it in qualities } ?: 720,
                 wifiOnly = AlarmScheduler.wifiOnly(c),
                 entries = entries,
-                progress = entries.associate { it.id to Downloads.progress[it.id] },
                 wake = wake,
                 shuffle = shuffle,
                 // As AlarmScheduler.canDelete, from the list read once here (it reads the list again for each video).

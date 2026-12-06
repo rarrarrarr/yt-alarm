@@ -48,20 +48,20 @@ private enum class NumberSetting { SNOOZE, STEPS }
 
 /**
  * Snooze length, walk to stop and its settings, then Offline video. The values are read from AlarmScheduler
- * each time they could have changed: when one is set here, and each second while the screen shows (also
- * on coming back to it, as after allowing "Physical activity" in the phone's settings).
+ * each time they could have changed: when a setting changes (changes()), after the "Physical activity" prompt,
+ * and on coming back to the screen, as after allowing that permission in the phone's settings.
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val c = LocalContext.current
-    val tick = pollWhile(1000)
-    // Bumped when a setting changes here, so the screen reads it at once rather than at the next tick.
-    var changed by remember { mutableIntStateOf(0) }
-    val stepPermission = rememberLauncherForActivityResult(RequestPermission()) { changed++ }
+    val version = changes()
+    // Answering the permission prompt changes no setting, so nothing else says to read the step-counting line again.
+    var asked by remember { mutableIntStateOf(0) }
+    val stepPermission = rememberLauncherForActivityResult(RequestPermission()) { asked++ }
     var asking by rememberSaveable { mutableStateOf<NumberSetting?>(null) }
 
-    // Read on each tick and change; the keys make the reads run again.
-    val s = remember(tick, changed) {
+    // Read again on each change; the keys make the reads run again.
+    val s = remember(version, asked) {
         Prefs(
             snooze = AlarmScheduler.snoozeMinutes(c),
             walk = AlarmScheduler.walkToStop(c),
@@ -86,7 +86,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     if (on && hasStepDetector(c) && !hasStepPermission(c)) {
                         stepPermission.launch(Manifest.permission.ACTIVITY_RECOGNITION)
                     }
-                    changed++
                 },
                 Modifier.padding(top = 2.dp),
             )
@@ -98,7 +97,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ValueRow("Steps", "${s.steps}", onClick = { asking = NumberSetting.STEPS })
                 SwitchRow("Snooze needs walking too", null, s.walkSnooze, onChange = {
                     AlarmScheduler.setWalkToSnooze(c, it)
-                    changed++
                 })
                 SwitchRow(
                     "Unlock without walking",
@@ -106,13 +104,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                     s.walkEscape,
                     onChange = {
                         AlarmScheduler.setWalkEscape(c, it)
-                        changed++
                     },
                 )
                 Text(s.how, Modifier.padding(top = 6.dp), color = Palette.TextDim, fontSize = 13.sp)
             }
             SectionDivider(Modifier.padding(top = 8.dp, bottom = 16.dp))
-            OfflineSettings(tick)
+            OfflineSettings()
             SectionDivider(Modifier.padding(top = 16.dp, bottom = 16.dp))
             Text("YT Alarm ${appVersion(c)}", color = Palette.TextDim, fontSize = 13.sp)
         }
@@ -121,12 +118,12 @@ fun SettingsScreen(onBack: () -> Unit) {
     when (asking) {
         NumberSetting.SNOOZE -> NumberDialog(
             "Snooze length", "min", 1, SettingsActivity.MAX_SNOOZE_MINUTES, s.snooze,
-            onSet = { AlarmScheduler.setSnoozeMinutes(c, it); changed++ },
+            onSet = { AlarmScheduler.setSnoozeMinutes(c, it) },
             onDismiss = { asking = null },
         )
         NumberSetting.STEPS -> NumberDialog(
             "Steps to walk", "steps", 1, SettingsActivity.MAX_WALK_STEPS, s.steps,
-            onSet = { AlarmScheduler.setWalkSteps(c, it); changed++ },
+            onSet = { AlarmScheduler.setWalkSteps(c, it) },
             onDismiss = { asking = null },
         )
         null -> {}

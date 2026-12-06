@@ -12,7 +12,7 @@ object VideoText {
      * The state of one video for a list row: its length and size once saved, else how saving is going.
      * [progress] is the download's percentage, if it's downloading (Downloads.progress).
      */
-    fun state(e: VideoLibrary.Entry, saving: Boolean, progress: Int? = Downloads.progress[e.id]): String = when {
+    fun state(e: VideoLibrary.Entry, saving: Boolean, progress: Int? = null): String = when {
         !saving -> e.lengthSeconds?.let(Rules::duration) ?: "Streams from YouTube"
         e.state == VideoLibrary.State.SAVED ->
             listOfNotNull(e.lengthSeconds?.let(Rules::duration), Rules.size(e.bytes)).joinToString(" · ")

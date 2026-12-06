@@ -193,6 +193,9 @@ class YtDlpUpdater(
         // Normal storage, like the library's folder that it describes.
         private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
 
+        /** Sends each time what the yt-dlp line in Settings shows changes: an update, a check, a problem. */
+        fun changes(c: Context) = prefs(c).changes()
+
         /** youtubedl-android's yt-dlp folder. Depends on its internals: check it with each library upgrade. */
         fun libraryDir(c: Context) =
             File(c.applicationContext.noBackupFilesDir, "${YoutubeDL.baseName}/${YoutubeDL.ytdlpDirName}")

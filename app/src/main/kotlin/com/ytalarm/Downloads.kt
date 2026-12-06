@@ -7,17 +7,26 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.UserManager
 import androidx.work.Constraints
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ytalarm.VideoLibrary.State
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Saving videos in the video list (VideoLibrary) onto the phone: one WorkManager job per video, which
@@ -27,8 +36,21 @@ import java.util.concurrent.ConcurrentHashMap
  * restart, so nothing here runs before then; jobs queued earlier carry on once it's unlocked.
  */
 object Downloads {
-    /** Saving videos' progress (0 to 100), by id, for the main screen. Only this process's downloads. */
-    val progress = ConcurrentHashMap<String, Int>()
+    /**
+     * Saving videos' progress (0 to 100), by id, for the screens: what the running jobs last reported
+     * (DownloadWorker's setProgress), sent again whenever it changes. A video waiting to start isn't in it.
+     */
+    fun progress(c: Context): Flow<Map<String, Int>> {
+        // WorkManager can't be opened before the first unlock; nothing downloads then anyway.
+        if (!unlocked(c)) return flowOf(emptyMap())
+        return WorkManager.getInstance(c).getWorkInfosByTagFlow(TAG).map { jobs ->
+            jobs.filter { it.state == WorkInfo.State.RUNNING }.mapNotNull { job ->
+                val id = job.progress.getString(DownloadWorker.ID) ?: return@mapNotNull null
+                val percent = job.progress.getInt(DownloadWorker.PERCENT, -1)
+                if (percent < 0) null else id to percent
+            }.toMap()
+        }.distinctUntilChanged()
+    }
 
     /** Makes the downloader and updater for the job; tests swap in fakes. */
     internal var makeDownloader: (Context) -> Downloader = ::YtDlpDownloader
@@ -211,57 +233,72 @@ object Downloads {
 
 /**
  * One video's download (Downloads.save), run by WorkManager as a foreground job so it can take as
- * long as the video needs.
+ * long as the video needs. Its progress goes to WorkManager (setProgress), where the screens watch it
+ * (Downloads.progress), and to the notification.
  */
-class DownloadWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val downloader = Downloads.makeDownloader(context)
     private val id = inputData.getString(ID).orEmpty()
 
-    override fun doWork(): Result {
+    override suspend fun doWork(): Result {
         val c = applicationContext
         val entry = VideoLibrary.get(c, id) ?: return Result.success()
         if (entry.state == VideoLibrary.State.SAVED) return Result.success()
         val title = entry.title ?: id
         showProgress(title, 0)
-        var shown = 0
-        try {
-            val outcome = Downloads.save(
-                c, id, downloader, Downloads.makeUpdates(c), AlarmScheduler.quality(c), ::isStopped,
-            ) { percent ->
-                Downloads.progress[id] = percent
-                // Updating the notification for every yt-dlp line would be too often.
-                if (percent >= shown + 5) {
-                    shown = percent
-                    showProgress(VideoLibrary.get(c, id)?.title ?: title, percent)
+        // yt-dlp reports from its own thread, far more often than is worth sending on: this keeps only the
+        // latest, and the coroutine below sends each new value once the last one has gone.
+        val percent = MutableStateFlow(-1)
+        return coroutineScope {
+            val reporter = launch {
+                var shown = 0
+                try {
+                    percent.collect { p ->
+                        if (p < 0) return@collect
+                        setProgress(workDataOf(ID to id, PERCENT to p))
+                        // Updating the notification for every percent would be too often.
+                        if (p >= shown + 5) {
+                            shown = p
+                            showProgress(VideoLibrary.get(c, id)?.title ?: title, p)
+                        }
+                    }
+                } finally {
+                    // WorkManager stopped the job (the network went, say), cancelling this: stop yt-dlp too, or
+                    // the download below would carry on to the end. (CoroutineWorker's onStopped can't be overridden.)
+                    if (isStopped) downloader.cancel(id)
                 }
             }
-            return if (outcome == Downloads.Outcome.STOPPED) Result.retry() else Result.success()
-        } finally {
-            Downloads.progress.remove(id)
+            val outcome = withContext(Dispatchers.IO) {
+                Downloads.save(c, id, downloader, Downloads.makeUpdates(c), AlarmScheduler.quality(c), ::isStopped) {
+                    percent.value = it
+                }
+            }
+            reporter.cancel()
+            if (outcome == Downloads.Outcome.STOPPED) Result.retry() else Result.success()
         }
     }
 
-    private fun showProgress(title: String, percent: Int) {
+    private suspend fun showProgress(title: String, percent: Int) {
         try {
-            setForegroundAsync(
+            setForeground(
                 ForegroundInfo(
                     NOTIFICATION_BASE + (id.hashCode() and 0xffff),
                     Downloads.notification(applicationContext, title, percent),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
                 ),
-            ).get()
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Android can refuse a foreground job from the background (Android 12+, when the app isn't
             // exempt from battery optimization). The download still runs, within WorkManager's time limit.
         }
     }
 
-    override fun onStopped() {
-        downloader.cancel(id)
-    }
-
     companion object {
         const val ID = "id"
+        /** In the job's progress (with [ID]): how far it has got, 0 to 100. */
+        const val PERCENT = "percent"
         private const val NOTIFICATION_BASE = 0x10000
     }
 }

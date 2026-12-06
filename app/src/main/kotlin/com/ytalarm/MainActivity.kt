@@ -109,32 +109,27 @@ fun MainScreen(openSettings: () -> Unit) {
     var pickingTime by rememberSaveable { mutableStateOf(false) }
     // What the last button did ("Alarm set for…", "Test alarm in 10 seconds…"); else the line says what's set.
     var message by rememberSaveable { mutableStateOf<String?>(null) }
-    // Each second while showing, for the card's download percentage.
-    val tick = pollWhile(1000)
-    // Bumped by the buttons, so the screen reads the alarm again at once.
-    var changed by remember { mutableIntStateOf(0) }
-    // Permissions are read again each time the screen comes back (from the phone's settings, after Fix).
-    var resumes by remember { mutableIntStateOf(0) }
+    // The alarm is read again when a setting changes (the buttons here, a snooze, the alarm moving to the next
+    // day), and permissions each time the screen comes back (from the phone's settings, after Fix).
+    val version = changes()
     LifecycleResumeEffect(Unit) {
-        resumes++
         if (!AlarmScheduler.isEnabled(c)) message = null
         onPauseOrDispose {}
     }
-    val problem = remember(resumes, changed) { permissionProblem(c) }
-    val alarm = remember(tick, changed) { AlarmState.read(c) }
+    val problem = remember(version) { permissionProblem(c) }
+    val alarm = remember(version) { AlarmState.read(c) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing)) {
         TopBar("YT Alarm")
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             Clock(hour, minute, pending = alarm.enabled && (hour != alarm.hour || minute != alarm.minute), onClick = { pickingTime = true })
             if (problem != null) Problem(problem.first, problem.second, Modifier.padding(top = 16.dp))
-            VideoCard(tick + changed, Modifier.padding(top = 16.dp))
+            VideoCard(Modifier.padding(top = 16.dp))
             Pill(
                 "Set alarm (daily)", filled = true,
                 onClick = {
                     val at = AlarmScheduler.enable(c, hour, minute)
                     if (at > 0) message = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
-                    changed++
                 },
                 Modifier.fillMaxWidth().padding(top = 16.dp), height = 52.dp, fontSize = 16.sp,
             )
@@ -142,7 +137,6 @@ fun MainScreen(openSettings: () -> Unit) {
                 Pill("Turn off", filled = false, onClick = {
                     AlarmScheduler.disable(c)
                     message = null
-                    changed++
                 }, Modifier.weight(1f), height = 48.dp)
                 Pill("Test in 10 s", filled = false, onClick = {
                     AlarmScheduler.testIn(c, 10)

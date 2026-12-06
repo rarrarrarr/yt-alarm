@@ -88,7 +88,7 @@ class AlarmServiceTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             if (playing) AlarmService.videoPosition(PLAYING, ++videoTime, muted)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
-            // The ring screen's 250 ms check of the steps left runs on Compose's clock, not the looper's.
+            // Lets the ring screen redraw from what changed (it collects AlarmService.ring on Compose's clock).
             compose.mainClock.advanceTimeBy(1000)
         }
     }
@@ -313,12 +313,13 @@ class AlarmServiceTest {
         pass(1)
         button("Walk 3 more steps").assertIsNotEnabled().performClick()
         assertSame(s, AlarmService.instance)
+        // Each step shows at once (AlarmService.ring), with no time passing.
         s.stepTaken()
         s.stepTaken()
-        pass(1)
+        compose.waitForIdle()
         button("Walk 1 more step").assertIsNotEnabled()
         s.stepTaken()
-        pass(1)
+        compose.waitForIdle()
         button("STOP").assertIsEnabled().performClick()
         assertNull(AlarmService.instance)
     }

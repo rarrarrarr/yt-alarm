@@ -3,6 +3,9 @@ package com.ytalarm
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
@@ -35,6 +38,11 @@ object VideoLibrary {
         val state: State = State.SAVING,
         val error: String? = null,
     )
+
+    private val version = MutableStateFlow(0L)
+
+    /** Goes up each time the list is written (every change goes through [write]), so screens know to read it again. */
+    val changes: StateFlow<Long> = version.asStateFlow()
 
     private fun file(c: Context) = File(c.createDeviceProtectedStorageContext().filesDir, "videos/$LIST")
 
@@ -124,6 +132,7 @@ object VideoLibrary {
             f.delete()
             tmp.renameTo(f)
         }
+        version.value++
     }
 
     private fun toJson(e: Entry) = JSONObject()

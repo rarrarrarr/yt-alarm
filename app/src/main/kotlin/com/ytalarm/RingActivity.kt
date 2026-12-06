@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -42,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 
@@ -215,20 +216,20 @@ class RingActivity : ComponentActivity() {
 
 /**
  * The ring screen on black: the video ([content], the activity's player view or WebView), and Snooze and STOP
- * below it. With no video (null), or one that never started, it says why the tone plays instead. STOP's words and whether each button works are read from
- * AlarmService every 250 ms while the screen shows (walk to stop).
+ * below it. With no video (null), or one that never started, it says why the tone plays instead. STOP's words
+ * and whether each button works come from AlarmService.ring, which changes with each step (walk to stop).
  */
 @Composable
 fun RingScreen(content: View?, snoozeMinutes: Int, onStop: () -> Unit, onSnooze: () -> Unit) {
-    pollWhile(250, Lifecycle.State.STARTED)
-    // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work.
-    val left = AlarmService.instance?.stepsLeft ?: 0
-    val snoozeAllowed = AlarmService.instance?.snoozeAllowed ?: true
+    // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work, as RingState's default.
+    val ring by AlarmService.ring.collectAsStateWithLifecycle()
+    val left = ring.stepsLeft
+    val snoozeAllowed = ring.snoozeAllowed
     Column(Modifier.fillMaxSize().background(ComposeColor.Black).safeDrawingPadding()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             if (content != null) AndroidView({ content }, Modifier.fillMaxSize())
             // Over the video, which stays in place so that it can still start (and then this goes away).
-            if (content == null || AlarmService.videoNotPlaying) {
+            if (content == null || ring.videoNotPlaying) {
                 Box(Modifier.fillMaxSize().background(ComposeColor.Black), contentAlignment = Alignment.Center) {
                     Text(
                         "The video can't play, so the alarm tone is playing.",

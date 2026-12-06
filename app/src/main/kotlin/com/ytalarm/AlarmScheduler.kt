@@ -28,6 +28,9 @@ object AlarmScheduler {
      * unlocked (an app update runs BootReceiver right away, unlocked, so that happens at once).
      * Checked once per process, before the settings are first read.
      */
+    /** Sends each time a setting changes, here or from the alarm (a snooze, the next day's alarm). */
+    fun changes(c: Context) = prefs(c).changes()
+
     private fun prefs(c: Context): SharedPreferences {
         val deviceStorage = c.createDeviceProtectedStorageContext()
         if (!movedPrefs) {

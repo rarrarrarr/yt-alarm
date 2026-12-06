@@ -17,7 +17,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,15 +36,15 @@ import com.ytalarm.VideoLibrary.State
 /**
  * The main screen's wake-up video card, as in the mockups: the video (or Shuffle), whether it's saved
  * on the phone, saving with a percentage, or failed with **Try again**, and **Change**, which opens the
- * picker. [tick] changes when it should read the video list and settings again.
+ * picker. Read again whenever the video list or a setting changes (changes()).
  */
 @Composable
-fun VideoCard(tick: Long, modifier: Modifier = Modifier) {
+fun VideoCard(modifier: Modifier = Modifier) {
     val c = LocalContext.current
     var picking by rememberSaveable { mutableStateOf(false) }
-    // Bumped by Try again and when the picker closes, so the card shows the change at once.
-    var changed by remember { mutableIntStateOf(0) }
-    val s = remember(tick, changed) { CardState.read(c) }
+    val version = changes()
+    val s = remember(version) { CardState.read(c) }
+    val progress = downloadProgress()
 
     Column(
         modifier.fillMaxWidth().background(Palette.Surface, RoundedCornerShape(16.dp))
@@ -79,23 +78,19 @@ fun VideoCard(tick: Long, modifier: Modifier = Modifier) {
                 }
             }
         }
-        Column(Modifier.padding(top = 10.dp)) { CardStatus(s, onRetry = {
+        Column(Modifier.padding(top = 10.dp)) { CardStatus(s, progress, onRetry = {
             s.failed.forEach { Downloads.retry(c, it.id) }
-            changed++
         }) }
     }
 
     if (picking) {
-        VideoPicker(tick, onClose = {
-            picking = false
-            changed++
-        })
+        VideoPicker(onClose = { picking = false })
     }
 }
 
 /** Under the video: saved, saving (with a bar), failed (with Try again), or streaming because saving is off. */
 @Composable
-private fun CardStatus(s: CardState, onRetry: () -> Unit) {
+private fun CardStatus(s: CardState, progress: Map<String, Int>, onRetry: () -> Unit) {
     if (!s.save) {
         Note("Streams from YouTube. Saving videos on the phone is off in Settings.")
         return
@@ -114,7 +109,7 @@ private fun CardStatus(s: CardState, onRetry: () -> Unit) {
         }
         s.saving.isNotEmpty() -> {
             val e = s.saving[0]
-            val percent = s.progress[e.id]
+            val percent = progress[e.id]
             val what = if (s.shuffle) VideoText.title(e) else "for offline play"
             StatusLine(
                 R.drawable.ic_download,
@@ -194,7 +189,6 @@ private data class CardState(
      */
     val failed: List<VideoLibrary.Entry>,
     val saving: List<VideoLibrary.Entry>,
-    val progress: Map<String, Int?>,
 ) {
     companion object {
         fun read(c: Context): CardState {
@@ -215,7 +209,6 @@ private data class CardState(
                 pool = Rules.shufflePool(saved.map { it.id }, excluded),
                 failed = watched.filter { it.state == State.FAILED },
                 saving = watched.filter { it.state == State.SAVING },
-                progress = entries.associate { it.id to Downloads.progress[it.id] },
             )
         }
     }

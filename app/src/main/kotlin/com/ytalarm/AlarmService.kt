@@ -27,6 +27,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Owns a ringing alarm from the moment it fires until STOP. Android keeps a foreground service running
@@ -103,6 +106,8 @@ class AlarmService : Service() {
             walkEscape = AlarmScheduler.walkEscape(this)
             // With no sensor to count them, steps could never be walked: don't ask for any.
             if (!countSteps()) stepsNeeded = 0
+            // "Unlock without walking": STOP turns on after a while with no step to announce it.
+            if (walkEscape && stepsNeeded > 0) handler.postDelayed(::publish, Rules.WALK_ESCAPE_MS)
         }
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
@@ -135,6 +140,7 @@ class AlarmService : Service() {
             }
         }
         handler.post(watchdog)
+        publish()
     }
 
     /**
@@ -203,6 +209,7 @@ class AlarmService : Service() {
         }
         savedVolumes.clear()
         if (instance === this) instance = null
+        publish()
         // AndRemoveTask: also takes the ring screen's card out of Recent apps.
         screen?.finishAndRemoveTask()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -239,11 +246,11 @@ class AlarmService : Service() {
     private val stepListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             when (e.sensor.type) {
-                Sensor.TYPE_STEP_DETECTOR -> stepsTaken++
+                Sensor.TYPE_STEP_DETECTOR -> stepTaken()
                 Sensor.TYPE_ACCELEROMETER -> {
                     val (x, y, z) = e.values
                     val magnitude = Math.sqrt((x * x + y * y + z * z).toDouble())
-                    if (accelSteps?.add(e.timestamp / 1_000_000, magnitude) == true) stepsTaken++
+                    if (accelSteps?.add(e.timestamp / 1_000_000, magnitude) == true) stepTaken()
                 }
             }
         }
@@ -251,9 +258,10 @@ class AlarmService : Service() {
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
     }
 
-    /** For tests: counts a step as the sensor would. */
+    /** A step walked (from the sensor; tests call it too). */
     internal fun stepTaken() {
         stepsTaken++
+        publish()
     }
 
     private fun mediaMuted(): Boolean {
@@ -294,12 +302,14 @@ class AlarmService : Service() {
         if (!toneWanted) toneSince = SystemClock.elapsedRealtime()
         toneWanted = true
         tone?.keepPlaying(SystemClock.elapsedRealtime())
+        publish()
     }
 
     private fun stopTone() {
         toneWanted = false
         toneSince = null
         tone?.stop()
+        publish()
     }
 
     /** A ringtone, looping, played as an alarm at the alarm volume; null if it can't be loaded. */
@@ -429,6 +439,7 @@ class AlarmService : Service() {
             videoStarted = false
             lastVideoTime = -1.0
             videoMuted = false
+            publish()
         }
 
         fun screenDestroyed(a: RingActivity) {
@@ -451,6 +462,7 @@ class AlarmService : Service() {
                 videoStarted = true
             }
             lastVideoTime = time
+            publish()
         }
 
         /**
@@ -460,12 +472,29 @@ class AlarmService : Service() {
          */
         val videoNotPlaying get() = instance?.tonePlaying == true && (videoFailed || !videoStarted)
 
+        /** What the ring screen shows, from the service's state. Not ringing: no steps, Snooze works, no message. */
+        data class RingState(val stepsLeft: Int = 0, val snoozeAllowed: Boolean = true, val videoNotPlaying: Boolean = false)
+
+        private val ringState = MutableStateFlow(RingState())
+
+        /**
+         * The ring screen's state, sent whenever it changes, so the screen needn't poll. Everything that changes
+         * what it's made of calls [publish]: a step, the tone starting or stopping, the video's reports, the
+         * alarm beginning and ending, and the walk-to-stop escape's timer.
+         */
+        val ring: StateFlow<RingState> = ringState.asStateFlow()
+
+        private fun publish() {
+            ringState.value = instance?.let { RingState(it.stepsLeft, it.snoozeAllowed, videoNotPlaying) } ?: RingState()
+        }
+
         /** For device tests: the video position the ring screen last reported, in seconds. */
         internal val videoTime get() = lastVideoTime
 
         fun videoFailed() {
             videoFailed = true
             instance?.check()
+            publish()
         }
 
         private fun alarmSound(c: Context) = RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM)

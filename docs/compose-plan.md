@@ -26,7 +26,7 @@ The rest (scheduling, `AlarmService`, downloads, yt-dlp updates, `Rules`) doesn'
   would add a library to replace one `startActivity`.
 - **The look.** Same colours, sizes and spacing as now; this is a rewrite of how screens are built, not a
   redesign. Screenshots before and after should match.
-- **Polling, at first.** Each screen keeps reading the same values on the same timer, now as a coroutine loop
+- **Polling, at first** (replaced by flows afterwards: docs/flows-plan.md). Each screen keeps reading the same values on the same timer, now as a coroutine loop
   tied to the screen being resumed. Turning `Downloads.progress` and `AlarmService` state into `StateFlow`s is
   a separate, later change; mixing it in would make a regression hard to place.
 - **The player and the WebView.** Compose has no YouTube player and media3's Compose player is still young;

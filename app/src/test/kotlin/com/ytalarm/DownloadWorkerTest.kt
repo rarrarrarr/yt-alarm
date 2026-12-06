@@ -1,8 +1,10 @@
 package com.ytalarm
 
 import android.app.Application
+import androidx.work.Data
 import androidx.work.ListenableWorker
-import androidx.work.testing.TestWorkerBuilder
+import androidx.work.ProgressUpdater
+import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import com.ytalarm.VideoLibrary.State
 import org.junit.After
@@ -13,7 +15,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
-import java.util.concurrent.Executors
+import com.google.common.util.concurrent.Futures
+import kotlinx.coroutines.runBlocking
 
 /**
  * DownloadWorker as WorkManager runs it, with a fake downloader and updater: what it does for each state
@@ -27,6 +30,8 @@ class DownloadWorkerTest {
     private val calls = mutableListOf<String>()
     private val asked = mutableListOf<YtDlpChannel>()
     private var failing = 0
+    // What the job sent with setProgress.
+    private val sent = mutableListOf<Data>()
 
     private val fake = object : Downloader {
         override fun info(id: String) = Downloader.Info("Title", "Channel", 60).also { calls += "info" }
@@ -53,11 +58,13 @@ class DownloadWorkerTest {
         File(app.createDeviceProtectedStorageContext().filesDir, "videos").deleteRecursively()
     }
 
-    private fun run(): ListenableWorker.Result =
-        TestWorkerBuilder.from(app, DownloadWorker::class.java, Executors.newSingleThreadExecutor())
+    private fun run(): ListenableWorker.Result = runBlocking {
+        TestListenableWorkerBuilder<DownloadWorker>(app)
             .setInputData(workDataOf(DownloadWorker.ID to id))
+            .setProgressUpdater(ProgressUpdater { _, _, data -> sent += data; Futures.immediateFuture(null) })
             .build()
             .doWork()
+    }
 
     @Test fun savesAtTheChosenQuality() {
         useFakes()
@@ -66,7 +73,13 @@ class DownloadWorkerTest {
         assertEquals(ListenableWorker.Result.success(), run())
         assertEquals(State.SAVED, VideoLibrary.get(app, id)!!.state)
         assertEquals(listOf("info", Downloads.videoFormat(360), Downloads.AUDIO_FORMAT), calls)
-        assertTrue("no progress left behind", Downloads.progress.isEmpty())
+        // Sent for the screens (Downloads.progress), with the video's id; the last one may be dropped for
+        // a newer value, but none goes backwards.
+        assertTrue("progress sent", sent.isNotEmpty())
+        assertTrue(sent.all { it.getString(DownloadWorker.ID) == id })
+        val percents = sent.map { it.getInt(DownloadWorker.PERCENT, -1) }
+        assertEquals(percents.sorted(), percents)
+        assertTrue(percents.all { it in 0..100 })
     }
 
     @Test fun alreadySavedDoesNothing() {

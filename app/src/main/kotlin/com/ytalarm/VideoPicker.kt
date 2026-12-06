@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,14 +56,15 @@ import androidx.compose.ui.unit.sp
  * the Shuffle switch, and the saved videos, with radio buttons (shuffle off: which one wakes you) or
  * checkboxes (shuffle on: which ones it picks from). Videos not saved yet show but can't be picked.
  * With "Save videos on the phone" off there's no shuffle, and any video can be picked: it streams.
- * [tick] is the main screen's once-a-second refresh, for download progress.
+ * Read again whenever the video list or a setting changes (changes()).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoPicker(tick: Long, onClose: () -> Unit) {
+fun VideoPicker(onClose: () -> Unit) {
     val c = LocalContext.current
-    var changed by remember { mutableIntStateOf(0) }
-    val s = remember(tick, changed) { PickerState.read(c) }
+    val version = changes()
+    val s = remember(version) { PickerState.read(c) }
+    val progress = downloadProgress()
     var link by rememberSaveable { mutableStateOf("") }
     var linkError by rememberSaveable { mutableStateOf(false) }
 
@@ -78,7 +78,6 @@ fun VideoPicker(tick: Long, onClose: () -> Unit) {
         if (s.shuffle) VideoLibrary.add(c, id) else AlarmScheduler.setVideo(c, id)
         Downloads.queueAll(c)
         link = ""
-        changed++
     }
 
     // Open all the way, not half: the list is at the bottom. Swiping down closes it.
@@ -107,7 +106,7 @@ fun VideoPicker(tick: Long, onClose: () -> Unit) {
                 Modifier.padding(top = 6.dp), color = Palette.TextDim, fontSize = 12.sp,
             )
             if (s.save) {
-                ShuffleRow(s.shuffle, onChange = { AlarmScheduler.setShuffle(c, it); changed++ }, Modifier.padding(top = 14.dp))
+                ShuffleRow(s.shuffle, onChange = { AlarmScheduler.setShuffle(c, it) }, Modifier.padding(top = 14.dp))
             }
             Text(
                 when {
@@ -121,7 +120,7 @@ fun VideoPicker(tick: Long, onClose: () -> Unit) {
                 for (e in s.entries) {
                     val pickable = !s.save || e.state == VideoLibrary.State.SAVED
                     PickerRow(
-                        e, VideoText.state(e, s.save, s.progress[e.id]), pickable, s.shuffle,
+                        e, VideoText.state(e, s.save, progress[e.id]), pickable, s.shuffle,
                         checked = if (s.shuffle) pickable && e.id !in s.excluded else e.id == s.wake,
                         onPick = {
                             if (s.shuffle) {
@@ -131,7 +130,6 @@ fun VideoPicker(tick: Long, onClose: () -> Unit) {
                             } else {
                                 AlarmScheduler.setVideo(c, e.id)
                             }
-                            changed++
                         },
                     )
                 }
@@ -240,7 +238,6 @@ private data class PickerState(
     val excluded: Set<String>,
     val pool: List<String>,
     val wake: String,
-    val progress: Map<String, Int?>,
 ) {
     companion object {
         fun read(c: Context): PickerState {
@@ -256,7 +253,6 @@ private data class PickerState(
                 excluded = excluded,
                 pool = Rules.shufflePool(saved, excluded),
                 wake = AlarmScheduler.wakeVideo(c),
-                progress = entries.associate { it.id to Downloads.progress[it.id] },
             )
         }
     }

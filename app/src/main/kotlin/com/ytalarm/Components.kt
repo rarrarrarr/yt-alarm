@@ -36,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,9 +63,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -75,23 +76,31 @@ import java.io.File
  */
 
 /**
- * A count that goes up every [intervalMs] while the screen is at least [state] (resumed, by default), and
- * stops while it isn't. Read it in a screen to re-read what it shows on that beat, as the View screens'
- * Handler loops did: download progress each second, STOP's steps every 250 ms.
+ * A count that goes up when what the screens show may have changed: the video list (VideoLibrary.changes),
+ * a setting (AlarmScheduler.changes, from here or from the alarm), the yt-dlp line (YtDlpUpdater.changes),
+ * and each time the screen comes back, for what nothing announces (permissions changed in the phone's
+ * settings). Read it as a key, to read them again. Nothing is watched while the screen is in the background.
  */
 @Composable
-fun pollWhile(intervalMs: Long, state: Lifecycle.State = Lifecycle.State.RESUMED): Long {
-    var tick by remember { mutableLongStateOf(0L) }
+fun changes(): Int {
+    val c = LocalContext.current
+    var count by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, intervalMs, state) {
-        lifecycle.repeatOnLifecycle(state) {
-            while (true) {
-                tick++
-                delay(intervalMs)
-            }
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            count++
+            merge(VideoLibrary.changes.drop(1), AlarmScheduler.changes(c), YtDlpUpdater.changes(c)).collect { count++ }
         }
     }
-    return tick
+    return count
+}
+
+/** Saving videos' progress (0 to 100) by id, from Downloads.progress, while the screen shows. */
+@Composable
+fun downloadProgress(): Map<String, Int> {
+    val c = LocalContext.current
+    val flow = remember(c) { Downloads.progress(c) }
+    return flow.collectAsStateWithLifecycle(emptyMap()).value
 }
 
 /** A screen's title bar, 64 dp: the title, after a back arrow calling [onBack] if given. */

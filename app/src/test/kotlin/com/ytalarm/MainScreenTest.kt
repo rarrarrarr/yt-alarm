@@ -3,11 +3,13 @@ package com.ytalarm
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,6 +53,22 @@ class MainScreenTest {
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
         compose.onNodeWithText("Test alarm in 10 seconds", substring = true).assertExists()
+    }
+
+    @Test fun showsChangesMadeElsewhereAtOnce() {
+        AlarmScheduler.enable(app, 6, 45)
+        show()
+        compose.onNodeWithText("Alarm on: every day at 06:45").assertExists()
+        // As the ring screen's Snooze does, while this screen is open behind it.
+        AlarmScheduler.snooze(app)
+        compose.onNodeWithText("Snoozed until", substring = true).assertExists()
+        // A download failing, written from the download's own thread.
+        val id = AlarmScheduler.wakeVideo(app)
+        Thread {
+            VideoLibrary.add(app, id)
+            VideoLibrary.update(app, VideoLibrary.get(app, id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
+        }.apply { start(); join() }
+        compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
     }
 
     @Test fun clockShowsTheAlarmTimeAndOpensThePicker() {
@@ -100,7 +118,9 @@ class MainScreenTest {
         compose.onNodeWithText("That doesn't look like a YouTube link").assertDoesNotExist()
         // Shuffle off: it's the new wake-up video, waiting to be saved, so it can't be picked yet.
         assertEquals("abcdefghijk", AlarmScheduler.wakeVideo(app))
-        compose.onNodeWithText("youtu.be/abcdefghijk").assertExists()
+        compose.onNode(hasText("youtu.be/abcdefghijk") and hasText("Waiting to save")).assertIsNotEnabled()
+        // The card behind the sheet shows it at once too: it follows the video list, not a timer.
+        compose.onAllNodesWithText("youtu.be/abcdefghijk").assertCountEquals(2)
     }
 
     @Test fun pickerChoosesAnyVideoWhenSavingIsOff() {
