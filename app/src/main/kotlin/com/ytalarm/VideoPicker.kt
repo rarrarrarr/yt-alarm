@@ -20,8 +20,8 @@ import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
-import com.ytalarm.VideoViews.dp
-import com.ytalarm.VideoViews.oneLine
+import com.ytalarm.Ui.dp
+import com.ytalarm.Ui.oneLine
 
 /**
  * The sheet that **Change** on the main screen opens, as in the mockups: paste a link to add a video,
@@ -33,11 +33,11 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
     private val dialog = Dialog(a)
     private val handler = Handler(Looper.getMainLooper())
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-    private val listLabel = VideoViews.text(a, sizeSp = 13f, color = VideoViews.TEXT_DIM)
-    private val addHelp = VideoViews.text(a, sizeSp = 12f, color = VideoViews.TEXT_DIM)
+    private val listLabel = Ui.text(a, sizeSp = 13f, color = Ui.TEXT_DIM)
+    private val addHelp = Ui.text(a, sizeSp = 12f, color = Ui.TEXT_DIM)
     private val shuffle = Switch(a).apply {
-        thumbTintList = VideoViews.accentTint(a)
-        trackTintList = VideoViews.accentTint(a)
+        thumbTintList = Ui.accentTint(a)
+        trackTintList = Ui.accentTint(a)
         contentDescription = "Shuffle"
     }
     private val tick = object : Runnable {
@@ -54,14 +54,14 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_DONE
             textSize = 15f
-            setTextColor(VideoViews.TEXT)
-            setHintTextColor(VideoViews.TEXT_DIM)
-            background = VideoViews.rounded(a, Color.parseColor("#1D1B20"), 8, Color.parseColor("#49454F"))
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.TEXT_DIM)
+            background = Ui.rounded(a, Color.parseColor("#1D1B20"), 8, Ui.OUTLINE_DIM)
             setPadding(dp(a, 14), 0, dp(a, 14), 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(a, 48), 1f)
             id = android.view.View.generateViewId()
         }
-        val add = VideoViews.pill(a, "Add", filled = true).apply {
+        val add = Ui.pill(a, "Add", filled = true, heightDp = 48).apply {
             setOnClickListener { add(link) }
         }
         link.setOnEditorActionListener { _, _, _ -> add(link); true }
@@ -71,19 +71,20 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
         }
 
         val handle = android.view.View(a).apply {
-            background = VideoViews.rounded(a, VideoViews.OUTLINE, 2)
+            background = Ui.rounded(a, Ui.OUTLINE, 2)
             layoutParams = LinearLayout.LayoutParams(dp(a, 32), dp(a, 4)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
-        val shuffleRow = VideoViews.row(
-            a, 16,
-            VideoViews.column(
+        val shuffleRow = Ui.row(
+            a, 12,
+            Ui.icon(a, R.drawable.ic_shuffle, Ui.TEXT, 22),
+            Ui.column(
                 a, 2,
-                VideoViews.text(a, "Shuffle", 16f),
-                VideoViews.text(a, "A different saved video each morning", 12f, VideoViews.TEXT_DIM),
+                Ui.text(a, "Shuffle", 16f),
+                Ui.text(a, "A different saved video each morning", 12f, Ui.TEXT_DIM),
             ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-            shuffle,
+            shuffle.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(a, 4) } },
         ).apply {
-            background = VideoViews.rounded(a, VideoViews.SURFACE_HIGH, 12)
+            background = Ui.rounded(a, Ui.SURFACE_HIGH, 12)
             setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10))
             visibility = if (AlarmScheduler.saveVideos(a)) android.view.View.VISIBLE else android.view.View.GONE
         }
@@ -91,13 +92,13 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(a, 20), dp(a, 10), dp(a, 20), dp(a, 20))
             addView(handle)
-            val title = VideoViews.text(a, "Wake-up video", 22f)
-            val addLabel = VideoViews.text(a, "Add a video", 13f, VideoViews.TEXT_DIM).apply { labelFor = link.id }
-            val footer = VideoViews.text(a, if (AlarmScheduler.saveVideos(a)) "Delete saved videos in Settings." else "Saving videos on the phone is off in Settings, so the alarm streams the video.", 12f, VideoViews.TEXT_DIM).apply {
+            val title = Ui.text(a, "Wake-up video", 22f)
+            val addLabel = Ui.text(a, "Add a video", 13f, Ui.TEXT_DIM).apply { labelFor = link.id }
+            val footer = Ui.text(a, if (AlarmScheduler.saveVideos(a)) "Delete saved videos in Settings." else "Saving videos on the phone is off in Settings, so the alarm streams the video.", 12f, Ui.TEXT_DIM).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             listOf(
-                title to 14, addLabel to 14, VideoViews.row(a, 8, link, add) to 6, addHelp to 6,
+                title to 14, addLabel to 14, Ui.row(a, 8, link, add) to 6, addHelp to 6,
                 shuffleRow to 14, listLabel to 14, list to 6, footer to 10,
             ).forEach { (v, gap) ->
                 addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
@@ -106,12 +107,15 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
 
         // A Dialog has an empty title bar unless told not to.
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dialog.setContentView(ScrollView(a).apply { addView(content) })
+        dialog.setContentView(ScrollView(a).apply {
+            defaultFocusHighlightEnabled = false
+            addView(content)
+        })
         dialog.window?.apply {
             setGravity(Gravity.BOTTOM)
             setLayout(MATCH_PARENT, WRAP_CONTENT)
             setBackgroundDrawable(GradientDrawable().apply {
-                setColor(VideoViews.SURFACE)
+                setColor(Ui.SURFACE)
                 val r = dp(a, 28).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             })
@@ -169,10 +173,10 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
         for (e in entries) {
             val pickable = !save || e.state == VideoLibrary.State.SAVED
             val box: CompoundButton = if (shuffleOn) CheckBox(a) else RadioButton(a)
-            box.buttonTintList = VideoViews.accentTint(a)
+            box.buttonTintList = Ui.accentTint(a)
             box.isChecked = if (shuffleOn) pickable && e.id !in excluded else e.id == wake
             box.isEnabled = pickable
-            box.contentDescription = VideoViews.title(e)
+            box.contentDescription = Ui.title(e)
             val choose = {
                 if (shuffleOn) {
                     // From the settings, not the box: a CheckBox has already flipped itself when this runs.
@@ -185,15 +189,16 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
                 fill(force = true)
             }
             box.setOnClickListener { choose() }
-            val words = VideoViews.column(
+            val words = Ui.column(
                 a, 2,
-                VideoViews.text(a, VideoViews.title(e), 15f, if (pickable) VideoViews.TEXT else VideoViews.TEXT_DIM).oneLine(),
-                VideoViews.text(a, VideoViews.state(e, save), 12f, VideoViews.TEXT_DIM).oneLine(),
+                Ui.text(a, Ui.title(e), 15f, if (pickable) Ui.TEXT else Ui.TEXT_DIM).oneLine(),
+                Ui.text(a, Ui.state(e, save), 12f, Ui.TEXT_DIM).oneLine(),
             ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-            val row = VideoViews.row(a, 12, VideoViews.thumbnail(a, e.id, 72, 40), words, box).apply {
+            val row = Ui.row(a, 12, Ui.thumbnail(a, e.id, 72, 40), words, box).apply {
                 minimumHeight = dp(a, 60)
                 setPadding(dp(a, 8), 0, dp(a, 4), 0)
-                background = if (!shuffleOn && box.isChecked) VideoViews.rounded(a, VideoViews.PLACEHOLDER, 12) else null
+                // Not the thumbnails' grey, or a thumbnail not loaded yet would vanish into it.
+                background = if (!shuffleOn && box.isChecked) Ui.rounded(a, Ui.ACCENT_CONTAINER, 12) else null
                 if (pickable) setOnClickListener { choose() }
             }
             list.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(a, 4) })

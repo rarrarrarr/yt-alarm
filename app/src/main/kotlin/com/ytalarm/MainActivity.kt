@@ -4,9 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
+import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,18 +17,27 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.TimePicker
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var problem: View
+    private lateinit var problemText: TextView
     private lateinit var fixButton: Button
     private lateinit var videoCard: VideoCard
+    private lateinit var clock: TextView
+    private lateinit var amPm: TextView
+    private lateinit var clockHint: TextView
+    // The time shown, which Set alarm uses: the alarm's own until another is picked.
+    private var hour = 0
+    private var minute = 0
     private val handler = Handler(Looper.getMainLooper())
     // Each second while showing: the card's download percentage.
     private val updateVideoCard = object : Runnable {
@@ -38,58 +49,124 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hour = savedInstanceState?.getInt("hour") ?: AlarmScheduler.hour(this)
+        minute = savedInstanceState?.getInt("minute") ?: AlarmScheduler.minute(this)
 
-        val picker = TimePicker(this).apply {
-            setIs24HourView(DateFormat.is24HourFormat(this@MainActivity))
-            hour = AlarmScheduler.hour(this@MainActivity)
-            minute = AlarmScheduler.minute(this@MainActivity)
-        }
-        videoCard = VideoCard(this)
-        status = TextView(this).apply { textSize = 18f; setPadding(0, 24, 0, 24) }
-
-        val set = Button(this).apply {
-            text = "Set alarm (daily)"
+        // The time, large, as in the mockups; tapping it opens the time picker.
+        clock = Ui.text(this, "", 64f).apply { letterSpacing = -0.02f; includeFontPadding = false }
+        amPm = Ui.text(this, "", 22f, Ui.TEXT_DIM)
+        clockHint = Ui.text(this, "", 14f, Ui.TEXT_DIM)
+        val time = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, Ui.dp(this@MainActivity, 4), 0, Ui.dp(this@MainActivity, 8))
+            background = Ui.pressable(Ui.rounded(this@MainActivity, Color.TRANSPARENT, 16))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                addView(clock)
+                addView(amPm, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                    marginStart = Ui.dp(this@MainActivity, 8)
+                    bottomMargin = Ui.dp(this@MainActivity, 8)
+                })
+            })
+            addView(clockHint, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 2) })
             setOnClickListener {
-                val at = AlarmScheduler.enable(this@MainActivity, picker.hour, picker.minute)
+                TimePickerDialog(this@MainActivity, { _, h, m ->
+                    hour = h
+                    minute = m
+                    showTime()
+                }, hour, minute, DateFormat.is24HourFormat(this@MainActivity)).show()
+            }
+        }
+
+        videoCard = VideoCard(this)
+        status = Ui.text(this, "", 16f).apply { gravity = Gravity.CENTER_HORIZONTAL }
+
+        // The one permission problem that would stop the alarm working, with Fix (refresh fills it in).
+        problemText = Ui.text(this, "", 14f, Ui.ERROR).apply {
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        }
+        fixButton = Ui.pill(this, "Fix", filled = false, heightDp = 40, sizeSp = 14f)
+        problem = Ui.column(
+            this, 10,
+            Ui.row(this, 8, Ui.icon(this, R.drawable.ic_warning, Ui.ERROR), problemText),
+            fixButton,
+        ).apply {
+            background = Ui.rounded(this@MainActivity, Ui.SURFACE, 16)
+            setPadding(Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 14))
+            (fixButton.layoutParams as LinearLayout.LayoutParams).width = WRAP_CONTENT
+        }
+
+        val set = Ui.pill(this, "Set alarm (daily)", filled = true, heightDp = 52, sizeSp = 16f).apply {
+            setOnClickListener {
+                val at = AlarmScheduler.enable(this@MainActivity, hour, minute)
                 if (at > 0) status.text = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
                 refresh()
             }
         }
-        val off = Button(this).apply {
-            text = "Turn off"
+        val off = Ui.pill(this, "Turn off", filled = false, heightDp = 48).apply {
             setOnClickListener { AlarmScheduler.disable(this@MainActivity); refresh() }
         }
-        val test = Button(this).apply {
-            text = "Test in 10 s"
+        val test = Ui.pill(this, "Test in 10 s", filled = false, heightDp = 48).apply {
             setOnClickListener {
                 AlarmScheduler.testIn(this@MainActivity, 10)
                 status.text = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
             }
         }
-        val settings = Button(this).apply {
-            text = "Settings"
+        val settings = Ui.textButton(this, "Settings", 15f).apply {
+            minHeight = Ui.dp(this@MainActivity, 48)
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
-        fixButton = Button(this)
+        val offTest = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(off, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(test, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 10) })
+        }
 
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(48, 48, 48, 48)
-                listOf(picker, videoCard.view, set, off, test, settings, status, fixButton).forEach {
-                    addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                        if (it === videoCard.view) setMargins(0, 24, 0, 24)
-                    })
-                }
-            })
+            // Opened without a touch first (keyboard, adb), it takes focus and greys the whole screen.
+            defaultFocusHighlightEnabled = false
+            addView(Ui.column(
+                this@MainActivity, 0,
+                Ui.topBar(this@MainActivity, "YT Alarm"),
+                LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(Ui.dp(this@MainActivity, 20), 0, Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 20))
+                    listOf(time to 0, problem to 16, videoCard.view to 16, set to 16, offTest to 10, settings to 10, status to 6)
+                        .forEach { (v, gap) ->
+                            addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, gap) })
+                        }
+                },
+            ))
         })
+        showTime()
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("hour", hour)
+        outState.putInt("minute", minute)
+    }
+
+    /** The time shown, in the phone's 12- or 24-hour style, and whether it differs from the alarm that's on. */
+    private fun showTime() {
+        val h24 = DateFormat.is24HourFormat(this)
+        clock.text = if (h24) "%02d:%02d".format(hour, minute) else "%d:%02d".format((hour + 11) % 12 + 1, minute)
+        amPm.text = if (h24) "" else if (hour < 12) "AM" else "PM"
+        amPm.visibility = if (h24) View.GONE else View.VISIBLE
+        val pending = AlarmScheduler.isEnabled(this) &&
+            (hour != AlarmScheduler.hour(this) || minute != AlarmScheduler.minute(this))
+        clockHint.text = if (pending) "Not set yet: tap Set alarm to use this time" else "Tap to change the time"
+        clockHint.setTextColor(if (pending) Ui.ACCENT else Ui.TEXT_DIM)
+        clock.contentDescription = "Alarm time " + clock.text + " " + amPm.text + ". " + clockHint.text
     }
 
     override fun onResume() {
@@ -134,10 +211,10 @@ class MainActivity : Activity() {
             else -> null
         }
         if (problem == null) {
-            fixButton.visibility = Button.GONE
+            this.problem.visibility = View.GONE
         } else {
-            fixButton.visibility = Button.VISIBLE
-            fixButton.text = "Fix: " + problem.first
+            this.problem.visibility = View.VISIBLE
+            problemText.text = problem.first
             fixButton.setOnClickListener {
                 try {
                     startActivity(problem.second)
@@ -157,5 +234,6 @@ class MainActivity : Activity() {
                 "Alarm off"
             }
         }
+        showTime()
     }
 }

@@ -1,14 +1,18 @@
 package com.ytalarm
 
 import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import com.ytalarm.VideoLibrary.State
-import com.ytalarm.VideoViews.dp
-import com.ytalarm.VideoViews.oneLine
+import com.ytalarm.Ui.dp
+import com.ytalarm.Ui.oneLine
 
 /**
  * The main screen's wake-up video card, as in the mockups: the video (or Shuffle), whether it's saved
@@ -22,14 +26,18 @@ class VideoCard(private val a: Activity) {
 
     val view: View = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
-        background = VideoViews.rounded(a, VideoViews.SURFACE, 16)
+        background = Ui.rounded(a, Ui.SURFACE, 16)
         setPadding(dp(a, 14), dp(a, 2), dp(a, 14), dp(a, 14))
-        val change = VideoViews.textButton(a, "Change").apply {
+        val change = Ui.textButton(a, "Change").apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_chevron, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(Ui.ACCENT)
+            compoundDrawablePadding = dp(a, 2)
+            setPadding(dp(a, 12), 0, dp(a, 4), 0)
             setOnClickListener { VideoPicker(a) { update() }.show() }
         }
-        val header = VideoViews.row(
+        val header = Ui.row(
             a, 8,
-            VideoViews.text(a, "Wake-up video", 13f, VideoViews.TEXT_DIM).apply {
+            Ui.text(a, "Wake-up video", 13f, Ui.TEXT_DIM).apply {
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
             },
             change,
@@ -57,32 +65,27 @@ class VideoCard(private val a: Activity) {
         val wakeEntry = entries.find { it.id == wake } ?: VideoLibrary.Entry(wake)
 
         if (shuffle) {
-            val icon = VideoViews.text(a, "⇄", 24f).apply {
-                gravity = android.view.Gravity.CENTER
-                background = VideoViews.rounded(a, VideoViews.PLACEHOLDER, 8)
-                layoutParams = LinearLayout.LayoutParams(dp(a, 96), dp(a, 54))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
+            val icon = shuffleStack()
             val about = when (pool.size) {
-                0 -> "Nothing saved yet: until a video is saved, the alarm streams ${VideoViews.title(wakeEntry)}"
+                0 -> "Nothing saved yet: until a video is saved, the alarm streams ${Ui.title(wakeEntry)}"
                 1 -> "Only 1 saved video in it so far"
                 else -> "A different one each morning, from ${pool.size} videos"
             }
             content.addView(
-                VideoViews.row(
+                Ui.row(
                     a, 12, icon,
-                    VideoViews.column(a, 2, VideoViews.text(a, "Shuffle", 15f, bold = true), VideoViews.text(a, about, 13f, VideoViews.TEXT_DIM))
+                    Ui.column(a, 2, Ui.text(a, "Shuffle", 15f, bold = true), Ui.text(a, about, 13f, Ui.TEXT_DIM))
                         .apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
                 ),
             )
         } else {
             content.addView(
-                VideoViews.row(
-                    a, 12, VideoViews.thumbnail(a, wake, 96, 54),
-                    VideoViews.column(
+                Ui.row(
+                    a, 12, Ui.thumbnail(a, wake, 96, 54),
+                    Ui.column(
                         a, 2,
-                        VideoViews.text(a, VideoViews.title(wakeEntry), 15f, bold = true).apply { maxLines = 2 },
-                        VideoViews.text(a, VideoViews.byline(wakeEntry), 13f, VideoViews.TEXT_DIM).oneLine(),
+                        Ui.text(a, Ui.title(wakeEntry), 15f, bold = true).apply { maxLines = 2 },
+                        Ui.text(a, Ui.byline(wakeEntry), 13f, Ui.TEXT_DIM).oneLine(),
                     ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
                 ),
             )
@@ -98,15 +101,14 @@ class VideoCard(private val a: Activity) {
         val saving = watched.filter { it.state == State.SAVING }
         when {
             failed.isNotEmpty() -> {
-                val what = if (failed.size == 1) "Couldn't save ${if (shuffle) VideoViews.title(failed[0]) else "the video"}"
+                val what = if (failed.size == 1) "Couldn't save ${if (shuffle) Ui.title(failed[0]) else "the video"}"
                 else "Couldn't save ${failed.size} videos"
-                state.addView(line("!", "$what: ${failed[0].error ?: "the download failed"}", VideoViews.ERROR))
+                state.addView(line(R.drawable.ic_warning, "$what: ${failed[0].error ?: "the download failed"}", Ui.ERROR))
                 state.addView(gap(note(
                     if (shuffle) "The shuffle uses the videos that are saved." else
                         "The alarm still works: it streams the video, and plays the tone if that fails too.",
                 )))
-                // Marks are text characters, not emoji (which Android draws in colour).
-                state.addView(VideoViews.pill(a, "Try again", filled = false).apply {
+                state.addView(Ui.pill(a, "Try again", filled = false).apply {
                     setOnClickListener {
                         failed.forEach { Downloads.retry(a, it.id) }
                         update()
@@ -116,18 +118,19 @@ class VideoCard(private val a: Activity) {
             saving.isNotEmpty() -> {
                 val e = saving[0]
                 val percent = Downloads.progress[e.id]
-                val what = if (shuffle) VideoViews.title(e) else "for offline play"
+                val what = if (shuffle) Ui.title(e) else "for offline play"
                 state.addView(line(
-                    "↓",
+                    R.drawable.ic_download,
                     if (percent != null) "Saving $what… $percent%"
                     else "Waiting to save $what" + if (AlarmScheduler.wifiOnly(a)) " (on Wi-Fi)" else "",
-                    VideoViews.TEXT,
+                    Ui.TEXT,
                 ))
                 if (percent != null) {
                     state.addView(gap(ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
                         max = 100
                         progress = percent
-                        progressTintList = android.content.res.ColorStateList.valueOf(VideoViews.ACCENT)
+                        progressTintList = ColorStateList.valueOf(Ui.ACCENT)
+                        progressBackgroundTintList = ColorStateList.valueOf(Ui.PLACEHOLDER)
                     }, 6))
                 }
                 state.addView(gap(note(
@@ -135,26 +138,43 @@ class VideoCard(private val a: Activity) {
                 )))
             }
             shuffle -> state.addView(line(
-                "✓",
+                R.drawable.ic_check_circle,
                 if (pool.isEmpty()) "No saved videos in the shuffle"
                 else "All ${pool.size} saved for offline · ${Rules.size(saved.filter { it.id in pool }.sumOf { it.bytes })}",
-                VideoViews.OK,
+                Ui.OK,
             ))
             else -> state.addView(line(
-                "✓",
+                R.drawable.ic_check_circle,
                 listOfNotNull("Saved for offline", wakeEntry.quality?.let { "${it}p" }, Rules.size(wakeEntry.bytes)).joinToString(" · "),
-                VideoViews.OK,
+                Ui.OK,
             ))
         }
     }
 
-    private fun line(mark: String, text: String, color: Int) = VideoViews.row(
+    private fun line(icon: Int, text: String, color: Int) = Ui.row(
         a, 8,
-        VideoViews.text(a, mark, 15f, color).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
-        VideoViews.text(a, text, 14f, color).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
+        Ui.icon(a, icon, color),
+        Ui.text(a, text, 14f, color).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
     )
 
-    private fun note(text: String) = VideoViews.text(a, text, 13f, VideoViews.TEXT_DIM)
+    /** Shuffle's picture, as in the mockups: three video cards stacked, the shuffle icon on the front one. */
+    private fun shuffleStack() = FrameLayout(a).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(a, 96), dp(a, 54))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        listOf(Triple(16, 0, Ui.SURFACE_HIGH), Triple(8, 7, Ui.PLACEHOLDER), Triple(0, 14, Color.parseColor("#403E45")))
+            .forEachIndexed { i, (x, y, color) ->
+                val card = FrameLayout(a).apply {
+                    background = Ui.rounded(a, color, 6, Ui.OUTLINE_DIM)
+                    if (i == 2) addView(Ui.icon(a, R.drawable.ic_shuffle, Ui.TEXT, 20), FrameLayout.LayoutParams(dp(a, 20), dp(a, 20), Gravity.CENTER))
+                }
+                addView(card, FrameLayout.LayoutParams(dp(a, 72), dp(a, 40)).apply {
+                    leftMargin = dp(a, x)
+                    topMargin = dp(a, y)
+                })
+            }
+    }
+
+    private fun note(text: String) = Ui.text(a, text, 13f, Ui.TEXT_DIM)
 
     private fun <T : View> gap(v: T, dpTop: Int = 8): T = v.apply {
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, dpTop) }

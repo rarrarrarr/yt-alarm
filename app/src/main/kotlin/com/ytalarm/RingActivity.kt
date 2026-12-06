@@ -3,7 +3,10 @@ package com.ytalarm
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -103,13 +106,16 @@ class RingActivity : Activity() {
         val content: View = playerView ?: web ?: TextView(this).apply {
             text = "The video can't play, so the alarm tone is playing."
             textSize = 20f
-            setTextColor(Color.WHITE)
+            setTextColor(Ui.TEXT)
+            setPadding(Ui.dp(this@RingActivity, 24), 0, Ui.dp(this@RingActivity, 24), 0)
             gravity = Gravity.CENTER
         }
 
-        stop = Button(this).apply {
+        stop = ringButton(filled = true).apply {
             text = "STOP"
             textSize = 28f
+            letterSpacing = 0.05f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setOnClickListener {
                 // Disabled until the steps are walked, but a click can still be sent (accessibility tools).
                 if ((AlarmService.instance?.stepsLeft ?: 0) > 0) return@setOnClickListener
@@ -117,9 +123,10 @@ class RingActivity : Activity() {
                 finish()
             }
         }
-        snooze = Button(this).apply {
+        snooze = ringButton(filled = false).apply {
             text = "Snooze ${AlarmScheduler.snoozeMinutes(this@RingActivity)} min"
             textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setOnClickListener {
                 // Disabled until the steps are walked (if it needs them), but a click can still be sent.
                 if (AlarmService.instance?.snoozeAllowed == false) return@setOnClickListener
@@ -130,8 +137,11 @@ class RingActivity : Activity() {
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(snooze, LinearLayout.LayoutParams(0, 200, 1f))
-            addView(stop, LinearLayout.LayoutParams(0, 200, 1f))
+            setPadding(Ui.dp(this@RingActivity, 16), Ui.dp(this@RingActivity, 16), Ui.dp(this@RingActivity, 16), Ui.dp(this@RingActivity, 28))
+            addView(snooze, LinearLayout.LayoutParams(0, Ui.dp(this@RingActivity, 84), 1f))
+            addView(stop, LinearLayout.LayoutParams(0, Ui.dp(this@RingActivity, 84), 1f).apply {
+                marginStart = Ui.dp(this@RingActivity, 12)
+            })
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -140,6 +150,27 @@ class RingActivity : Activity() {
             addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         })
+    }
+
+    /**
+     * STOP (filled with the accent) or Snooze (outlined), as in the mockups. While walk to stop keeps one
+     * off it turns dark with dim words, so "Walk 12 more steps" doesn't look pressable.
+     */
+    private fun ringButton(filled: Boolean) = Button(this).apply {
+        isAllCaps = false
+        stateListAnimator = null
+        val on = Ui.pressable(
+            Ui.rounded(this@RingActivity, if (filled) Ui.ACCENT else Ui.SURFACE, 20, if (filled) null else Ui.OUTLINE),
+        )
+        val off = Ui.rounded(this@RingActivity, Ui.SURFACE, 20, Ui.OUTLINE_DIM)
+        background = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), off)
+            addState(intArrayOf(), on)
+        }
+        setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(Ui.TEXT_DIM, if (filled) Ui.ON_ACCENT else Ui.TEXT),
+        ))
     }
 
     override fun onStart() {

@@ -10,11 +10,10 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
 import com.ytalarm.VideoLibrary.State
-import com.ytalarm.VideoViews.dp
-import com.ytalarm.VideoViews.oneLine
+import com.ytalarm.Ui.dp
+import com.ytalarm.Ui.oneLine
 
 /**
  * Settings' Offline video section, as in the mockups: save videos on the phone, quality, Wi-Fi only,
@@ -25,36 +24,36 @@ class OfflineSettings(private val a: Activity) {
     private val details = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val list = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
-        background = VideoViews.rounded(a, VideoViews.SURFACE, 16)
+        background = Ui.rounded(a, Ui.SURFACE, 16)
         setPadding(dp(a, 12), dp(a, 4), dp(a, 4), dp(a, 4))
     }
-    private val total = VideoViews.text(a, sizeSp = 13f, color = VideoViews.TEXT_DIM)
-    private val ytDlp = VideoViews.text(a, sizeSp = 12f, color = VideoViews.TEXT_DIM).apply { setLineSpacing(0f, 1.3f) }
+    private val total = Ui.text(a, sizeSp = 13f, color = Ui.TEXT_DIM)
+    private val ytDlp = Ui.text(a, sizeSp = 12f, color = Ui.TEXT_DIM).apply { setLineSpacing(0f, 1.3f) }
     private val qualities = listOf(360, 720, 1080)
     private val qualityButtons = qualities.map { Button(a) }
     private var shown: String? = null
 
     val view: View = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
-        val save = switch(
-            "Save videos on the phone",
+        val save = Ui.SwitchRow(
+            a, "Save videos on the phone",
             "No internet needed at ring time, no ads, and they play right after a restart.",
             AlarmScheduler.saveVideos(a),
         ) { on ->
             AlarmScheduler.setSaveVideos(a, on)
             if (on) Downloads.queueAll(a) else Downloads.cancelAll(a)
             update(force = true)
-        }
-        val wifi = switch("Download on Wi-Fi only", null, AlarmScheduler.wifiOnly(a)) { on ->
+        }.view
+        val wifi = Ui.SwitchRow(a, "Download on Wi-Fi only", null, AlarmScheduler.wifiOnly(a)) { on ->
             AlarmScheduler.setWifiOnly(a, on)
             Downloads.requeue(a)
-        }
-        val quality = VideoViews.row(
+        }.view
+        val quality = Ui.row(
             a, 12,
-            VideoViews.text(a, "Quality", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
+            Ui.text(a, "Quality", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
             LinearLayout(a).apply {
                 contentDescription = "Quality"
-                background = VideoViews.rounded(a, Color.TRANSPARENT, 20, VideoViews.OUTLINE)
+                background = Ui.rounded(a, Color.TRANSPARENT, 20, Ui.OUTLINE)
                 qualityButtons.forEachIndexed { i, b ->
                     b.text = "${qualities[i]}p"
                     b.isAllCaps = false
@@ -70,46 +69,28 @@ class OfflineSettings(private val a: Activity) {
                 }
             },
         )
-        val note = VideoViews.text(a, "Quality applies to videos saved from now on.", 12f, VideoViews.TEXT_DIM)
-        val savedHeader = VideoViews.row(
+        val note = Ui.text(a, "Quality applies to videos saved from now on.", 12f, Ui.TEXT_DIM)
+        val savedHeader = Ui.row(
             a, 8,
-            VideoViews.text(a, "Saved videos", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
+            Ui.text(a, "Saved videos", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
             total,
         )
         listOf(quality to 10, note to 4, wifi to 8, savedHeader to 14, list to 6).forEach { (v, gap) ->
             details.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
         }
-        val header = VideoViews.text(a, "Offline video", 14f, VideoViews.ACCENT, bold = true)
+        val header = Ui.sectionHeader(a, "Offline video")
         listOf(header to 0, save to 8, details to 0, ytDlp to 14).forEach { (v, gap) ->
             addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
         }
         showQuality()
     }
 
-    private fun switch(label: String, about: String?, checked: Boolean, onChange: (Boolean) -> Unit): View {
-        val s = Switch(a).apply {
-            isChecked = checked
-            contentDescription = label
-            thumbTintList = VideoViews.accentTint(a)
-            trackTintList = VideoViews.accentTint(a)
-            setOnCheckedChangeListener { _, on -> onChange(on) }
-        }
-        val words = VideoViews.column(
-            a, 2,
-            *listOfNotNull(VideoViews.text(a, label, 16f), about?.let { VideoViews.text(a, it, 13f, VideoViews.TEXT_DIM) }).toTypedArray(),
-        ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-        return VideoViews.row(a, 16, words, s).apply {
-            minimumHeight = dp(a, 52)
-            setOnClickListener { s.toggle() }
-        }
-    }
-
     private fun showQuality() {
         val q = AlarmScheduler.quality(a)
         qualityButtons.forEachIndexed { i, b ->
             val on = qualities[i] == q
-            b.setTextColor(if (on) Color.parseColor("#FFDAD4") else VideoViews.TEXT)
-            b.background = VideoViews.rounded(a, if (on) Color.parseColor("#4A3A37") else Color.TRANSPARENT, 20)
+            b.setTextColor(if (on) Ui.ON_ACCENT_CONTAINER else Ui.TEXT)
+            b.background = Ui.pressable(Ui.rounded(a, if (on) Ui.ACCENT_CONTAINER else Color.TRANSPARENT, 20))
             b.isSelected = on
             b.contentDescription = "${qualities[i]}p" + if (on) ", chosen" else ""
         }
@@ -141,17 +122,17 @@ class OfflineSettings(private val a: Activity) {
             } else if (e.state == State.FAILED) {
                 "Couldn't save it: ${e.error ?: "the download failed"}"
             } else {
-                VideoViews.state(e, true)
+                Ui.state(e, true)
             }
-            val words = VideoViews.column(
+            val words = Ui.column(
                 a, 2,
-                VideoViews.text(a, VideoViews.title(e), 15f).oneLine(),
-                VideoViews.text(a, sub, 12f, if (e.state == State.FAILED) VideoViews.ERROR else VideoViews.TEXT_DIM).apply { maxLines = 2 },
+                Ui.text(a, Ui.title(e), 15f).oneLine(),
+                Ui.text(a, sub, 12f, if (e.state == State.FAILED) Ui.ERROR else Ui.TEXT_DIM).apply { maxLines = 2 },
             ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
-            val parts = mutableListOf<View>(VideoViews.thumbnail(a, e.id, 56, 32), words)
+            val parts = mutableListOf<View>(Ui.thumbnail(a, e.id, 56, 32), words)
             if (!shuffle && e.id == wake) parts += badge()
             if (e.state == State.FAILED) {
-                parts += VideoViews.textButton(a, "Try again").apply {
+                parts += Ui.textButton(a, "Try again").apply {
                     setOnClickListener {
                         Downloads.retry(a, e.id)
                         update(force = true)
@@ -160,28 +141,28 @@ class OfflineSettings(private val a: Activity) {
             }
             if (AlarmScheduler.canDelete(a, e.id)) parts += deleteButton(e)
             list.addView(
-                VideoViews.row(a, 12, *parts.toTypedArray()).apply { minimumHeight = dp(a, 56) },
+                Ui.row(a, 12, *parts.toTypedArray()).apply { minimumHeight = dp(a, 56) },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
             )
         }
     }
 
-    private fun badge(): TextView = VideoViews.text(a, "Alarm", 12f, VideoViews.ON_ACCENT, bold = true).apply {
-        background = VideoViews.rounded(a, VideoViews.ACCENT, 10)
+    private fun badge(): TextView = Ui.text(a, "Alarm", 12f, Ui.ON_ACCENT, bold = true).apply {
+        background = Ui.rounded(a, Ui.ACCENT, 10)
         setPadding(dp(a, 10), dp(a, 3), dp(a, 10), dp(a, 3))
         contentDescription = "The wake-up video"
     }
 
     private fun deleteButton(e: VideoLibrary.Entry) = ImageButton(a).apply {
-        setImageResource(android.R.drawable.ic_menu_delete)
-        setColorFilter(VideoViews.TEXT_DIM)
-        setBackgroundColor(Color.TRANSPARENT)
-        contentDescription = "Delete ${VideoViews.title(e)}"
+        setImageResource(R.drawable.ic_delete)
+        imageTintList = android.content.res.ColorStateList.valueOf(Ui.TEXT_DIM)
+        background = Ui.pressable(Ui.rounded(a, Color.TRANSPARENT, 22))
+        contentDescription = "Delete ${Ui.title(e)}"
         layoutParams = LinearLayout.LayoutParams(dp(a, 44), dp(a, 44))
         setOnClickListener {
             AlertDialog.Builder(a)
                 .setTitle("Delete this video?")
-                .setMessage("${VideoViews.title(e)}\n\nIts files are removed from the phone. You can add it again later.")
+                .setMessage("${Ui.title(e)}\n\nIts files are removed from the phone. You can add it again later.")
                 .setPositiveButton("Delete") { _, _ ->
                     Downloads.delete(a, e.id)
                     update(force = true)

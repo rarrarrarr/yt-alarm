@@ -187,10 +187,10 @@ Checked on the emulator: with the bundled 2025.11.12 the download got HTTP 403; 
 
 ## Phase 5: screens (as in the mockups)
 
-**Built 2026-12-06** (`VideoCard.kt`, `VideoPicker.kt`, `OfflineSettings.kt`, shared pieces in `VideoViews.kt`;
+**Built 2026-12-06** (`VideoCard.kt`, `VideoPicker.kt`, `OfflineSettings.kt`, shared pieces in `VideoViews.kt`, since renamed `Ui.kt`;
 `Rules.duration` and `Rules.size`; the main screen's link field and the Phase 3 status line are gone). The look follows
-the mockups for these parts only (dark card and sheet, salmon accent); the rest of the app keeps its old look until the
-restyle. Choices the mockups left open:
+the mockups for these parts only (dark card and sheet, salmon accent); the rest of the app was restyled afterwards (see
+Theme below). Choices the mockups left open:
 
 - **Save videos off:** the alarm streams the wake-up video and ignores shuffle (`startRing`, `AlarmService`), nothing
   downloads (`Downloads.queueAll`), and downloads in progress stop (`Downloads.cancelAll`, by a `download` tag on the
@@ -218,7 +218,13 @@ the rest). The device tests weren't rerun.
 - **Settings, Offline video section:** Save videos on the phone; Quality (360p, 720p, 1080p; new downloads only);
   Wi-Fi only; Saved videos, each row with a delete button following the delete rules; the yt-dlp version line.
 - **"Save videos" off:** the alarm streams the video as today. Hide the saved list rather than delete the files.
-- **Theme:** restyling the whole app to the mockups' look can be its own step afterwards.
+- **Theme:** restyling the whole app to the mockups' look can be its own step afterwards. **Done 2026-12-06:** an app
+  theme (`res/values/themes.xml`: background, accent for switches and dialogs, the time picker's colours), the mockups'
+  SVG icons as vector drawables in place of the text marks, title bars, the main screen's large time that opens a time
+  picker dialog (with "Not set yet" while it differs from the alarm that's on), Settings' rows with number dialogs, and
+  the ring screen's buttons (STOP and Snooze turn dark with dim words while walk to stop keeps them off). The picker's
+  chosen row uses the accent container colour, not the thumbnails' grey. The full-screen scroll views have no focus
+  highlight: opened without a touch first, they took focus and greyed the whole screen.
 
 ## Phase 6: tests and docs
 

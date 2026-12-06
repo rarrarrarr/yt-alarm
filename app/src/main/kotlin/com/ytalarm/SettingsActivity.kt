@@ -12,15 +12,16 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
-import android.widget.NumberPicker
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 
 /** The app's preferences. Each one is saved as soon as it changes. */
 class SettingsActivity : Activity() {
+    private lateinit var walk: Ui.SwitchRow
     private lateinit var walkSteps: View
     private lateinit var walkHow: TextView
+    private lateinit var snooze: Ui.ValueRow
+    private lateinit var steps: Ui.ValueRow
     private lateinit var offline: OfflineSettings
     private val handler = Handler(Looper.getMainLooper())
     // Each second while showing: download progress in the saved videos list.
@@ -34,73 +35,61 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val snoozeLabel = label("Snooze length (minutes)")
-        val snooze = NumberPicker(this).apply {
-            minValue = 1
-            maxValue = MAX_SNOOZE_MINUTES
-            value = AlarmScheduler.snoozeMinutes(this@SettingsActivity).coerceIn(1, MAX_SNOOZE_MINUTES)
-            wrapSelectorWheel = false
-            setOnValueChangedListener { _, _, minutes -> AlarmScheduler.setSnoozeMinutes(this@SettingsActivity, minutes) }
-        }
-
-        val walk = Switch(this).apply {
-            text = "Walk to stop"
-            textSize = 18f
-            setPadding(0, 72, 0, 0)
-            isChecked = AlarmScheduler.walkToStop(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on ->
-                AlarmScheduler.setWalkToStop(this@SettingsActivity, on)
-                if (on) askForStepSensor()
+        snooze = Ui.ValueRow(this, "Snooze length") {
+            Ui.askNumber(this, "Snooze length", "min", 1, MAX_SNOOZE_MINUTES, AlarmScheduler.snoozeMinutes(this)) {
+                AlarmScheduler.setSnoozeMinutes(this, it)
                 refresh()
             }
         }
-        val walkAbout = TextView(this).apply {
-            text = "STOP stays off until you've walked this many steps (about 2 feet each), so you have to " +
-                "get out of bed."
+        walk = Ui.SwitchRow(this, "Walk to stop", "", AlarmScheduler.walkToStop(this)) { on ->
+            AlarmScheduler.setWalkToStop(this, on)
+            if (on) askForStepSensor()
+            refresh()
         }
-        val steps = NumberPicker(this).apply {
-            minValue = 1
-            maxValue = MAX_WALK_STEPS
-            value = AlarmScheduler.walkSteps(this@SettingsActivity).coerceIn(1, MAX_WALK_STEPS)
-            wrapSelectorWheel = false
-            setOnValueChangedListener { _, _, n -> AlarmScheduler.setWalkSteps(this@SettingsActivity, n) }
-        }
-        val walkSnooze = Switch(this).apply {
-            text = "Snooze needs walking too"
-            textSize = 16f
-            setPadding(0, 24, 0, 0)
-            isChecked = AlarmScheduler.walkToSnooze(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> AlarmScheduler.setWalkToSnooze(this@SettingsActivity, on) }
-        }
-        val walkEscape = Switch(this).apply {
-            text = "Unlock without walking after ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing"
-            textSize = 16f
-            setPadding(0, 24, 0, 0)
-            isChecked = AlarmScheduler.walkEscape(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> AlarmScheduler.setWalkEscape(this@SettingsActivity, on) }
-        }
-        walkHow = TextView(this).apply { setPadding(0, 24, 0, 0) }
-        walkSteps = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            listOf(walkAbout, label("Steps"), steps, walkSnooze, walkEscape, walkHow).forEach {
-                addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val walkAbout = Ui.text(
+            this,
+            "STOP stays off until you've walked this many steps (about 2 feet each), so you have to get out of bed.",
+            13f, Ui.TEXT_DIM,
+        )
+        steps = Ui.ValueRow(this, "Steps") {
+            Ui.askNumber(this, "Steps to walk", "steps", 1, MAX_WALK_STEPS, AlarmScheduler.walkSteps(this)) {
+                AlarmScheduler.setWalkSteps(this, it)
+                refresh()
             }
+        }
+        val walkSnooze = Ui.SwitchRow(this, "Snooze needs walking too", null, AlarmScheduler.walkToSnooze(this)) { on ->
+            AlarmScheduler.setWalkToSnooze(this, on)
+        }
+        val walkEscape = Ui.SwitchRow(
+            this, "Unlock without walking", "After ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing, STOP works without the steps.",
+            AlarmScheduler.walkEscape(this),
+        ) { on -> AlarmScheduler.setWalkEscape(this, on) }
+        walkHow = Ui.text(this, "", 13f, Ui.TEXT_DIM)
+        walkSteps = Ui.column(this, 0, walkAbout, steps.view, walkSnooze.view, walkEscape.view, walkHow).apply {
+            (walkHow.layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(this@SettingsActivity, 6)
         }
 
         offline = OfflineSettings(this)
-        val divider = View(this).apply { setBackgroundColor(VideoViews.PLACEHOLDER) }
 
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
-            addView(LinearLayout(this@SettingsActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(48, 48, 48, 48)
-                listOf(snoozeLabel, snooze, walk, walkSteps).forEach {
-                    addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                }
-                addView(divider, LinearLayout.LayoutParams(MATCH_PARENT, 2).apply { setMargins(0, 48, 0, 36) })
-                addView(offline.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            })
+            // Opened without a touch first (keyboard, adb), it takes focus and greys the whole screen.
+            defaultFocusHighlightEnabled = false
+            addView(Ui.column(
+                this@SettingsActivity, 0,
+                Ui.topBar(this@SettingsActivity, "Settings", back = true),
+                LinearLayout(this@SettingsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(Ui.dp(this@SettingsActivity, 20), 0, Ui.dp(this@SettingsActivity, 20), Ui.dp(this@SettingsActivity, 20))
+                    listOf(snooze.view to 0, walk.view to 2, walkSteps to 0).forEach { (v, gap) ->
+                        addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@SettingsActivity, gap) })
+                    }
+                    addView(Ui.divider(this@SettingsActivity), LinearLayout.LayoutParams(MATCH_PARENT, Ui.dp(this@SettingsActivity, 1)).apply {
+                        setMargins(0, Ui.dp(this@SettingsActivity, 8), 0, Ui.dp(this@SettingsActivity, 16))
+                    })
+                    addView(offline.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                },
+            ))
         })
     }
 
@@ -120,12 +109,6 @@ class SettingsActivity : Activity() {
         refresh()
     }
 
-    private fun label(s: String) = TextView(this).apply {
-        text = s
-        textSize = 18f
-        setPadding(0, 24, 0, 0)
-    }
-
     private fun stepPermission() =
         checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
 
@@ -139,9 +122,14 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** Shows the step settings while walk to stop is on, and how the steps will be counted. */
+    /** Shows the values, the step settings while walk to stop is on, and how the steps will be counted. */
     private fun refresh() {
-        walkSteps.visibility = if (AlarmScheduler.walkToStop(this)) View.VISIBLE else View.GONE
+        snooze.value.text = "${AlarmScheduler.snoozeMinutes(this)} min"
+        val walkOn = AlarmScheduler.walkToStop(this)
+        val n = AlarmScheduler.walkSteps(this)
+        steps.value.text = "$n"
+        walk.about.text = if (walkOn) "On · $n ${if (n == 1) "step" else "steps"}" else "Off"
+        walkSteps.visibility = if (walkOn) View.VISIBLE else View.GONE
         walkHow.text = when {
             !hasStepDetector() ->
                 "This phone has no step sensor, so steps are counted from its motion. Shaking the phone may count too."

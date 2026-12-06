@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The mockups' dark look (docs/offline-video-plan.md has the link). Colours match Ui.kt. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorBackground">#141317</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+        <item name="android:colorPrimary">#141317</item>
+        <item name="android:colorPrimaryDark">#141317</item>
+        <!-- Switches, the time picker, number pickers, dialog buttons. -->
+        <item name="android:colorAccent">#FFB4A8</item>
+        <item name="android:colorControlActivated">#FFB4A8</item>
+        <item name="android:textColorPrimary">#E7E1E6</item>
+        <item name="android:textColorSecondary">#CAC4CF</item>
+        <item name="android:alertDialogTheme">@style/AppTheme.Dialog</item>
+        <item name="android:timePickerDialogTheme">@style/AppTheme.Dialog</item>
+    </style>
+
+    <style name="AppTheme.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#2B2930</item>
+        <item name="android:colorAccent">#FFB4A8</item>
+        <item name="android:colorControlActivated">#FFB4A8</item>
+        <item name="android:textColorPrimary">#E7E1E6</item>
+        <item name="android:textColorSecondary">#CAC4CF</item>
+        <item name="android:timePickerStyle">@style/AppTheme.TimePicker</item>
+    </style>
+
+    <!-- The clock's header and face in the mockups' surfaces, not the framework's grey. -->
+    <style name="AppTheme.TimePicker" parent="@android:style/Widget.Material.TimePicker">
+        <item name="android:headerBackground">#211F26</item>
+        <item name="android:numbersBackgroundColor">#36343B</item>
+        <item name="android:numbersSelectorColor">#FFB4A8</item>
+    </style>
+
+    <color name="background">#141317</color>
+</resources>
