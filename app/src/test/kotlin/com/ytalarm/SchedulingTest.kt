@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -12,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -81,6 +83,27 @@ class SchedulingTest {
             .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
+    }
+
+    /** Opens the main screen, as tapping the app's icon does; it queues downloads, so WorkManager is needed. */
+    private fun openApp() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        Robolectric.buildActivity(MainActivity::class.java).setup()
+    }
+
+    // As after a reinstall with the settings restored, or a force stop: on in the settings, nothing scheduled.
+    @Test fun openingTheAppSetsTheAlarmAgain() {
+        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
+        assertNull(am.nextAlarmClock)
+        openApp()
+        assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
+        assertEquals(AlarmReceiver::class.java.name, firedReceiver())
+    }
+
+    @Test fun openingTheAppWithTheAlarmOffSetsNothing() {
+        openApp()
+        assertNull(am.nextAlarmClock)
     }
 
     @Test fun bootWhenDisabledSchedulesNothing() {

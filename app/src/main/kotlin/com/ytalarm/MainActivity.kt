@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
             startActivity(AlarmService.ringIntent(this))
             return
         }
+        // The settings can say "on" with nothing scheduled: after a reinstall (a new app isn't sent the update
+        // broadcast until it's first opened) or a force stop (which may cancel the app's alarms). Set it again.
+        AlarmScheduler.scheduleNext(this)
         Downloads.queueAll(this)
     }
 }
