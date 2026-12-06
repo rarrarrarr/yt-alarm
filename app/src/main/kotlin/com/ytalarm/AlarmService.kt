@@ -402,6 +402,8 @@ class AlarmService : Service() {
         private var screen: RingActivity? = null
         private var screenVisible = false
         private var videoFailed = false
+        // Whether the video has played at all since the ring screen opened.
+        private var videoStarted = false
         private var lastVideoTime = -1.0
         private var videoMuted = false
         private var lastProgressAt = 0L
@@ -424,6 +426,7 @@ class AlarmService : Service() {
         fun screenCreated(a: RingActivity) {
             screen = a
             videoFailed = false
+            videoStarted = false
             lastVideoTime = -1.0
             videoMuted = false
         }
@@ -443,9 +446,19 @@ class AlarmService : Service() {
 
         fun videoPosition(state: Int, time: Double, muted: Boolean) {
             videoMuted = muted
-            if (Rules.isProgress(state, time, lastVideoTime)) lastProgressAt = SystemClock.elapsedRealtime()
+            if (Rules.isProgress(state, time, lastVideoTime)) {
+                lastProgressAt = SystemClock.elapsedRealtime()
+                videoStarted = true
+            }
             lastVideoTime = time
         }
+
+        /**
+         * For the ring screen: the tone is playing because the video never started (a video that doesn't
+         * exist leaves YouTube's player waiting without an error) or failed, so the screen says why.
+         * Not for a video that played and then stalled: its picture can still show.
+         */
+        val videoNotPlaying get() = instance?.tonePlaying == true && (videoFailed || !videoStarted)
 
         /** For device tests: the video position the ring screen last reported, in seconds. */
         internal val videoTime get() = lastVideoTime

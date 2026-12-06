@@ -16,9 +16,10 @@ import org.junit.Before
 /**
  * Shared setup and helpers for the device tests. Before each test: the app's permissions granted,
  * the screen on and unlocked, nothing ringing, walk to stop off, and "Save videos on the phone" off, so
- * the video streams in the ring screen as the tests expect (SavedVideoDeviceTest turns it back on).
- * After: nothing ringing or snoozed, Do Not Disturb off, the alarm volume, walk to stop and saving
- * videos as they were, and your daily alarm set (if it's on).
+ * the video streams in the ring screen as the tests expect (SavedVideoDeviceTest turns it back on), and the
+ * wake-up video is the app's default.
+ * After: nothing ringing or snoozed, Do Not Disturb off, the alarm volume, walk to stop, saving
+ * videos and the wake-up video (and video list) as they were, and your daily alarm set (if it's on).
  */
 abstract class DeviceTest {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -30,6 +31,8 @@ abstract class DeviceTest {
     private var alarmVolume = 0
     private var walkToStop = false
     private var saveVideos = true
+    private var wakeVideo = AlarmScheduler.DEFAULT_VIDEO
+    private var defaultInList = true
 
     @Before fun baseSetUp() {
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
@@ -43,6 +46,10 @@ abstract class DeviceTest {
         AlarmScheduler.setWalkToStop(context, false)
         saveVideos = AlarmScheduler.saveVideos(context)
         AlarmScheduler.setSaveVideos(context, false)
+        // A video known to play: the one set may not (scripts/release-smoke-test.sh leaves one that doesn't exist).
+        wakeVideo = AlarmScheduler.wakeVideo(context)
+        defaultInList = VideoLibrary.get(context, AlarmScheduler.DEFAULT_VIDEO) != null
+        AlarmScheduler.setVideo(context, AlarmScheduler.DEFAULT_VIDEO)
         stopAlarm()
         device.pressHome()
     }
@@ -54,6 +61,8 @@ abstract class DeviceTest {
         shell("cmd notification set_dnd off")
         audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
         AlarmScheduler.setWalkToStop(context, walkToStop)
+        AlarmScheduler.setVideo(context, wakeVideo)
+        if (!defaultInList) VideoLibrary.remove(context, AlarmScheduler.DEFAULT_VIDEO)
         AlarmScheduler.setSaveVideos(context, saveVideos)
         allowOverlay(true)
         // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms

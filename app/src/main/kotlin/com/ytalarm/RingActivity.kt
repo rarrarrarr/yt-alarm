@@ -214,8 +214,8 @@ class RingActivity : ComponentActivity() {
 }
 
 /**
- * The ring screen on black: the video ([content], the activity's player view or WebView; null shows why the
- * tone plays instead), and Snooze and STOP below it. STOP's words and whether each button works are read from
+ * The ring screen on black: the video ([content], the activity's player view or WebView), and Snooze and STOP
+ * below it. With no video (null), or one that never started, it says why the tone plays instead. STOP's words and whether each button works are read from
  * AlarmService every 250 ms while the screen shows (walk to stop).
  */
 @Composable
@@ -226,15 +226,17 @@ fun RingScreen(content: View?, snoozeMinutes: Int, onStop: () -> Unit, onSnooze:
     val snoozeAllowed = AlarmService.instance?.snoozeAllowed ?: true
     Column(Modifier.fillMaxSize().background(ComposeColor.Black).safeDrawingPadding()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            if (content != null) {
-                AndroidView({ content }, Modifier.fillMaxSize())
-            } else {
-                Text(
-                    "The video can't play, so the alarm tone is playing.",
-                    Modifier.padding(horizontal = 24.dp),
-                    fontSize = 20.sp,
-                    textAlign = TextAlign.Center,
-                )
+            if (content != null) AndroidView({ content }, Modifier.fillMaxSize())
+            // Over the video, which stays in place so that it can still start (and then this goes away).
+            if (content == null || AlarmService.videoNotPlaying) {
+                Box(Modifier.fillMaxSize().background(ComposeColor.Black), contentAlignment = Alignment.Center) {
+                    Text(
+                        "The video can't play, so the alarm tone is playing.",
+                        Modifier.padding(horizontal = 24.dp),
+                        fontSize = 20.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
         Row(

@@ -91,6 +91,23 @@ class RingingDeviceTest : DeviceTest() {
         waitUntil("card gone from Recent apps", 5_000) { !ringCardInRecents() }
     }
 
+    // A video that doesn't exist: YouTube's player waits without reporting an error, so the stall check
+    // starts the tone, and the screen says why rather than staying black.
+    @Test fun missingVideoSaysWhyToneRings() {
+        val missing = "Zq9_nOtReAl" // well formed, but no video has it
+        AlarmScheduler.setVideo(context, missing)
+        try {
+            ring()
+            assertTrue(
+                "no message on the ring screen",
+                device.wait(Until.hasObject(By.textContains("alarm tone is playing")), Rules.STALL_MS + 15_000),
+            )
+            assertTrue("tone not playing", tonePlaying)
+        } finally {
+            VideoLibrary.remove(context, missing)
+        }
+    }
+
     @Test fun stopButtonEndsAlarmAndRestoresVolume() {
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
         ring()
