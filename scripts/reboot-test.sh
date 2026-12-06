@@ -35,6 +35,7 @@ instrument() { # phase, then extra "-e name value" arguments
         -e class "com.ytalarm.RebootDeviceTest#${phase}Reboot" \
         com.ytalarm.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r')
     echo "$out" | grep -v '^$'
+    last_out=$out
     grep -q '^OK (1 test)' <<<"$out"
 }
 
@@ -87,6 +88,8 @@ fi
 
 echo "Setting the daily alarm..."
 instrument before "${ahead[@]}"
+# Whether a saved video should play when it rings (RebootDeviceTest reports it), or the tone.
+expect=$(grep -o 'expect=[a-z]*' <<<"$last_out" | head -1 | cut -d= -f2)
 
 echo "Rebooting..."
 "$adb" reboot
@@ -120,8 +123,11 @@ if [ -n "$pin" ]; then
             failed=1
         elif sh dumpsys audio | grep 'state:started' | grep -q 'usage=USAGE_ALARM content=CONTENT_TYPE_MOVIE'; then
             echo "  The saved video is playing." # its sound plays as an alarm (VideoPlayer)
+        elif [ "$expect" = video ]; then
+            echo "  The tone is playing, but a saved video should have."
+            failed=1
         else
-            echo "  The tone is playing (no saved video for the alarm, or it couldn't play)."
+            echo "  The tone is playing (no saved video for the alarm, so it can't play before the first unlock)."
         fi
         sh am force-stop com.ytalarm # STOP: can't tap it from here
     else

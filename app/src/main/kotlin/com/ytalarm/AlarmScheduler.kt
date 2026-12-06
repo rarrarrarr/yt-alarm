@@ -145,6 +145,13 @@ object AlarmScheduler {
     }
 
     /**
+     * Whether the next ring plays a saved video (with "Save videos" on, Rules.pickVideo has one to pick),
+     * rather than streaming the wake-up video, which before the first unlock means the tone.
+     */
+    fun savedVideoWillPlay(c: Context): Boolean = saveVideos(c) &&
+        Rules.pickVideo(VideoLibrary.savedIds(c), wakeVideo(c), shuffle(c), shuffleExcluded(c), lastPlayed(c), Random.Default) != null
+
+    /**
      * The alarm is starting to ring: chooses its video and records it as [lastPlayed]. A snooze ringing
      * replays the video that was snoozed; otherwise Rules.pickVideo chooses, and with no saved video to
      * pick the wake-up video streams.

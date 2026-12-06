@@ -222,6 +222,23 @@ the rest). The device tests weren't rerun.
 
 ## Phase 6: tests and docs
 
+**Built 2026-12-06.** Most of the unit and Robolectric tests were written with each phase (see their notes). Added now:
+`DownloadWorkerTest` (the worker through WorkManager's `TestWorkerBuilder`, new test dependency `work-testing`), and in
+`SavedVideoTest` the source before the first unlock (a saved file plays; with nothing saved the ring screen gives up and
+the tone plays) and "Save videos" off. 230 unit tests in all.
+
+Device tests: `DeviceTest` turns "Save videos" off for the streaming tests (a saved copy would replace the WebView they
+check) and puts it back. `SavedVideoDeviceTest` encodes its own 6-second colour clip with `MediaCodec` (no video file in
+the repo, no ffmpeg needed), makes it the wake-up video, turns on airplane mode, rings, and checks the picture changes
+(screenshots) and that the sound carries on after Home. It reads the player rather than the screen: UiAutomator can't
+read the screen while a video plays. `RebootDeviceTest` reports whether a saved video should play
+(`AlarmScheduler.savedVideoWillPlay`), and `reboot-test.sh --pin` fails if the tone plays instead. On the emulator all 13
+device tests pass (the 2 reboot ones skip outside the script), and `reboot-test.sh --pin` passed with the saved video
+playing before the first unlock.
+
+The README covers saved videos, shuffle, the settings, the updater with its checks and GitHub requests, the APK size,
+64-bit only, and no Google Play; "the video can't play before the first unlock" now applies to streamed videos only.
+
 - **Plain unit tests:** `pickVideo` (no repeats, edge cases); delete rules; comparing release names; reading the
   checksum file; the signature check, with a real `SHA2-256SUMS` and `.sig` saved under test resources, plus a
   tampered copy and a file with the wrong checksum.

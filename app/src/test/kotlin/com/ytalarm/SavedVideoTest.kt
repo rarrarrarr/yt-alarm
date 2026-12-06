@@ -154,4 +154,52 @@ class SavedVideoTest {
         pass(5)
         assertFalse(s.tonePlaying)
     }
+
+    // --- before the first unlock after a restart ---
+
+    private fun lockedSinceRestart() =
+        shadowOf(app.getSystemService(android.os.UserManager::class.java)).setUserUnlocked(false)
+
+    /** The ring screen, opened as the alarm opens it; destroyed at the end of [block]. */
+    private fun withScreen(block: () -> Unit) {
+        val screen = Robolectric.buildActivity(RingActivity::class.java).setup()
+        try {
+            block()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    @Test fun savedVideoPlaysBeforeFirstUnlock() {
+        save()
+        useFakePlayer()
+        lockedSinceRestart()
+        val s = ring()
+        withScreen {
+            pass(30)
+            assertEquals(1, fakes.size)
+            assertFalse("the tone took over from the saved video", s.tonePlaying)
+        }
+    }
+
+    @Test fun streamedVideoBeforeFirstUnlockRingsTheTone() {
+        useFakePlayer()
+        lockedSinceRestart()
+        val s = ring()
+        withScreen {
+            pass(1)
+            assertEquals("nothing saved to play", 0, fakes.size)
+            // The WebView can't run before the first unlock, so the ring screen gives up at once.
+            assertTrue(s.tonePlaying)
+        }
+    }
+
+    @Test fun savingOffStreamsEvenWithAFile() {
+        save()
+        useFakePlayer()
+        AlarmScheduler.setSaveVideos(app, false)
+        val s = ring()
+        assertEquals(0, fakes.size)
+        assertNull(s.videoPlayer)
+    }
 }

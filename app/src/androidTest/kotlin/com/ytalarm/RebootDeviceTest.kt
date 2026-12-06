@@ -58,6 +58,11 @@ class RebootDeviceTest {
         saved.edit().putInt("testHour", at.hour).putInt("testMinute", at.minute).commit()
         AlarmScheduler.enable(context, at.hour, at.minute)
         assertTrue("alarm not set before the reboot", expected() in scheduledAlarms())
+        // For the script: what should play when it rings before the first unlock. am instrument prints
+        // this as "INSTRUMENTATION_STATUS: expect=video".
+        instrumentation.sendStatus(0, android.os.Bundle().apply {
+            putString("expect", if (AlarmScheduler.savedVideoWillPlay(context)) "video" else "tone")
+        })
     }
 
     @Test fun afterReboot() {

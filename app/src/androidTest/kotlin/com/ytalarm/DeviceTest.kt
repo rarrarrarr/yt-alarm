@@ -15,8 +15,10 @@ import org.junit.Before
 
 /**
  * Shared setup and helpers for the device tests. Before each test: the app's permissions granted,
- * the screen on and unlocked, nothing ringing, walk to stop off. After: nothing ringing or snoozed, Do Not Disturb off, the
- * alarm volume and walk to stop as they were, and your daily alarm set (if it's on).
+ * the screen on and unlocked, nothing ringing, walk to stop off, and "Save videos on the phone" off, so
+ * the video streams in the ring screen as the tests expect (SavedVideoDeviceTest turns it back on).
+ * After: nothing ringing or snoozed, Do Not Disturb off, the alarm volume, walk to stop and saving
+ * videos as they were, and your daily alarm set (if it's on).
  */
 abstract class DeviceTest {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -27,6 +29,7 @@ abstract class DeviceTest {
 
     private var alarmVolume = 0
     private var walkToStop = false
+    private var saveVideos = true
 
     @Before fun baseSetUp() {
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
@@ -38,6 +41,8 @@ abstract class DeviceTest {
         // The tests press STOP right away; walk to stop (if you've turned it on) would keep it off.
         walkToStop = AlarmScheduler.walkToStop(context)
         AlarmScheduler.setWalkToStop(context, false)
+        saveVideos = AlarmScheduler.saveVideos(context)
+        AlarmScheduler.setSaveVideos(context, false)
         stopAlarm()
         device.pressHome()
     }
@@ -49,6 +54,7 @@ abstract class DeviceTest {
         shell("cmd notification set_dnd off")
         audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
         AlarmScheduler.setWalkToStop(context, walkToStop)
+        AlarmScheduler.setSaveVideos(context, saveVideos)
         allowOverlay(true)
         // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms
         // (on the emulator's Android 16 they come back, on older versions maybe not): set your

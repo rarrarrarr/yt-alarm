@@ -41,6 +41,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
+    // Runs DownloadWorker in tests (TestWorkerBuilder).
+    testImplementation("androidx.work:work-testing:2.12.0")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

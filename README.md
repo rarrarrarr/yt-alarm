@@ -2,15 +2,49 @@
 
 An Android alarm clock that wakes you with a YouTube video.
 
-Set a daily time and paste a YouTube link. When the alarm goes off, the video plays full screen with SNOOZE and STOP buttons. Snooze rings again after the snooze length (8 minutes unless you change it in Settings). If the video isn't playing within 20 seconds (no internet, embed blocked), the normal alarm tone plays instead.
+Set a daily time and choose a YouTube video: tap **Change** on the wake-up video card and paste a link. The app saves the video on the phone (see [Saved videos](#saved-videos)). When the alarm goes off, the video plays full screen with SNOOZE and STOP buttons. Snooze rings again after the snooze length (8 minutes unless you change it in Settings) and replays the same video. If the video isn't playing within 20 seconds (a saved file that won't play, or, while streaming, no internet or a blocked embed), the normal alarm tone plays instead.
 
-Only STOP or Snooze ends the alarm, on the ring screen or on its notification. If you leave the ring screen any other way (Back, Home, the power button), the video pauses and the alarm tone plays until you come back to it or tap STOP.
+Only STOP or Snooze ends the alarm, on the ring screen or on its notification. If you leave the ring screen any other way (Back, Home, the power button), a saved video's sound keeps playing; a streamed video pauses and the alarm tone plays until you come back to it or tap STOP.
 
 **Walk to stop** (in Settings, off by default): STOP stays off until you've walked a number of steps (6 unless you change it, about 12 feet), so you have to get out of bed. Steps count with the screen off too. The phone's step sensor counts them if it has one and you allow "Physical activity"; otherwise they're counted from the phone's motion, which shaking it can fool. The notification has no Stop button then. Snooze still works unless you also turn on "Snooze needs walking too". If you turn on "Unlock without walking", STOP (and Snooze) work anyway after 10 minutes of ringing; it's off unless you choose it. Without it, if step counting fails, STOP stays off until you force-stop the app (Settings > Apps > YT Alarm > Force stop); Snooze still works unless it needs walking too. A phone with no sensor to count steps at all doesn't ask for any.
 
 While it rings, media and alarm volume are raised to at least 80%, and put back when you stop it.
 
 The alarm rings whether the phone is locked or in use. If you fell asleep watching a video, that video pauses and the alarm takes over the screen.
+
+## Saved videos
+
+Videos are downloaded with [yt-dlp](https://github.com/yt-dlp/yt-dlp), run on the phone by [youtubedl-android](https://github.com/yausername/youtubedl-android), and play from the file:
+
+- **No internet needed at ring time**, and no ads.
+- **The sound plays as an alarm:** at the alarm volume (raised while ringing), through the speaker even with headphones in, and through Do Not Disturb when it lets alarms through.
+- **It plays after a restart before you've unlocked the phone**, as after an overnight update. A streamed video can't play then (Android keeps WebView's files locked), so the alarm rings with the tone.
+
+Until a video is saved, the alarm streams it. The card on the main screen shows whether it's saved, how far saving has got, or that it failed, with **Try again**.
+
+You can save several videos. **Change** opens the list: paste a link and tap **Add**, then pick the wake-up video. With **Shuffle** on, the alarm picks a different saved video each time, never the one it played last (unless only one is in the shuffle). Uncheck videos to leave them out; newly saved ones join automatically, and one always has to stay in.
+
+**Settings > Offline video:**
+
+- **Save videos on the phone:** turn it off and the alarm streams the wake-up video as before; downloads stop, shuffle is off, and saved files are kept.
+- **Quality:** 360p, 720p (default) or 1080p, for videos saved from then on.
+- **Download on Wi-Fi only** (on by default).
+- **Saved videos**, with their size, and a delete button on each video that can go. With shuffle off the wake-up video can't be deleted; with it on, any can as long as one stays in the shuffle.
+
+Downloads run in the background (they show a notification) and carry on after the app closes or the phone restarts.
+
+### yt-dlp updates
+
+YouTube changes often, and an old yt-dlp stops working (the one bundled with the app gets "HTTP Error 403"). So the app updates yt-dlp itself: after a download fails (the stable release, then the nightly one), and once a week. Each check asks GitHub's API for the latest release of [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) or [yt-dlp/yt-dlp-nightly-builds](https://github.com/yt-dlp/yt-dlp-nightly-builds/releases), and downloads that release's `yt-dlp`, `SHA2-256SUMS` and `SHA2-256SUMS.sig` from GitHub. It installs the update only if:
+
+1. it's newer than the installed yt-dlp (never an older one);
+2. `SHA2-256SUMS` is signed by yt-dlp's signing key, which is built into the app, with fingerprint `AC0CBBE6848D6A873464AF4E57CF65933B5A7581`;
+3. the downloaded `yt-dlp` has the checksum that file lists;
+4. the version inside the download is the release's name.
+
+Otherwise it keeps the yt-dlp it has. Settings shows the yt-dlp version, when it was updated and last checked, and why an update wasn't installed. If yt-dlp ever changes its signing key, updates stop until an app update brings the new key.
+
+The app is larger for it: yt-dlp runs on a copy of Python bundled in the app, and the APK is about 50 MB. It's built for 64-bit ARM phones and the x86-64 emulator only, so it doesn't install on older 32-bit phones. Downloading from YouTube also means it can't go on Google Play; install it yourself.
 
 ## Setup
 
@@ -31,13 +65,13 @@ Requires Android 10 (API 29) or later. Set `ANDROID_HOME` and `JAVA_HOME`, or op
 ./gradlew installDebug
 ```
 
-Tests run on the computer, with no phone or emulator. Plain unit tests cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise. [Robolectric](https://robolectric.org) tests run the app's components on a simulated Android: scheduling and the boot/time-zone receivers, and the ringing service with its ring screen, volumes, Do Not Disturb, STOP and Snooze. Gradle fetches everything they need; the first run also downloads Robolectric's copy of Android (into `~/.m2`).
+Tests run on the computer, with no phone or emulator. Plain unit tests cover the alarm's decisions in `Rules.kt` and `DoNotDisturb.kt`: the next ring time across clock changes, link parsing, when the tone plays, the volume raise, picking and deleting saved videos, and the yt-dlp update checks, including the signature on a real yt-dlp release's checksum file (and a tampered copy). [Robolectric](https://robolectric.org) tests run the app's components on a simulated Android: scheduling and the boot/time-zone receivers, the ringing service with its ring screen, volumes, Do Not Disturb, STOP and Snooze, saved videos playing (before the first unlock too), the video list, downloads with a fake downloader, and installing yt-dlp updates from a fake GitHub. Real YouTube downloads and real yt-dlp updates are tested by hand: YouTube blocks the servers CI runs on. Gradle fetches everything they need; the first run also downloads Robolectric's copy of Android (into `~/.m2`).
 
 ```shell
 ./gradlew test
 ```
 
-Device tests (`app/src/androidTest`) ring a real alarm on a connected phone or emulator, with internet: the video plays, Home switches to the tone and coming back resumes the video, STOP, Snooze and the notification's Stop end it, Do Not Disturb, and a time zone change. They use the test alarm, put back Do Not Disturb, the time zone and your daily alarm afterwards, and leave the app installed. They grant the app notifications and "Display over other apps".
+Device tests (`app/src/androidTest`) ring a real alarm on a connected phone or emulator, with internet: the video plays, Home switches to the tone and coming back resumes the video, STOP, Snooze and the notification's Stop end it, Do Not Disturb, and a time zone change. These stream the video, with saving videos turned off while they run. The saved-video tests make a short clip with the phone's video encoder, save it as the wake-up video, turn on airplane mode, and check from screenshots that it plays, also after Home. They use the test alarm, put back Do Not Disturb, the time zone, airplane mode, your wake-up video and your daily alarm afterwards, and leave the app installed. They grant the app notifications and "Display over other apps".
 
 ```shell
 ./gradlew connectedDebugAndroidTest
@@ -51,9 +85,7 @@ The reboot test checks that the daily alarm is set again after a restart. It reb
 bash scripts/reboot-test.sh
 ```
 
-With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock. It removes the PIN afterwards.
-
-Before the first unlock after a reboot the video can't play (Android keeps WebView's files locked), so the alarm rings with the tone.
+With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone. It removes the PIN afterwards.
 
 ## Working on it with Claude Code
 
