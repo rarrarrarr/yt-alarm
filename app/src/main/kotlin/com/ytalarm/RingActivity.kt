@@ -1,12 +1,10 @@
 package com.ytalarm
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,21 +17,23 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.ui.PlayerView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.R as MR
 
 /**
  * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)
  * is AlarmService: leaving this screen without STOP doesn't end it. A saved video's sound carries on;
  * a streamed one pauses and the tone plays instead.
  */
-class RingActivity : Activity() {
+class RingActivity : AppCompatActivity() {
     private var web: WebView? = null
     private var playerView: PlayerView? = null
-    private lateinit var stop: Button
-    private lateinit var snooze: Button
+    private lateinit var stop: MaterialButton
+    private lateinit var snooze: MaterialButton
     private val handler = Handler(Looper.getMainLooper())
 
     /** Walk to stop: keeps STOP disabled, showing the steps left, until they're walked. */
@@ -153,25 +153,27 @@ class RingActivity : Activity() {
     }
 
     /**
-     * STOP (filled with the accent) or Snooze (outlined), as in the mockups. While walk to stop keeps one
-     * off it turns dark with dim words, so "Walk 12 more steps" doesn't look pressable.
+     * STOP (M3 filled, in the accent) or Snooze (M3 outlined, on the card colour), as in the mockups. While walk
+     * to stop keeps one off it turns dark, but its words stay readable (M3's disabled 38% would be too faint for
+     * "Walk 12 more steps" half asleep).
      */
-    private fun ringButton(filled: Boolean) = Button(this).apply {
-        isAllCaps = false
-        stateListAnimator = null
-        val on = Ui.pressable(
-            Ui.rounded(this@RingActivity, if (filled) Ui.ACCENT else Ui.SURFACE, 20, if (filled) null else Ui.OUTLINE),
-        )
-        val off = Ui.rounded(this@RingActivity, Ui.SURFACE, 20, Ui.OUTLINE_DIM)
-        background = StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), off)
-            addState(intArrayOf(), on)
+    private fun ringButton(filled: Boolean): MaterialButton =
+        (if (filled) MaterialButton(this) else MaterialButton(this, null, MR.attr.materialButtonOutlinedStyle)).apply {
+            insetTop = 0
+            insetBottom = 0
+            cornerRadius = Ui.dp(this@RingActivity, 20)
+            val off = intArrayOf(-android.R.attr.state_enabled)
+            backgroundTintList = ColorStateList(
+                arrayOf(off, intArrayOf()),
+                intArrayOf(Ui.SURFACE, if (filled) Ui.ACCENT else Ui.SURFACE),
+            )
+            setTextColor(ColorStateList(arrayOf(off, intArrayOf()), intArrayOf(Ui.TEXT_DIM, if (filled) Ui.ON_ACCENT else Ui.TEXT)))
+            strokeWidth = Ui.dp(this@RingActivity, 1)
+            strokeColor = ColorStateList(
+                arrayOf(off, intArrayOf()),
+                intArrayOf(Ui.OUTLINE_DIM, if (filled) Color.TRANSPARENT else Ui.OUTLINE),
+            )
         }
-        setTextColor(ColorStateList(
-            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-            intArrayOf(Ui.TEXT_DIM, if (filled) Ui.ON_ACCENT else Ui.TEXT),
-        ))
-    }
 
     override fun onStart() {
         super.onStart()

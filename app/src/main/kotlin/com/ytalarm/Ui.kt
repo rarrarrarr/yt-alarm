@@ -1,7 +1,6 @@
 package com.ytalarm
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
@@ -14,19 +13,22 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
-import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.NumberPicker
-import android.widget.Switch
 import android.widget.TextView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
+import com.google.android.material.R as MR
 
 /**
  * The app's look, as in the mockups (docs/offline-video-plan.md has the link): colours and the pieces
- * every screen builds from. Plain framework views: the app has no Material library. The window colours
- * and the dialogs' accent are in res/values/themes.xml.
+ * every screen builds from. Buttons, switches and dialogs are Material 3's (Material Components), coloured
+ * by the theme's colour scheme in res/values/themes.xml; these colours are the same values, for what's
+ * drawn by hand (cards, rows, thumbnails).
  */
 object Ui {
     val BACKGROUND = Color.parseColor("#141317")
@@ -71,32 +73,33 @@ object Ui {
     fun pressable(shape: GradientDrawable): RippleDrawable =
         RippleDrawable(ColorStateList.valueOf(Color.argb(40, 255, 255, 255)), shape, shape)
 
-    /** A pill button: filled with the accent, or outlined. Fully rounded at any [heightDp]. */
-    fun pill(c: Context, label: String, filled: Boolean, heightDp: Int = 44, sizeSp: Float = 15f) = Button(c).apply {
-        text = label
-        isAllCaps = false
-        textSize = sizeSp
-        stateListAnimator = null
-        if (filled) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(if (filled) ON_ACCENT else TEXT)
-        background = pressable(rounded(c, if (filled) ACCENT else Color.TRANSPARENT, heightDp / 2, if (filled) null else OUTLINE))
-        minHeight = dp(c, heightDp)
-        minimumHeight = dp(c, heightDp)
-        setPadding(dp(c, 18), 0, dp(c, 18), 0)
-    }
+    /**
+     * A Material 3 button: filled with the accent, or outlined. Fully rounded; [heightDp] is the height drawn
+     * (M3's default 6 dp insets above and below are taken out, so the layout's gaps are the mockups').
+     */
+    fun pill(c: Context, label: String, filled: Boolean, heightDp: Int = 44, sizeSp: Float = 15f): MaterialButton =
+        (if (filled) MaterialButton(c) else MaterialButton(c, null, MR.attr.materialButtonOutlinedStyle)).apply {
+            text = label
+            textSize = sizeSp
+            insetTop = 0
+            insetBottom = 0
+            minHeight = dp(c, heightDp)
+            minimumHeight = dp(c, heightDp)
+            cornerRadius = dp(c, heightDp / 2)
+            // The mockups' outlined buttons have light words; M3's default is the accent.
+            if (!filled) setTextColor(TEXT)
+        }
 
-    /** A borderless text button in the accent colour, at least 44 dp tall. */
-    fun textButton(c: Context, label: String, sizeSp: Float = 14f) = Button(c).apply {
-        text = label
-        isAllCaps = false
-        textSize = sizeSp
-        stateListAnimator = null
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(ACCENT)
-        background = pressable(rounded(c, Color.TRANSPARENT, 22))
-        minHeight = dp(c, 44)
-        minimumHeight = dp(c, 44)
-    }
+    /** A Material 3 text button in the accent colour, at least 44 dp tall. */
+    fun textButton(c: Context, label: String, sizeSp: Float = 14f): MaterialButton =
+        MaterialButton(c, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            text = label
+            textSize = sizeSp
+            insetTop = 0
+            insetBottom = 0
+            minHeight = dp(c, 44)
+            minimumHeight = dp(c, 44)
+        }
 
     /** One of the mockups' stroke icons (res/drawable), in [color]. Decoration: screen readers skip it. */
     fun icon(c: Context, res: Int, color: Int, sizeDp: Int = 18) = ImageView(c).apply {
@@ -137,11 +140,9 @@ object Ui {
      * and the switch on the right. Tapping anywhere on the row flips it.
      */
     class SwitchRow(c: Context, label: String, about: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-        val switch = Switch(c).apply {
+        val switch = MaterialSwitch(c).apply {
             isChecked = checked
             contentDescription = label
-            thumbTintList = accentTint(c)
-            trackTintList = accentTint(c)
             setOnCheckedChangeListener { _, on -> onChange(on) }
         }
         val about: TextView = text(c, about ?: "", 13f, TEXT_DIM).apply {
@@ -190,7 +191,7 @@ object Ui {
             gravity = Gravity.CENTER
             setPadding(0, dp(a, 12), 0, 0)
         }
-        AlertDialog.Builder(a)
+        MaterialAlertDialogBuilder(a)
             .setTitle(title)
             .setView(box)
             .setPositiveButton("OK") { _, _ -> onSet(picker.value) }
@@ -249,10 +250,4 @@ object Ui {
             addView(v, lp)
         }
     }
-
-    /** Tints a framework Switch, RadioButton or CheckBox in the accent colour. */
-    fun accentTint(c: Context): ColorStateList = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(ACCENT, OUTLINE),
-    )
 }

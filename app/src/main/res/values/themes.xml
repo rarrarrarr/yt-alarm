@@ -1,36 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The mockups' dark look (docs/offline-video-plan.md has the link). Colours match Ui.kt. -->
-    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <!--
+    Material 3, with the mockups' colours as its colour scheme (docs/offline-video-plan.md has the link), so
+    M3 widgets (buttons, switches, dialogs, the time picker, the bottom sheet) use them without tinting each
+    one. Fixed colours, not dynamic colour: the wallpaper would replace the salmon accent. Ui.kt keeps the same
+    values for views drawn by hand.
+    -->
+    <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FFB4A8</item>
+        <item name="colorOnPrimary">#2D1512</item>
+        <item name="colorPrimaryContainer">#4A3A37</item>
+        <item name="colorOnPrimaryContainer">#FFDAD4</item>
+        <item name="colorSecondaryContainer">#4A3A37</item>
+        <item name="colorOnSecondaryContainer">#FFDAD4</item>
+        <!-- M3 uses tertiary for some highlights (the time picker's AM/PM): no purple here. -->
+        <item name="colorTertiaryContainer">#4A3A37</item>
+        <item name="colorOnTertiaryContainer">#FFDAD4</item>
+        <item name="colorError">#FFB4AB</item>
+
         <item name="android:colorBackground">#141317</item>
+        <item name="colorOnBackground">#E7E1E6</item>
+        <item name="colorSurface">#141317</item>
+        <item name="colorOnSurface">#E7E1E6</item>
+        <item name="colorOnSurfaceVariant">#CAC4CF</item>
+        <item name="colorSurfaceContainerLowest">#0F0D13</item>
+        <item name="colorSurfaceContainerLow">#1D1B20</item>
+        <item name="colorSurfaceContainer">#211F26</item>
+        <item name="colorSurfaceContainerHigh">#2B2930</item>
+        <item name="colorSurfaceContainerHighest">#36343B</item>
+        <item name="colorOutline">#938F99</item>
+        <item name="colorOutlineVariant">#49454F</item>
+
         <item name="android:windowBackground">@color/background</item>
         <item name="android:statusBarColor">@color/background</item>
         <item name="android:navigationBarColor">@color/background</item>
-        <item name="android:colorPrimary">#141317</item>
-        <item name="android:colorPrimaryDark">#141317</item>
-        <!-- Switches, the time picker, number pickers, dialog buttons. -->
-        <item name="android:colorAccent">#FFB4A8</item>
-        <item name="android:colorControlActivated">#FFB4A8</item>
-        <item name="android:textColorPrimary">#E7E1E6</item>
-        <item name="android:textColorSecondary">#CAC4CF</item>
-        <item name="android:alertDialogTheme">@style/AppTheme.Dialog</item>
-        <item name="android:timePickerDialogTheme">@style/AppTheme.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/AppTheme.BottomSheet</item>
     </style>
 
-    <style name="AppTheme.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorBackground">#2B2930</item>
-        <item name="android:colorAccent">#FFB4A8</item>
-        <item name="android:colorControlActivated">#FFB4A8</item>
-        <item name="android:textColorPrimary">#E7E1E6</item>
-        <item name="android:textColorSecondary">#CAC4CF</item>
-        <item name="android:timePickerStyle">@style/AppTheme.TimePicker</item>
+    <!-- The ring screen: the same M3 scheme, full screen on black, around the video. -->
+    <style name="AppTheme.Ring">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 
-    <!-- The clock's header and face in the mockups' surfaces, not the framework's grey. -->
-    <style name="AppTheme.TimePicker" parent="@android:style/Widget.Material.TimePicker">
-        <item name="android:headerBackground">#211F26</item>
-        <item name="android:numbersBackgroundColor">#36343B</item>
-        <item name="android:numbersSelectorColor">#FFB4A8</item>
+    <!-- The video picker's sheet, in the mockup's #211F26 (M3's default sheet colour is one step darker). -->
+    <style name="AppTheme.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/AppTheme.BottomSheet.Sheet</item>
+    </style>
+
+    <style name="AppTheme.BottomSheet.Sheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">#211F26</item>
     </style>
 
     <color name="background">#141317</color>

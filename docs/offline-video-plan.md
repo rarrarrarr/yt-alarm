@@ -212,8 +212,8 @@ the rest). The device tests weren't rerun.
 
 - **Main screen:** the link field goes away. The wake-up video card shows the video or "Shuffle", and the download
   state: saved, saving with a percentage, or failed with **Try again**. **Change** opens the picker.
-- **Picker:** a bottom-anchored `Dialog` with its own layout (the app uses plain framework views, no Material
-  library): a paste-a-link field with **Add**; the **Shuffle** switch; the list, radio buttons with shuffle off and
+- **Picker:** a bottom-anchored `Dialog` with its own layout (at the time the app used plain framework views, no
+  Material library; it's now Material 3's bottom sheet, see Theme below): a paste-a-link field with **Add**; the **Shuffle** switch; the list, radio buttons with shuffle off and
   checkboxes with it on. Videos still downloading appear but can't be picked.
 - **Settings, Offline video section:** Save videos on the phone; Quality (360p, 720p, 1080p; new downloads only);
   Wi-Fi only; Saved videos, each row with a delete button following the delete rules; the yt-dlp version line.
@@ -225,6 +225,15 @@ the rest). The device tests weren't rerun.
   the ring screen's buttons (STOP and Snooze turn dark with dim words while walk to stop keeps them off). The picker's
   chosen row uses the accent container colour, not the thumbnails' grey. The full-screen scroll views have no focus
   highlight: opened without a touch first, they took focus and greyed the whole screen.
+  **Then Material 3 (Material Components 1.14.0), same day:** the theme is `Theme.Material3.Dark.NoActionBar` with
+  the mockups' colours as its colour scheme (tertiary mapped to the warm container too, or the time picker's AM/PM is
+  M3's purple), not dynamic colour. M3's own widgets: `MaterialButton` (outlined ones keep the mockups' light words,
+  not M3's accent), `MaterialSwitch`, segmented buttons for Quality, `MaterialTimePicker` (so the main screen and
+  Settings are `AppCompatActivity`), `MaterialAlertDialogBuilder`, and a `BottomSheetDialog` with a drag handle for the
+  picker, with its radio buttons and checkboxes. The ring screen too (`AppCompatActivity`, `AppTheme.Ring`: the same
+  scheme, full screen on black): STOP is a filled `MaterialButton`, Snooze an outlined one on the card colour. While
+  walk to stop keeps one off, its words stay readable instead of M3's 38% disabled text. Number pickers stay framework
+  `NumberPicker`s: M3 has no number wheel.
 
 ## Phase 6: tests and docs
 

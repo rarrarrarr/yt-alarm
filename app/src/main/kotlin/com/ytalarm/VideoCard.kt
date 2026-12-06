@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import com.google.android.material.button.MaterialButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import com.ytalarm.VideoLibrary.State
@@ -29,9 +30,10 @@ class VideoCard(private val a: Activity) {
         background = Ui.rounded(a, Ui.SURFACE, 16)
         setPadding(dp(a, 14), dp(a, 2), dp(a, 14), dp(a, 14))
         val change = Ui.textButton(a, "Change").apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_chevron, 0)
-            compoundDrawableTintList = ColorStateList.valueOf(Ui.ACCENT)
-            compoundDrawablePadding = dp(a, 2)
+            setIconResource(R.drawable.ic_chevron)
+            iconGravity = MaterialButton.ICON_GRAVITY_END
+            iconSize = dp(a, 18)
+            iconPadding = dp(a, 2)
             setPadding(dp(a, 12), 0, dp(a, 4), 0)
             setOnClickListener { VideoPicker(a) { update() }.show() }
         }

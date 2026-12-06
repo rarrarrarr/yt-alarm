@@ -1,19 +1,21 @@
 package com.ytalarm
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.Color
 import android.text.format.DateFormat
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.ytalarm.VideoLibrary.State
 import com.ytalarm.Ui.dp
 import com.ytalarm.Ui.oneLine
+import com.google.android.material.R as MR
 
 /**
  * Settings' Offline video section, as in the mockups: save videos on the phone, quality, Wi-Fi only,
@@ -30,7 +32,6 @@ class OfflineSettings(private val a: Activity) {
     private val total = Ui.text(a, sizeSp = 13f, color = Ui.TEXT_DIM)
     private val ytDlp = Ui.text(a, sizeSp = 12f, color = Ui.TEXT_DIM).apply { setLineSpacing(0f, 1.3f) }
     private val qualities = listOf(360, 720, 1080)
-    private val qualityButtons = qualities.map { Button(a) }
     private var shown: String? = null
 
     val view: View = LinearLayout(a).apply {
@@ -51,21 +52,26 @@ class OfflineSettings(private val a: Activity) {
         val quality = Ui.row(
             a, 12,
             Ui.text(a, "Quality", 16f).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
-            LinearLayout(a).apply {
+            // Material 3's segmented buttons: one is always chosen, in the accent container colour.
+            MaterialButtonToggleGroup(a).apply {
                 contentDescription = "Quality"
-                background = Ui.rounded(a, Color.TRANSPARENT, 20, Ui.OUTLINE)
-                qualityButtons.forEachIndexed { i, b ->
-                    b.text = "${qualities[i]}p"
-                    b.isAllCaps = false
-                    b.textSize = 14f
-                    b.stateListAnimator = null
-                    b.minWidth = dp(a, 70)
-                    b.minimumWidth = dp(a, 70)
-                    b.setOnClickListener {
-                        AlarmScheduler.setQuality(a, qualities[i])
-                        showQuality()
-                    }
-                    addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, dp(a, 44)))
+                isSingleSelection = true
+                isSelectionRequired = true
+                val ids = qualities.associateWith { View.generateViewId() }
+                for (q in qualities) {
+                    addView(MaterialButton(a, null, MR.attr.materialButtonOutlinedStyle).apply {
+                        id = ids.getValue(q)
+                        text = "${q}p"
+                        textSize = 14f
+                        insetTop = 0
+                        insetBottom = 0
+                        minWidth = dp(a, 70)
+                        minimumWidth = dp(a, 70)
+                    }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(a, 44)))
+                }
+                check(ids[AlarmScheduler.quality(a)] ?: ids.getValue(720))
+                addOnButtonCheckedListener { _, id, checked ->
+                    if (checked) AlarmScheduler.setQuality(a, ids.entries.first { it.value == id }.key)
                 }
             },
         )
@@ -81,18 +87,6 @@ class OfflineSettings(private val a: Activity) {
         val header = Ui.sectionHeader(a, "Offline video")
         listOf(header to 0, save to 8, details to 0, ytDlp to 14).forEach { (v, gap) ->
             addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
-        }
-        showQuality()
-    }
-
-    private fun showQuality() {
-        val q = AlarmScheduler.quality(a)
-        qualityButtons.forEachIndexed { i, b ->
-            val on = qualities[i] == q
-            b.setTextColor(if (on) Ui.ON_ACCENT_CONTAINER else Ui.TEXT)
-            b.background = Ui.pressable(Ui.rounded(a, if (on) Ui.ACCENT_CONTAINER else Color.TRANSPARENT, 20))
-            b.isSelected = on
-            b.contentDescription = "${qualities[i]}p" + if (on) ", chosen" else ""
         }
     }
 
@@ -160,7 +154,7 @@ class OfflineSettings(private val a: Activity) {
         contentDescription = "Delete ${Ui.title(e)}"
         layoutParams = LinearLayout.LayoutParams(dp(a, 44), dp(a, 44))
         setOnClickListener {
-            AlertDialog.Builder(a)
+            MaterialAlertDialogBuilder(a)
                 .setTitle("Delete this video?")
                 .setMessage("${Ui.title(e)}\n\nIts files are removed from the phone. You can add it again later.")
                 .setPositiveButton("Delete") { _, _ ->

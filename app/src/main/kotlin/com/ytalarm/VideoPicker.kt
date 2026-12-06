@@ -1,9 +1,7 @@
 package com.ytalarm
 
 import android.app.Activity
-import android.app.Dialog
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -12,14 +10,17 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.widget.CheckBox
 import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.Toast
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.bottomsheet.BottomSheetDragHandleView
+import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.radiobutton.MaterialRadioButton
 import com.ytalarm.Ui.dp
 import com.ytalarm.Ui.oneLine
 
@@ -30,16 +31,12 @@ import com.ytalarm.Ui.oneLine
  * With "Save videos on the phone" off there's no shuffle, and any video can be picked: it streams.
  */
 class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
-    private val dialog = Dialog(a)
+    private val dialog = BottomSheetDialog(a)
     private val handler = Handler(Looper.getMainLooper())
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val listLabel = Ui.text(a, sizeSp = 13f, color = Ui.TEXT_DIM)
     private val addHelp = Ui.text(a, sizeSp = 12f, color = Ui.TEXT_DIM)
-    private val shuffle = Switch(a).apply {
-        thumbTintList = Ui.accentTint(a)
-        trackTintList = Ui.accentTint(a)
-        contentDescription = "Shuffle"
-    }
+    private val shuffle = MaterialSwitch(a).apply { contentDescription = "Shuffle" }
     private val tick = object : Runnable {
         override fun run() {
             fill()
@@ -70,10 +67,6 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
             fill(force = true)
         }
 
-        val handle = android.view.View(a).apply {
-            background = Ui.rounded(a, Ui.OUTLINE, 2)
-            layoutParams = LinearLayout.LayoutParams(dp(a, 32), dp(a, 4)).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        }
         val shuffleRow = Ui.row(
             a, 12,
             Ui.icon(a, R.drawable.ic_shuffle, Ui.TEXT, 22),
@@ -90,37 +83,30 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
         }
         val content = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(a, 20), dp(a, 10), dp(a, 20), dp(a, 20))
-            addView(handle)
+            setPadding(dp(a, 20), 0, dp(a, 20), dp(a, 20))
+            // Material 3's handle: drag the sheet down to close it (or tap it, with a screen reader).
+            addView(BottomSheetDragHandleView(a), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             val title = Ui.text(a, "Wake-up video", 22f)
             val addLabel = Ui.text(a, "Add a video", 13f, Ui.TEXT_DIM).apply { labelFor = link.id }
             val footer = Ui.text(a, if (AlarmScheduler.saveVideos(a)) "Delete saved videos in Settings." else "Saving videos on the phone is off in Settings, so the alarm streams the video.", 12f, Ui.TEXT_DIM).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
             listOf(
-                title to 14, addLabel to 14, Ui.row(a, 8, link, add) to 6, addHelp to 6,
+                title to 0, addLabel to 14, Ui.row(a, 8, link, add) to 6, addHelp to 6,
                 shuffleRow to 14, listLabel to 14, list to 6, footer to 10,
             ).forEach { (v, gap) ->
                 addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(a, gap) })
             }
         }
 
-        // A Dialog has an empty title bar unless told not to.
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dialog.setContentView(ScrollView(a).apply {
             defaultFocusHighlightEnabled = false
             addView(content)
         })
-        dialog.window?.apply {
-            setGravity(Gravity.BOTTOM)
-            setLayout(MATCH_PARENT, WRAP_CONTENT)
-            setBackgroundDrawable(GradientDrawable().apply {
-                setColor(Ui.SURFACE)
-                val r = dp(a, 28).toFloat()
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            })
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
+        // Open all the way, not half: the list is at the bottom. Swiping down closes it.
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.setOnDismissListener {
             handler.removeCallbacks(tick)
             onClose()
@@ -172,8 +158,7 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
         list.removeAllViews()
         for (e in entries) {
             val pickable = !save || e.state == VideoLibrary.State.SAVED
-            val box: CompoundButton = if (shuffleOn) CheckBox(a) else RadioButton(a)
-            box.buttonTintList = Ui.accentTint(a)
+            val box: CompoundButton = if (shuffleOn) MaterialCheckBox(a) else MaterialRadioButton(a)
             box.isChecked = if (shuffleOn) pickable && e.id !in excluded else e.id == wake
             box.isEnabled = pickable
             box.contentDescription = Ui.title(e)

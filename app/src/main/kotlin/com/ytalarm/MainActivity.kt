@@ -2,9 +2,7 @@ package com.ytalarm
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.NotificationManager
-import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,8 +23,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.timepicker.MaterialTimePicker
+import com.google.android.material.timepicker.TimeFormat
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var problem: View
     private lateinit var problemText: TextView
@@ -71,14 +72,10 @@ class MainActivity : Activity() {
                 })
             })
             addView(clockHint, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 2) })
-            setOnClickListener {
-                TimePickerDialog(this@MainActivity, { _, h, m ->
-                    hour = h
-                    minute = m
-                    showTime()
-                }, hour, minute, DateFormat.is24HourFormat(this@MainActivity)).show()
-            }
+            setOnClickListener { pickTime() }
         }
+        // A time picker left open when the screen rotated comes back without its listener.
+        (supportFragmentManager.findFragmentByTag(TIME_PICKER) as? MaterialTimePicker)?.let(::listen)
 
         videoCard = VideoCard(this)
         status = Ui.text(this, "", 16f).apply { gravity = Gravity.CENTER_HORIZONTAL }
@@ -154,6 +151,24 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putInt("hour", hour)
         outState.putInt("minute", minute)
+    }
+
+    /** Material 3's time picker, on the clock face, in the phone's 12- or 24-hour style. */
+    private fun pickTime() {
+        val picker = MaterialTimePicker.Builder()
+            .setTimeFormat(if (DateFormat.is24HourFormat(this)) TimeFormat.CLOCK_24H else TimeFormat.CLOCK_12H)
+            .setHour(hour)
+            .setMinute(minute)
+            .setTitleText("Alarm time")
+            .build()
+        listen(picker)
+        picker.show(supportFragmentManager, TIME_PICKER)
+    }
+
+    private fun listen(picker: MaterialTimePicker) = picker.addOnPositiveButtonClickListener {
+        hour = picker.hour
+        minute = picker.minute
+        showTime()
     }
 
     /** The time shown, in the phone's 12- or 24-hour style, and whether it differs from the alarm that's on. */
@@ -235,5 +250,9 @@ class MainActivity : Activity() {
             }
         }
         showTime()
+    }
+
+    private companion object {
+        const val TIME_PICKER = "time"
     }
 }

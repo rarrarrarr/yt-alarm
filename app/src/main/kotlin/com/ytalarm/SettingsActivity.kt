@@ -1,7 +1,6 @@
 package com.ytalarm
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
@@ -14,9 +13,10 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
 
 /** The app's preferences. Each one is saved as soon as it changes. */
-class SettingsActivity : Activity() {
+class SettingsActivity : AppCompatActivity() {
     private lateinit var walk: Ui.SwitchRow
     private lateinit var walkSteps: View
     private lateinit var walkHow: TextView
@@ -106,6 +106,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refresh()
     }
 

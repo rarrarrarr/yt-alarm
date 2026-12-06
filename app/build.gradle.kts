@@ -36,6 +36,8 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     // Runs the downloads: in the background, when there's a network, and again after a restart.
     implementation("androidx.work:work-runtime:2.12.0")
+    // Material 3 widgets and theme (switches, buttons, dialogs, time picker, bottom sheet), in the mockups' colours.
+    implementation("com.google.android.material:material:1.14.0")
     // Checks the signature on yt-dlp updates (YtDlpUpdater).
     implementation("org.bouncycastle:bcpg-jdk18on:1.87")
 
