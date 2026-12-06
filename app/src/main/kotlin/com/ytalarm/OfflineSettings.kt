@@ -116,11 +116,11 @@ class OfflineSettings(private val a: Activity) {
             } else if (e.state == State.FAILED) {
                 "Couldn't save it: ${e.error ?: "the download failed"}"
             } else {
-                Ui.state(e, true)
+                VideoText.state(e, true)
             }
             val words = Ui.column(
                 a, 2,
-                Ui.text(a, Ui.title(e), 15f).oneLine(),
+                Ui.text(a, VideoText.title(e), 15f).oneLine(),
                 Ui.text(a, sub, 12f, if (e.state == State.FAILED) Ui.ERROR else Ui.TEXT_DIM).apply { maxLines = 2 },
             ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
             val parts = mutableListOf<View>(Ui.thumbnail(a, e.id, 56, 32), words)
@@ -151,12 +151,12 @@ class OfflineSettings(private val a: Activity) {
         setImageResource(R.drawable.ic_delete)
         imageTintList = android.content.res.ColorStateList.valueOf(Ui.TEXT_DIM)
         background = Ui.pressable(Ui.rounded(a, Color.TRANSPARENT, 22))
-        contentDescription = "Delete ${Ui.title(e)}"
+        contentDescription = "Delete ${VideoText.title(e)}"
         layoutParams = LinearLayout.LayoutParams(dp(a, 44), dp(a, 44))
         setOnClickListener {
             MaterialAlertDialogBuilder(a)
                 .setTitle("Delete this video?")
-                .setMessage("${Ui.title(e)}\n\nIts files are removed from the phone. You can add it again later.")
+                .setMessage("${VideoText.title(e)}\n\nIts files are removed from the phone. You can add it again later.")
                 .setPositiveButton("Delete") { _, _ ->
                     Downloads.delete(a, e.id)
                     update(force = true)

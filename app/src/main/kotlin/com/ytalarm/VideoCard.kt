@@ -69,7 +69,7 @@ class VideoCard(private val a: Activity) {
         if (shuffle) {
             val icon = shuffleStack()
             val about = when (pool.size) {
-                0 -> "Nothing saved yet: until a video is saved, the alarm streams ${Ui.title(wakeEntry)}"
+                0 -> "Nothing saved yet: until a video is saved, the alarm streams ${VideoText.title(wakeEntry)}"
                 1 -> "Only 1 saved video in it so far"
                 else -> "A different one each morning, from ${pool.size} videos"
             }
@@ -86,8 +86,8 @@ class VideoCard(private val a: Activity) {
                     a, 12, Ui.thumbnail(a, wake, 96, 54),
                     Ui.column(
                         a, 2,
-                        Ui.text(a, Ui.title(wakeEntry), 15f, bold = true).apply { maxLines = 2 },
-                        Ui.text(a, Ui.byline(wakeEntry), 13f, Ui.TEXT_DIM).oneLine(),
+                        Ui.text(a, VideoText.title(wakeEntry), 15f, bold = true).apply { maxLines = 2 },
+                        Ui.text(a, VideoText.byline(wakeEntry), 13f, Ui.TEXT_DIM).oneLine(),
                     ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
                 ),
             )
@@ -103,7 +103,7 @@ class VideoCard(private val a: Activity) {
         val saving = watched.filter { it.state == State.SAVING }
         when {
             failed.isNotEmpty() -> {
-                val what = if (failed.size == 1) "Couldn't save ${if (shuffle) Ui.title(failed[0]) else "the video"}"
+                val what = if (failed.size == 1) "Couldn't save ${if (shuffle) VideoText.title(failed[0]) else "the video"}"
                 else "Couldn't save ${failed.size} videos"
                 state.addView(line(R.drawable.ic_warning, "$what: ${failed[0].error ?: "the download failed"}", Ui.ERROR))
                 state.addView(gap(note(
@@ -120,7 +120,7 @@ class VideoCard(private val a: Activity) {
             saving.isNotEmpty() -> {
                 val e = saving[0]
                 val percent = Downloads.progress[e.id]
-                val what = if (shuffle) Ui.title(e) else "for offline play"
+                val what = if (shuffle) VideoText.title(e) else "for offline play"
                 state.addView(line(
                     R.drawable.ic_download,
                     if (percent != null) "Saving $what… $percent%"

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -27,25 +28,26 @@ import com.google.android.material.R as MR
 /**
  * The app's look, as in the mockups (docs/offline-video-plan.md has the link): colours and the pieces
  * every screen builds from. Buttons, switches and dialogs are Material 3's (Material Components), coloured
- * by the theme's colour scheme in res/values/themes.xml; these colours are the same values, for what's
- * drawn by hand (cards, rows, thumbnails).
+ * by the theme's colour scheme in res/values/themes.xml; these colours are Palette's (Theme.kt), for what's
+ * drawn by hand (cards, rows, thumbnails). The screens are moving to Compose (docs/compose-plan.md), whose
+ * pieces are in Components.kt; this file goes once none of them is made of Views.
  */
 object Ui {
-    val BACKGROUND = Color.parseColor("#141317")
-    val SURFACE = Color.parseColor("#211F26")
-    val SURFACE_HIGH = Color.parseColor("#2B2930")
-    val PLACEHOLDER = Color.parseColor("#36343B")
-    val TEXT = Color.parseColor("#E7E1E6")
-    val TEXT_DIM = Color.parseColor("#CAC4CF")
-    val OUTLINE = Color.parseColor("#938F99")
-    val OUTLINE_DIM = Color.parseColor("#49454F")
-    val ACCENT = Color.parseColor("#FFB4A8")
-    val ON_ACCENT = Color.parseColor("#2D1512")
+    val BACKGROUND = Palette.Background.toArgb()
+    val SURFACE = Palette.Surface.toArgb()
+    val SURFACE_HIGH = Palette.SurfaceHigh.toArgb()
+    val PLACEHOLDER = Palette.Placeholder.toArgb()
+    val TEXT = Palette.Text.toArgb()
+    val TEXT_DIM = Palette.TextDim.toArgb()
+    val OUTLINE = Palette.Outline.toArgb()
+    val OUTLINE_DIM = Palette.OutlineDim.toArgb()
+    val ACCENT = Palette.Accent.toArgb()
+    val ON_ACCENT = Palette.OnAccent.toArgb()
     /** A chosen item's background (the picked Quality, the wake-up video in the picker). */
-    val ACCENT_CONTAINER = Color.parseColor("#4A3A37")
-    val ON_ACCENT_CONTAINER = Color.parseColor("#FFDAD4")
-    val OK = Color.parseColor("#8CD9C3")
-    val ERROR = Color.parseColor("#FFB4AB")
+    val ACCENT_CONTAINER = Palette.AccentContainer.toArgb()
+    val ON_ACCENT_CONTAINER = Palette.OnAccentContainer.toArgb()
+    val OK = Palette.Ok.toArgb()
+    val ERROR = Palette.Error.toArgb()
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
 
@@ -212,21 +214,6 @@ object Ui {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val f = File(VideoFiles.dir(c, id), VideoFiles.THUMB)
         if (f.length() > 0) BitmapFactory.decodeFile(f.path)?.let { setImageBitmap(it) }
-    }
-
-    /** The video's title, or its link until the download has found the title. */
-    fun title(e: VideoLibrary.Entry) = e.title ?: "youtu.be/${e.id}"
-
-    /** "Channel · 3:42", with whichever parts are known. */
-    fun byline(e: VideoLibrary.Entry) = listOfNotNull(e.channel, e.lengthSeconds?.let(Rules::duration)).joinToString(" · ")
-
-    /** The state of one video for a list row: its length and size once saved, else how saving is going. */
-    fun state(e: VideoLibrary.Entry, saving: Boolean): String = when {
-        !saving -> e.lengthSeconds?.let(Rules::duration) ?: "Streams from YouTube"
-        e.state == VideoLibrary.State.SAVED ->
-            listOfNotNull(e.lengthSeconds?.let(Rules::duration), Rules.size(e.bytes)).joinToString(" · ")
-        e.state == VideoLibrary.State.FAILED -> "Couldn't save it"
-        else -> Downloads.progress[e.id]?.let { "Saving… $it%" } ?: "Waiting to save"
     }
 
     /** A row of [children] laid out side by side, centred vertically. */

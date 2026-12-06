@@ -161,7 +161,7 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
             val box: CompoundButton = if (shuffleOn) MaterialCheckBox(a) else MaterialRadioButton(a)
             box.isChecked = if (shuffleOn) pickable && e.id !in excluded else e.id == wake
             box.isEnabled = pickable
-            box.contentDescription = Ui.title(e)
+            box.contentDescription = VideoText.title(e)
             val choose = {
                 if (shuffleOn) {
                     // From the settings, not the box: a CheckBox has already flipped itself when this runs.
@@ -176,8 +176,8 @@ class VideoPicker(private val a: Activity, private val onClose: () -> Unit) {
             box.setOnClickListener { choose() }
             val words = Ui.column(
                 a, 2,
-                Ui.text(a, Ui.title(e), 15f, if (pickable) Ui.TEXT else Ui.TEXT_DIM).oneLine(),
-                Ui.text(a, Ui.state(e, save), 12f, Ui.TEXT_DIM).oneLine(),
+                Ui.text(a, VideoText.title(e), 15f, if (pickable) Ui.TEXT else Ui.TEXT_DIM).oneLine(),
+                Ui.text(a, VideoText.state(e, save), 12f, Ui.TEXT_DIM).oneLine(),
             ).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
             val row = Ui.row(a, 12, Ui.thumbnail(a, e.id, 72, 40), words, box).apply {
                 minimumHeight = dp(a, 60)
