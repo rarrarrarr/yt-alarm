@@ -37,7 +37,7 @@ class MainActivity : Activity() {
         val link = EditText(this).apply {
             hint = "YouTube link"
             setSingleLine()
-            setText("https://www.youtube.com/watch?v=" + AlarmScheduler.videoId(this@MainActivity))
+            setText("https://www.youtube.com/watch?v=" + AlarmScheduler.wakeVideo(this@MainActivity))
         }
         status = TextView(this).apply { textSize = 18f; setPadding(0, 24, 0, 24) }
 

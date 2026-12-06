@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.random.Random
 
 /**
  * The app's decisions, kept free of Android calls so plain JVM unit tests can check them
@@ -69,6 +70,55 @@ object Rules {
      */
     fun stepsLeft(needed: Int, taken: Int, ringingMs: Long, escape: Boolean): Int =
         if (escape && ringingMs >= WALK_ESCAPE_MS) 0 else maxOf(0, needed - taken)
+
+    /**
+     * Which saved video to wake to, from [saved] (the ids that can play now). Null when none of them
+     * should: the alarm then streams [selected] instead.
+     * - Shuffle off: [selected], if it's saved.
+     * - Shuffle on: any saved video not in [excluded], at random, but not [lastPlayed] again unless
+     *   it's the only one. With every saved video excluded, [selected] if it's saved.
+     */
+    fun pickVideo(
+        saved: List<String>,
+        selected: String,
+        shuffle: Boolean,
+        excluded: Set<String>,
+        lastPlayed: String?,
+        random: Random,
+    ): String? {
+        val fallback = selected.takeIf { it in saved }
+        if (!shuffle) return fallback
+        val pool = shufflePool(saved, excluded)
+        if (pool.isEmpty()) return fallback
+        val fresh = pool.filter { it != lastPlayed }
+        return (fresh.ifEmpty { pool }).random(random)
+    }
+
+    /** The saved videos shuffle picks from. */
+    fun shufflePool(saved: List<String>, excluded: Set<String>) = saved.filter { it !in excluded }
+
+    /**
+     * Whether video [id] can be deleted from the list ([all]: every id in it, [saved]: those that can
+     * play). The last one never can. With shuffle off the wake-up video ([selected]) can't be; with it
+     * on, any can, as long as one saved video stays in the shuffle.
+     */
+    fun canDelete(
+        id: String,
+        all: List<String>,
+        saved: List<String>,
+        selected: String,
+        shuffle: Boolean,
+        excluded: Set<String>,
+    ): Boolean {
+        if (all.none { it != id }) return false
+        if (!shuffle) return id != selected
+        val pool = shufflePool(saved, excluded)
+        return id !in pool || pool.size > 1
+    }
+
+    /** Whether video [id] can be unchecked in the shuffle: one saved video has to stay in it. */
+    fun canLeaveShuffle(id: String, saved: List<String>, excluded: Set<String>) =
+        shufflePool(saved, excluded).any { it != id }
 
     /** The volume to raise a stream to so it's at least 80% of max, or null if it already is. */
     fun raisedVolume(current: Int, max: Int): Int? {

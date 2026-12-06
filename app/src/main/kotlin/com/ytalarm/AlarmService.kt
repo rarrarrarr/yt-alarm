@@ -59,6 +59,9 @@ class AlarmService : Service() {
     private var accelSteps: AccelSteps? = null
     // The saved video, playing from when the alarm begins; null when there's none and the WebView streams it.
     private var player: VideoPlayback? = null
+    /** The video this alarm plays (AlarmScheduler.startRing): saved, or streamed in the ring screen. */
+    var ringingVideo: String? = null
+        private set
     private var playerFailed = false
 
     override fun onBind(intent: Intent?) = null
@@ -107,7 +110,8 @@ class AlarmService : Service() {
         raiseVolume(AudioManager.STREAM_ALARM) // the tone: a low alarm volume would make it too quiet to wake you
         takeAudioFocus()
         playerFailed = false
-        player = VideoFiles.find(this, AlarmScheduler.videoId(this))?.let { files ->
+        val video = AlarmScheduler.startRing(this).also { ringingVideo = it }
+        player = VideoFiles.find(this, video)?.let { files ->
             try {
                 makePlayer(this, files) {
                     playerFailed = true
@@ -406,7 +410,7 @@ class AlarmService : Service() {
 
         /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
         fun snooze(c: Context) {
-            AlarmScheduler.snooze(c)
+            AlarmScheduler.snooze(c, instance?.ringingVideo)
             stop(c)
         }
 

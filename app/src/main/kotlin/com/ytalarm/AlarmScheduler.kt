@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.UserManager
 import java.time.ZoneId
+import kotlin.random.Random
 
 object AlarmScheduler {
     const val DEFAULT_VIDEO = "2N0ShfOOEq4"
@@ -34,13 +35,35 @@ object AlarmScheduler {
                 deviceStorage.moveSharedPreferencesFrom(c, PREFS)
             }
         }
-        return deviceStorage.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = deviceStorage.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains("wake_video")) moveVideoSetting(c, prefs)
+        return prefs
+    }
+
+    /**
+     * Older versions had one video, the `video` setting: it becomes the first entry in the video list
+     * (to be saved) and the wake-up video. A new install starts the same way with the default video.
+     */
+    private fun moveVideoSetting(c: Context, prefs: SharedPreferences) {
+        val id = prefs.getString("video", null) ?: DEFAULT_VIDEO
+        VideoLibrary.add(c, id)
+        prefs.edit().putString("wake_video", id).remove("video").commit()
     }
 
     fun isEnabled(c: Context) = prefs(c).getBoolean("enabled", false)
     fun hour(c: Context) = prefs(c).getInt("hour", 7)
     fun minute(c: Context) = prefs(c).getInt("minute", 0)
-    fun videoId(c: Context) = prefs(c).getString("video", DEFAULT_VIDEO) ?: DEFAULT_VIDEO
+    /** The chosen wake-up video. With shuffle on it's what streams when no saved video is in the shuffle. */
+    fun wakeVideo(c: Context) = prefs(c).getString("wake_video", DEFAULT_VIDEO) ?: DEFAULT_VIDEO
+    /** Shuffle: a different saved video each time the alarm rings. */
+    fun shuffle(c: Context) = prefs(c).getBoolean("shuffle", false)
+    /**
+     * The saved videos left out of the shuffle. Exclusions rather than inclusions, so that newly saved
+     * videos join it on their own.
+     */
+    fun shuffleExcluded(c: Context): Set<String> = prefs(c).getStringSet("shuffle_excluded", null)?.toSet() ?: emptySet()
+    /** The video the alarm played last (or is playing), or null if it hasn't rung since this setting began. */
+    fun lastPlayed(c: Context): String? = prefs(c).getString("last_played", null)
     fun snoozeMinutes(c: Context) = prefs(c).getInt("snooze_minutes", DEFAULT_SNOOZE_MINUTES)
     /** Walk to stop: STOP works only after walking [walkSteps] steps. */
     fun walkToStop(c: Context) = prefs(c).getBoolean("walk_to_stop", false)
@@ -54,8 +77,63 @@ object AlarmScheduler {
 
     // Settings are saved with commit(), which writes before returning. apply() writes in the
     // background, so a restart right after (or a test's process ending) could lose them.
+    /** Makes [id] the wake-up video, adding it to the video list if it isn't there. */
     fun setVideo(c: Context, id: String) {
-        prefs(c).edit().putString("video", id).commit()
+        val p = prefs(c)
+        VideoLibrary.add(c, id)
+        p.edit().putString("wake_video", id).commit()
+    }
+
+    fun setShuffle(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("shuffle", on).commit()
+    }
+
+    /** Puts saved video [id] in the shuffle or leaves it out; returns false if it's the last one in and can't leave. */
+    fun setInShuffle(c: Context, id: String, on: Boolean): Boolean {
+        val excluded = shuffleExcluded(c)
+        if (!on && !Rules.canLeaveShuffle(id, VideoLibrary.savedIds(c), excluded)) return false
+        prefs(c).edit().putStringSet("shuffle_excluded", if (on) excluded - id else excluded + id).commit()
+        return true
+    }
+
+    /** Whether video [id] can be deleted now: see Rules.canDelete. */
+    fun canDelete(c: Context, id: String): Boolean {
+        val all = VideoLibrary.all(c)
+        return Rules.canDelete(
+            id, all.map { it.id }, all.filter { it.state == VideoLibrary.State.SAVED }.map { it.id },
+            wakeVideo(c), shuffle(c), shuffleExcluded(c),
+        )
+    }
+
+    /**
+     * Deletes video [id] and its files, if [canDelete] allows it; returns whether it did. Deleting the
+     * wake-up video (allowed only with shuffle on) makes the first saved video the wake-up video.
+     */
+    fun deleteVideo(c: Context, id: String): Boolean {
+        if (!canDelete(c, id)) return false
+        VideoLibrary.remove(c, id)
+        val e = prefs(c).edit().putStringSet("shuffle_excluded", shuffleExcluded(c) - id)
+        if (wakeVideo(c) == id) {
+            val rest = VideoLibrary.all(c)
+            val next = rest.firstOrNull { it.state == VideoLibrary.State.SAVED } ?: rest.first()
+            e.putString("wake_video", next.id)
+        }
+        e.commit()
+        return true
+    }
+
+    /**
+     * The alarm is starting to ring: chooses its video and records it as [lastPlayed]. A snooze ringing
+     * replays the video that was snoozed; otherwise Rules.pickVideo chooses, and with no saved video to
+     * pick the wake-up video streams.
+     */
+    fun startRing(c: Context, random: Random = Random.Default): String {
+        val p = prefs(c)
+        val id = p.getString("replay_video", null)
+            ?: Rules.pickVideo(VideoLibrary.savedIds(c), wakeVideo(c), shuffle(c), shuffleExcluded(c), lastPlayed(c), random)
+            ?: wakeVideo(c)
+        p.edit().remove("replay_video").putString("last_played", id).commit()
+        return id
     }
 
     fun setSnoozeMinutes(c: Context, minutes: Int) {
@@ -82,9 +160,12 @@ object AlarmScheduler {
      * Rings again after the snooze length; returns when. The time is saved so that a reboot meanwhile
      * (when Android forgets alarms) sets it again: see [restoreSnooze].
      */
-    fun snooze(c: Context): Long {
+    fun snooze(c: Context, video: String? = null): Long {
         val at = System.currentTimeMillis() + snoozeMinutes(c) * 60_000L
-        prefs(c).edit().putLong("snooze_until", at).commit()
+        // The video that was ringing, so the snooze replays it rather than shuffling to another.
+        val e = prefs(c).edit().putLong("snooze_until", at)
+        if (video != null) e.putString("snooze_video", video) else e.remove("snooze_video")
+        e.commit()
         setAt(c, at, SNOOZE)
         return at
     }
@@ -96,10 +177,18 @@ object AlarmScheduler {
         if (at > System.currentTimeMillis()) setAt(c, at, SNOOZE) else clearSnooze(c)
     }
 
-    /** An alarm is ringing: a snooze due by now is the one ringing, so forget it. */
+    /**
+     * An alarm is ringing: a snooze due by now is the one ringing, so forget it, and have [startRing]
+     * replay the snoozed video.
+     */
     fun snoozeRang(c: Context) {
         val at = snoozedUntil(c)
-        if (at != 0L && at <= System.currentTimeMillis() + 1000) clearSnooze(c)
+        if (at == 0L || at > System.currentTimeMillis() + 1000) return
+        val p = prefs(c)
+        val video = p.getString("snooze_video", null)
+        val e = p.edit().remove("snooze_until").remove("snooze_video")
+        if (video != null) e.putString("replay_video", video)
+        e.commit()
     }
 
     /** Cancels a snoozed alarm that hasn't rung yet. */
@@ -109,7 +198,7 @@ object AlarmScheduler {
     }
 
     private fun clearSnooze(c: Context) {
-        prefs(c).edit().remove("snooze_until").commit()
+        prefs(c).edit().remove("snooze_until").remove("snooze_video").commit()
     }
 
     /** Saves the daily time and schedules its next occurrence; returns when that is. */

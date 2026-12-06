@@ -22,4 +22,5 @@ object VideoFiles {
 
     const val VIDEO = "video.mp4"
     const val AUDIO = "audio.m4a"
+    const val THUMB = "thumb.jpg"
 }

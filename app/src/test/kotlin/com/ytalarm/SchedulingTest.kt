@@ -131,7 +131,7 @@ class SchedulingTest {
         assertTrue(AlarmScheduler.isEnabled(app))
         assertEquals(5, AlarmScheduler.hour(app))
         assertEquals(15, AlarmScheduler.minute(app))
-        assertEquals("abcdefghijk", AlarmScheduler.videoId(app))
+        assertEquals("abcdefghijk", AlarmScheduler.wakeVideo(app))
         val stored = app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
         assertEquals(5, stored.getInt("hour", -1))
     }
@@ -193,8 +193,8 @@ class SchedulingTest {
     }
 
     @Test fun videoSetting() {
-        assertEquals(AlarmScheduler.DEFAULT_VIDEO, AlarmScheduler.videoId(app))
+        assertEquals(AlarmScheduler.DEFAULT_VIDEO, AlarmScheduler.wakeVideo(app))
         AlarmScheduler.setVideo(app, "abcdefghijk")
-        assertEquals("abcdefghijk", AlarmScheduler.videoId(app))
+        assertEquals("abcdefghijk", AlarmScheduler.wakeVideo(app))
     }
 }

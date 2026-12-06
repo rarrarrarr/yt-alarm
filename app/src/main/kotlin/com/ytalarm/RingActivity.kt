@@ -58,7 +58,8 @@ class RingActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         AlarmService.screenCreated(this)
 
-        val videoId = AlarmScheduler.videoId(this)
+        // Opened from the fallback banner, the service hasn't chosen yet: stream the one played last.
+        val videoId = AlarmService.instance?.ringingVideo ?: AlarmScheduler.lastPlayed(this) ?: AlarmScheduler.wakeVideo(this)
         // A saved video already plays in the service: show its picture. Its sound doesn't depend on this screen.
         playerView = AlarmService.instance?.videoPlayer?.let { p ->
             PlayerView(this).apply {

@@ -80,6 +80,18 @@ Prove playback before any downloading exists, with a test MP4 and M4A copied ont
 
 ## Phase 2: the video list and shuffle (no downloading yet)
 
+**Built 2026-12-05** (`VideoLibrary.kt`; `Rules.pickVideo`, `canDelete`, `canLeaveShuffle`; `AlarmScheduler.startRing`,
+`deleteVideo`, `setInShuffle`; tests in `VideoRulesTest` and `VideoLibraryTest`). The list is `videos/library.json`.
+The files on disk have the last word: a folder with a `video.mp4` counts as saved even without an entry (so hand-copied
+files still work, and a crash between moving a download into place and recording it loses nothing), and a saved entry
+whose file has gone goes back to saving. The ring's video is chosen once, in `AlarmService.begin` (`startRing`), and
+recorded as `last_played`; the ring screen streams that one when nothing is saved. Snooze stores it as `snooze_video`,
+which becomes `replay_video` when the snooze rings; cancelling the snooze clears both. Nothing saved to pick (or the
+wake-up video not saved yet, with shuffle off) streams `wake_video`. Deleting the wake-up video with shuffle on makes
+the first saved video the wake-up video; the last entry in the list can never be deleted. Checked on the emulator: an
+update from the Phase 1 build moved `video` over, found the hand-copied files as saved, and rang them in airplane mode;
+Snooze stored the video. Shuffle and delete have no screens until Phase 5, so they're covered by tests only.
+
 - **`VideoLibrary.kt`:** a JSON file in device-protected storage, one entry per video: id, title, channel, length;
   where the video, audio and thumbnail files are and their total size; when it was saved and at what quality; its
   state (saving, saved, failed) and the error message.

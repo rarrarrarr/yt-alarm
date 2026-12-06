@@ -55,7 +55,7 @@ class SavedVideoTest {
     }
 
     private fun save(videoBytes: Int = 100): File {
-        val dir = VideoFiles.dir(app, AlarmScheduler.videoId(app)).apply { mkdirs() }
+        val dir = VideoFiles.dir(app, AlarmScheduler.wakeVideo(app)).apply { mkdirs() }
         return File(dir, VideoFiles.VIDEO).apply { writeBytes(ByteArray(videoBytes)) }
     }
 
@@ -68,7 +68,7 @@ class SavedVideoTest {
     @After fun cleanUp() {
         AlarmService.instance?.stopAlarm()
         AlarmService.makePlayer = ::VideoPlayer
-        VideoFiles.dir(app, AlarmScheduler.videoId(app)).deleteRecursively()
+        VideoFiles.dir(app, AlarmScheduler.wakeVideo(app)).deleteRecursively()
     }
 
     private fun ring(): AlarmService =
@@ -78,14 +78,14 @@ class SavedVideoTest {
     private fun pass(seconds: Int) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds.toLong()))
 
     @Test fun findsSavedFilesOnly() {
-        assertNull(VideoFiles.find(app, AlarmScheduler.videoId(app)))
+        assertNull(VideoFiles.find(app, AlarmScheduler.wakeVideo(app)))
         save(videoBytes = 0)
-        assertNull("an empty file isn't a video", VideoFiles.find(app, AlarmScheduler.videoId(app)))
+        assertNull("an empty file isn't a video", VideoFiles.find(app, AlarmScheduler.wakeVideo(app)))
         save()
-        val files = VideoFiles.find(app, AlarmScheduler.videoId(app))!!
+        val files = VideoFiles.find(app, AlarmScheduler.wakeVideo(app))!!
         assertNull("no separate audio file", files.audio)
         File(files.video.parentFile, VideoFiles.AUDIO).writeBytes(ByteArray(10))
-        assertNotNull(VideoFiles.find(app, AlarmScheduler.videoId(app))!!.audio)
+        assertNotNull(VideoFiles.find(app, AlarmScheduler.wakeVideo(app))!!.audio)
     }
 
     @Test fun noSavedVideoNoPlayer() {
