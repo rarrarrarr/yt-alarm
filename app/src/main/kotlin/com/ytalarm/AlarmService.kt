@@ -203,7 +203,8 @@ class AlarmService : Service() {
         }
         savedVolumes.clear()
         if (instance === this) instance = null
-        screen?.finish()
+        // AndRemoveTask: also takes the ring screen's card out of Recent apps.
+        screen?.finishAndRemoveTask()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -409,7 +410,7 @@ class AlarmService : Service() {
         fun stop(c: Context) {
             instance?.stopAlarm()
             c.getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
-            screen?.finish()
+            screen?.finishAndRemoveTask()
         }
 
         /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */

@@ -62,6 +62,12 @@ class RingActivity : ComponentActivity() {
     @OptIn(UnstableApi::class) // PlayerView.setShutterBackgroundColor
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Reopened from Recent apps after the alarm ended (its card outlived the app, e.g. the app was
+        // killed): nothing is ringing, so close and take the card away.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 && AlarmService.instance == null) {
+            finishAndRemoveTask()
+            return
+        }
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -120,14 +126,14 @@ class RingActivity : ComponentActivity() {
                         // Disabled until the steps are walked, but a click can still be sent (accessibility tools).
                         if ((AlarmService.instance?.stepsLeft ?: 0) == 0) {
                             AlarmService.stop(this)
-                            finish()
+                            finishAndRemoveTask()
                         }
                     },
                     onSnooze = {
                         // Disabled until the steps are walked (if it needs them), but a click can still be sent.
                         if (AlarmService.instance?.snoozeAllowed != false) {
                             AlarmService.snooze(this)
-                            finish()
+                            finishAndRemoveTask()
                         }
                     },
                 )
@@ -145,7 +151,7 @@ class RingActivity : ComponentActivity() {
         super.onResume()
         // Opened from the fallback banner, because Android wouldn't start the service from the background.
         // With this screen in front it's allowed.
-        if (AlarmService.instance == null) {
+        if (AlarmService.instance == null && !isFinishing) {
             try {
                 startForegroundService(Intent(this, AlarmService::class.java))
             } catch (_: Exception) {

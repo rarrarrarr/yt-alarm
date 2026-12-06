@@ -1,6 +1,7 @@
 package com.ytalarm
 
 import android.app.AlarmManager
+import android.content.Intent
 import android.media.AudioManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -33,6 +34,12 @@ class RingingDeviceTest : DeviceTest() {
         originalZone?.let { shell("cmd alarm set-timezone $it") }
     }
 
+    /** Whether Recent apps lists a task whose first screen is [screen]. */
+    private fun cardInRecents(screen: Class<*>): Boolean =
+        shell("dumpsys activity recents").lines().any { "realActivity={$pkg/${screen.name}}" in it }
+
+    private fun ringCardInRecents() = cardInRecents(RingActivity::class.java)
+
     // --- tests ---
 
     @Test fun alarmOpensRingScreenAndVideoPlays() {
@@ -51,6 +58,37 @@ class RingingDeviceTest : DeviceTest() {
         assertTrue("ring screen didn't come back", device.wait(Until.hasObject(By.text("STOP")), 10_000))
         waitUntil("video playing again", 30_000) { videoAdvances() }
         waitUntil("tone off once the video plays", 5_000) { !tonePlaying }
+    }
+
+    // After Home, Recent apps has a card for the ring screen that leads back to it; STOP removes the card.
+    // The app's own card stays: seen before the fix, the ring screen's card replaced it.
+    @Test fun recentAppsCardLeadsBackToRingScreenUntilStop() {
+        openApp()
+        waitUntil("app's card in Recent apps", 5_000) { cardInRecents(MainActivity::class.java) }
+        ring()
+        device.pressHome()
+        assertTrue("ring screen has no Recent apps card", ringCardInRecents())
+        device.pressRecentApps()
+        device.waitForIdle()
+        Thread.sleep(1000)
+        // Overview centers the task used last: the ring screen's.
+        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        assertTrue("ring screen didn't come back from Recent apps", device.wait(Until.hasObject(By.text("STOP")), 10_000))
+        device.findObject(By.text("STOP")).click()
+        waitUntil("alarm stopped", 5_000) { !ringing }
+        waitUntil("ring screen's card gone from Recent apps", 5_000) { !ringCardInRecents() }
+        assertTrue("app's card gone from Recent apps", cardInRecents(MainActivity::class.java))
+    }
+
+    // A card left from an alarm that ended (the app was killed) opens a ring screen that closes at once.
+    @Test fun ringScreenFromRecentsClosesWhenNothingRings() {
+        context.startActivity(
+            Intent(context, RingActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
+        )
+        assertTrue("ring screen opened with nothing ringing", !device.wait(Until.hasObject(By.text("STOP")), 3_000))
+        assertTrue("alarm started", !ringing)
+        waitUntil("card gone from Recent apps", 5_000) { !ringCardInRecents() }
     }
 
     @Test fun stopButtonEndsAlarmAndRestoresVolume() {

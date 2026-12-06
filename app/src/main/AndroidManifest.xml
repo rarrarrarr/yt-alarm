@@ -48,11 +48,15 @@
             android:label="Settings" />
 
         <!-- directBootAware: the ring screen, service and receivers also run after a reboot before
-             the phone's first unlock (an overnight update), so the alarm still rings. -->
+             the phone's first unlock (an overnight update), so the alarm still rings.
+             singleInstance gives it its own task, so it has its own card in Recent apps while it rings:
+             a way back to the alarm after Home. STOP and Snooze remove the card. It has its own taskAffinity
+             because Recent apps keeps one card per affinity: sharing the app's would replace the app's card. -->
         <activity
             android:name=".RingActivity"
             android:directBootAware="true"
-            android:excludeFromRecents="true"
+            android:label="Alarm ringing"
+            android:taskAffinity="${applicationId}.ring"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:launchMode="singleInstance"
