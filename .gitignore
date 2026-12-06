@@ -8,3 +8,6 @@ local.properties
 # Signing keys (README, "Signing"): never in the repo.
 *.jks
 *.keystore
+
+# R8 mapping files kept for each release build (app/build.gradle.kts).
+mappings/

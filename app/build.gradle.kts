@@ -1,6 +1,26 @@
+import com.android.build.api.artifact.SingleArtifact
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// The version comes from git, so every build says which commit it is: the version code is the number of
+// commits (it only goes up along main), and the name adds the commit, plus "-dirty" for uncommitted changes.
+// CI has to check out the whole history (fetch-depth: 0) for the count to be right.
+fun git(vararg args: String): String? = runCatching {
+    providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrNull()
+val commitCount = git("rev-list", "--count", "HEAD")?.toIntOrNull()
+val appVersionCode = commitCount ?: 1
+val appVersionName = if (commitCount == null) {
+    "1.0-unknown" // not a git checkout, or no git
+} else {
+    val dirty = !git("status", "--porcelain", "--untracked-files=no").isNullOrEmpty()
+    "1.0.$commitCount-${git("rev-parse", "--short", "HEAD")}" + if (dirty) "-dirty" else ""
 }
 
 android {
@@ -12,8 +32,8 @@ android {
         applicationId = "com.ytalarm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         // Device tests (app/src/androidTest): ./gradlew connectedDebugAndroidTest
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -95,6 +115,20 @@ android {
             // and release builds install over each other, keeping the alarm and saved videos.
             getByName("debug").signingConfig = release
         }
+    }
+}
+
+// R8 rewrites each release's mapping.txt, which a crash's stack trace needs to be read. Keep a copy of each,
+// named by version, in mappings/ (outside build/, so a clean doesn't delete them; not in git).
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val cap = variant.name.replaceFirstChar { it.uppercase() }
+        val keep = tasks.register<Copy>("keep${cap}Mapping") {
+            from(variant.artifacts.get(SingleArtifact.OBFUSCATION_MAPPING_FILE))
+            into(rootProject.layout.projectDirectory.dir("mappings"))
+            rename { "$appVersionName-mapping.txt" }
+        }
+        tasks.matching { it.name == "minify${cap}WithR8" }.configureEach { finalizedBy(keep) }
     }
 }
 

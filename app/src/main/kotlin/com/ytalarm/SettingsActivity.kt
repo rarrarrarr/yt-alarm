@@ -113,6 +113,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             SectionDivider(Modifier.padding(top = 8.dp, bottom = 16.dp))
             OfflineSettings(tick)
+            SectionDivider(Modifier.padding(top = 16.dp, bottom = 16.dp))
+            Text("YT Alarm ${appVersion(c)}", color = Palette.TextDim, fontSize = 13.sp)
         }
     }
 
@@ -139,6 +141,10 @@ private data class Prefs(
     val walkEscape: Boolean,
     val how: String,
 )
+
+/** The version name the build gave the app (app/build.gradle.kts): its commit, so a build can be traced. */
+private fun appVersion(c: Context): String =
+    c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "unknown"
 
 private fun hasStepPermission(c: Context) =
     c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
