@@ -87,6 +87,37 @@ bash scripts/reboot-test.sh
 
 With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone, and with the ring screen showing its buttons. It removes the PIN afterwards.
 
+## Signing
+
+Without a key, `assembleRelease` makes an unsigned APK (`app-release-unsigned.apk`) and debug builds use the SDK's debug key. To sign with your own key, make one once, outside the repo, and keep it backed up: an update installs only if it's signed with the same key, so losing it means uninstalling the app (and its alarm and saved videos) to install a new build.
+
+```shell
+keytool -genkeypair -keystore "$HOME/.android/ytalarm-release.jks" -alias ytalarm -keyalg RSA -keysize 4096 -validity 36500
+```
+
+(`keytool` comes with Java, e.g. Android Studio's `jbr/bin`.) It asks for one password: its keystores (PKCS12) use the same one for the key.
+
+On Windows, keep the password encrypted for your Windows account (DPAPI) rather than in plain text. In PowerShell:
+
+```powershell
+$pw = Read-Host "Keystore password" -AsSecureString
+# Check it opens the keystore before saving it: Read-Host asks once and doesn't show what you type.
+$env:YTALARM_PW = [Net.NetworkCredential]::new('', $pw).Password
+keytool -list -keystore "$HOME\.android\ytalarm-release.jks" -storepass:env YTALARM_PW *> $null
+if ($LASTEXITCODE -eq 0) { $pw | ConvertFrom-SecureString | Set-Content "$HOME\.android\ytalarm-release.pass"; "Saved." } else { "Wrong password: nothing saved." }
+Remove-Item Env:YTALARM_PW
+```
+
+Only you, on this PC, can decrypt that file; copied elsewhere, or read by another Windows user, it's useless. (Programs running as you can still decrypt it.) Then tell Gradle where both files are, in `~/.gradle/gradle.properties`, not the project's:
+
+```properties
+SIGNING_STORE_FILE=C:/Users/you/.android/ytalarm-release.jks
+SIGNING_STORE_PASSWORD_DPAPI_FILE=C:/Users/you/.android/ytalarm-release.pass
+SIGNING_KEY_ALIAS=ytalarm
+```
+
+Elsewhere, or in CI, give the password itself as `SIGNING_STORE_PASSWORD` instead (it wins over the file). For a keystore whose key has a password of its own, add `SIGNING_KEY_PASSWORD`. Environment variables of the same names work too. With a key, release builds are signed (`app-release.apk`, installed with `./gradlew installRelease`), and so are debug builds, with the same key, so the two install over each other. A phone with a build signed by another key (such as the SDK's debug key) needs the app uninstalled once first.
+
 ## Working on it with Claude Code
 
 The repo turns on Google's [Android CLI plugin](https://github.com/android/android-cli-plugin) (`.claude/settings.json`), which teaches Claude Code to use the [Android CLI](https://developer.android.com/tools/agents/android-cli) (`android`). After you trust the folder in Claude Code, install the plugin once if it isn't there yet:
