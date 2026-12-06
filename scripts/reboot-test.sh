@@ -118,6 +118,10 @@ if [ -n "$pin" ]; then
         if ! sh dumpsys audio | grep 'state:started' | grep -q 'usage=USAGE_ALARM'; then
             echo "  NOT making a sound."
             failed=1
+        elif sh dumpsys audio | grep 'state:started' | grep -q 'usage=USAGE_ALARM content=CONTENT_TYPE_MOVIE'; then
+            echo "  The saved video is playing." # its sound plays as an alarm (VideoPlayer)
+        else
+            echo "  The tone is playing (no saved video for the alarm, or it couldn't play)."
         fi
         sh am force-stop com.ytalarm # STOP: can't tap it from here
     else

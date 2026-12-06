@@ -19,13 +19,16 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.media3.ui.PlayerView
 
 /**
- * Shows the video and the buttons. The alarm itself (tone, stall check, volume) is AlarmService:
- * leaving this screen without STOP doesn't end it, the tone plays instead.
+ * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)
+ * is AlarmService: leaving this screen without STOP doesn't end it. A saved video's sound carries on;
+ * a streamed one pauses and the tone plays instead.
  */
 class RingActivity : Activity() {
     private var web: WebView? = null
+    private var playerView: PlayerView? = null
     private lateinit var stop: Button
     private lateinit var snooze: Button
     private val handler = Handler(Looper.getMainLooper())
@@ -56,10 +59,22 @@ class RingActivity : Activity() {
         AlarmService.screenCreated(this)
 
         val videoId = AlarmScheduler.videoId(this)
+        // A saved video already plays in the service: show its picture. Its sound doesn't depend on this screen.
+        playerView = AlarmService.instance?.videoPlayer?.let { p ->
+            PlayerView(this).apply {
+                useController = false
+                setShutterBackgroundColor(Color.BLACK)
+                setBackgroundColor(Color.BLACK)
+                player = p
+            }
+        }
+        // Otherwise it streams in a WebView.
         // Creating a WebView can fail (Android System WebView mid-update, low memory); the tone covers it.
         // Before the phone's first unlock since a reboot it can't run at all (its files are locked),
         // so don't try: the tone plays instead.
-        web = if (!getSystemService(UserManager::class.java).isUserUnlocked) {
+        web = if (playerView != null) {
+            null
+        } else if (!getSystemService(UserManager::class.java).isUserUnlocked) {
             AlarmService.videoFailed()
             null
         } else try {
@@ -84,7 +99,7 @@ class RingActivity : Activity() {
             AlarmService.videoFailed()
             null
         }
-        val content: View = web ?: TextView(this).apply {
+        val content: View = playerView ?: web ?: TextView(this).apply {
             text = "The video can't play, so the alarm tone is playing."
             textSize = 20f
             setTextColor(Color.WHITE)
@@ -156,6 +171,7 @@ class RingActivity : Activity() {
 
     override fun onDestroy() {
         AlarmService.screenDestroyed(this)
+        playerView?.player = null
         web?.destroy()
         super.onDestroy()
     }

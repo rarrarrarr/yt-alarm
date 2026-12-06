@@ -30,11 +30,13 @@ import android.provider.Settings
 /**
  * Owns a ringing alarm from the moment it fires until STOP. Android keeps a foreground service running
  * whatever happens to the ring screen, so leaving that screen (Back, Home, power button, a crash)
- * doesn't silence the alarm: the tone plays instead, and the notification brings the screen back.
+ * doesn't silence the alarm, and the notification brings the screen back.
  *
- * The video can't play here (a WebView that isn't on screen gets paused), so it stays in RingActivity,
- * which reports each second whether it's playing. Everything else lives here: the tone, the stall
- * check, audio focus and the media volume.
+ * A saved video (VideoFiles) plays here, in a VideoPlayer, so its sound carries on when the ring screen
+ * is left; the screen only shows its picture. Without one, the video streams in the ring screen's
+ * WebView, which can't play here (a WebView that isn't on screen gets paused): it reports each second
+ * whether it's playing, and leaving the screen plays the tone instead. Everything else lives here: the
+ * tone, the stall check, audio focus and the volumes.
  */
 class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -55,6 +57,9 @@ class AlarmService : Service() {
     private var snoozeNeedsSteps = false
     private var walkEscape = false
     private var accelSteps: AccelSteps? = null
+    // The saved video, playing from when the alarm begins; null when there's none and the WebView streams it.
+    private var player: VideoPlayback? = null
+    private var playerFailed = false
 
     override fun onBind(intent: Intent?) = null
 
@@ -101,6 +106,17 @@ class AlarmService : Service() {
         raiseVolume(AudioManager.STREAM_MUSIC) // the video
         raiseVolume(AudioManager.STREAM_ALARM) // the tone: a low alarm volume would make it too quiet to wake you
         takeAudioFocus()
+        playerFailed = false
+        player = VideoFiles.find(this, AlarmScheduler.videoId(this))?.let { files ->
+            try {
+                makePlayer(this, files) {
+                    playerFailed = true
+                    check()
+                }
+            } catch (_: Exception) {
+                null // the WebView streams it instead
+            }
+        }
         // With "Display over other apps" granted, Android lets us open the ring screen from the
         // background even while the phone is unlocked and in use, so it takes over from the video.
         // Otherwise the full-screen notification opens it when the phone is locked, and while the
@@ -115,7 +131,14 @@ class AlarmService : Service() {
     }
 
     /**
-     * The fallback that makes this safe to rely on. The tone plays whenever the video isn't doing the job:
+     * The fallback that makes this safe to rely on. The tone plays whenever the video isn't doing the job.
+     * For a saved video playing here:
+     * - the file can't be played (VideoPlayer reports an error)
+     * - its position hasn't moved for a while
+     * Its sound plays as an alarm, like the tone, so whatever silences it (Do Not Disturb blocking alarms,
+     * alarm volume 0) would silence the tone too: those aren't checked.
+     *
+     * For a video streaming in the ring screen:
      * - the ring screen isn't showing (left with Back or Home, never opened, crashed)
      * - the video failed to load (no internet, embed blocked, page crashed)
      * - its position hasn't moved for a while (stalled stream, paused, ad stuck)
@@ -134,18 +157,33 @@ class AlarmService : Service() {
     }
 
     private fun check() {
-        val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
-        val needed = Rules.toneNeeded(
-            SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced, toneSince,
-        )
+        // Once stopped, nothing may start the tone again: it would play on with no service to stop it.
+        // (Releasing the player can report an error, which calls this, while stopAlarm is still running.)
+        if (stopped) return
+        val p = player
+        val needed = if (p != null) {
+            videoPosition(if (p.isPlaying) Rules.PLAYING else 0, p.position, false)
+            // The screen isn't needed: the sound plays here.
+            Rules.toneNeeded(SystemClock.elapsedRealtime(), startedAt, lastProgressAt, true, playerFailed, false, toneSince)
+        } else {
+            val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
+            Rules.toneNeeded(
+                SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced, toneSince,
+            )
+        }
         if (needed) startTone() else stopTone()
     }
+
+    /** The saved video's player, for the ring screen to show; null when the video streams in the ring screen. */
+    val videoPlayer: androidx.media3.common.Player? get() = player?.view
 
     fun stopAlarm() {
         if (stopped) return
         stopped = true
         handler.removeCallbacksAndMessages(null)
         stopTone()
+        player?.release()
+        player = null
         getSystemService(SensorManager::class.java)?.unregisterListener(stepListener)
         val am = getSystemService(AudioManager::class.java)
         focus?.let { am.abandonAudioFocusRequest(it) }
@@ -328,6 +366,9 @@ class AlarmService : Service() {
         /** The ringing alarm, or null when nothing is ringing. */
         var instance: AlarmService? = null
             private set
+
+        /** Makes a saved video's player; tests swap in a fake (Robolectric can't decode video). */
+        internal var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
 
         private const val ACTION_STOP = "com.ytalarm.STOP"
         private const val ACTION_SNOOZE = "com.ytalarm.SNOOZE"
