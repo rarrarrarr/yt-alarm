@@ -111,7 +111,9 @@ class AlarmService : Service() {
         takeAudioFocus()
         playerFailed = false
         val video = AlarmScheduler.startRing(this).also { ringingVideo = it }
-        player = VideoFiles.find(this, video)?.let { files ->
+        // With "Save videos on the phone" off, it streams as it did before saved videos.
+        val files = if (AlarmScheduler.saveVideos(this)) VideoFiles.find(this, video) else null
+        player = files?.let { files ->
             try {
                 makePlayer(this, files) {
                     playerFailed = true

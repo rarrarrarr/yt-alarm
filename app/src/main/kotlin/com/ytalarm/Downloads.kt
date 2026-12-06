@@ -42,19 +42,34 @@ object Downloads {
     private fun unlocked(c: Context) = c.getSystemService(UserManager::class.java).isUserUnlocked
 
     private fun workName(id: String) = "download-$id"
+    private const val TAG = "download"
 
     /** Queues every video in the list that isn't saved yet and hasn't failed. A video already queued stays as it is. */
     fun queueAll(c: Context) {
-        if (!unlocked(c)) return
+        if (!unlocked(c) || !AlarmScheduler.saveVideos(c)) return
         YtDlpUpdater.scheduleWeekly(c)
         VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, ExistingWorkPolicy.KEEP) }
+    }
+
+    /**
+     * "Wi-Fi only" changed: queues the videos waiting to be saved again with the new network rule.
+     * One that's downloading starts over.
+     */
+    fun requeue(c: Context) {
+        if (!unlocked(c) || !AlarmScheduler.saveVideos(c)) return
+        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, ExistingWorkPolicy.REPLACE) }
+    }
+
+    /** "Save videos on the phone" turned off: stops every download. The videos stay in the list, to save later. */
+    fun cancelAll(c: Context) {
+        if (unlocked(c)) WorkManager.getInstance(c).cancelAllWorkByTag(TAG)
     }
 
     /** Try again: a failed video goes back to saving and is queued. */
     fun retry(c: Context, id: String) {
         val e = VideoLibrary.get(c, id) ?: return
         if (e.state == State.FAILED) VideoLibrary.update(c, e.copy(state = State.SAVING, error = null))
-        if (unlocked(c)) queue(c, id, ExistingWorkPolicy.REPLACE)
+        if (unlocked(c) && AlarmScheduler.saveVideos(c)) queue(c, id, ExistingWorkPolicy.REPLACE)
     }
 
     /** Deletes video [id] (if AlarmScheduler.deleteVideo allows it), stopping its download first. */
@@ -69,6 +84,7 @@ object Downloads {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.ID to id))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+            .addTag(TAG)
             .build()
         WorkManager.getInstance(c).enqueueUniqueWork(workName(id), policy, request)
     }

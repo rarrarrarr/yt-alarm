@@ -104,4 +104,19 @@ class VideoRulesTest {
         assertFalse(Rules.canLeaveShuffle("a", listOf("a"), emptySet()))
         assertTrue("not saved, so not in it", Rules.canLeaveShuffle("z", listOf("a"), emptySet()))
     }
+
+    // --- showing lengths and sizes ---
+
+    @Test fun durations() {
+        assertEquals("0:05", Rules.duration(5))
+        assertEquals("3:42", Rules.duration(222))
+        assertEquals("1:02:03", Rules.duration(3723))
+    }
+
+    @Test fun sizes() {
+        assertEquals("1 MB", Rules.size(1))
+        assertEquals("48 MB", Rules.size(48_400_000))
+        assertEquals("33 MB", Rules.size(33_152_106))
+        assertEquals("1.2 GB", Rules.size(1_200_000_000))
+    }
 }

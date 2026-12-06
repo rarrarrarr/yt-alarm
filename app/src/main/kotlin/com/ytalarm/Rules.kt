@@ -151,6 +151,20 @@ object Rules {
             ?.takeIf { it.groupValues[2] == file }?.groupValues?.get(1)?.lowercase()
     }
 
+    /** A video's length as the player shows it: 3:42, or 1:02:03. */
+    fun duration(seconds: Int): String {
+        val h = seconds / 3600
+        val m = seconds / 60 % 60
+        val s = seconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    /** A size in whole megabytes (1 MB = 1,000,000 bytes, as Android's storage settings count): "48 MB", "1.2 GB". */
+    fun size(bytes: Long): String = when {
+        bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
+        else -> "${maxOf(1, Math.round(bytes / 1e6))} MB"
+    }
+
     /** The volume to raise a stream to so it's at least 80% of max, or null if it already is. */
     fun raisedVolume(current: Int, max: Int): Int? {
         val target = (max * 4 + 4) / 5 // 80% rounded up: 6 of 7, 12 of 15

@@ -187,6 +187,29 @@ Checked on the emulator: with the bundled 2025.11.12 the download got HTTP 403; 
 
 ## Phase 5: screens (as in the mockups)
 
+**Built 2026-12-06** (`VideoCard.kt`, `VideoPicker.kt`, `OfflineSettings.kt`, shared pieces in `VideoViews.kt`;
+`Rules.duration` and `Rules.size`; the main screen's link field and the Phase 3 status line are gone). The look follows
+the mockups for these parts only (dark card and sheet, salmon accent); the rest of the app keeps its old look until the
+restyle. Choices the mockups left open:
+
+- **Save videos off:** the alarm streams the wake-up video and ignores shuffle (`startRing`, `AlarmService`), nothing
+  downloads (`Downloads.queueAll`), and downloads in progress stop (`Downloads.cancelAll`, by a `download` tag on the
+  jobs). The picker hides the Shuffle switch and lets any video be picked; Settings hides quality, Wi-Fi only and the
+  list. Files stay.
+- **Adding with shuffle on** puts the video in the list without making it the wake-up video, as the mockup's help text
+  says; with shuffle off it becomes the wake-up video at once and streams until saved.
+- **Card with shuffle on** shows the state of all the videos in the shuffle: any failed (with Try again for all of them),
+  else the first one saving, else "All N saved for offline · size".
+- **Failed videos** get Try again on the card (the wake-up video, or those in the shuffle) and on their row in Settings.
+- **Wi-Fi only changed:** videos waiting to save are queued again with the new rule (one downloading starts over).
+- **Delete** asks first. The picker's footer points to Settings for it, as in the mockup.
+- Marks are text characters (✓, ↓, !, ⇄), not the mockups' SVG icons.
+
+Checked on the emulator: the card (saved; shuffle), the picker (adding "Me at the zoo" by link: its title, progress and
+thumbnail appeared; the radio buttons; Shuffle's checkboxes, refusing to uncheck the last one), Settings (quality,
+switches, list, delete with its confirmation, no delete button on the last one in the shuffle, "Save videos" off hiding
+the rest). The device tests weren't rerun.
+
 - **Main screen:** the link field goes away. The wake-up video card shows the video or "Shuffle", and the download
   state: saved, saving with a percentage, or failed with **Try again**. **Change** opens the picker.
 - **Picker:** a bottom-anchored `Dialog` with its own layout (the app uses plain framework views, no Material

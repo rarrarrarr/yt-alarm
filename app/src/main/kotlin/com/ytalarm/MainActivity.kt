@@ -18,7 +18,6 @@ import android.text.format.DateFormat
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -27,13 +26,12 @@ import android.widget.TimePicker
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var fixButton: Button
-    // The wake-up video's download: saved, saving with a percentage, or failed with Try again.
-    private lateinit var videoState: TextView
-    private lateinit var tryAgain: Button
+    private lateinit var videoCard: VideoCard
     private val handler = Handler(Looper.getMainLooper())
-    private val updateVideoState = object : Runnable {
+    // Each second while showing: the card's download percentage.
+    private val updateVideoCard = object : Runnable {
         override fun run() {
-            showVideoState()
+            videoCard.update()
             handler.postDelayed(this, 1000)
         }
     }
@@ -46,25 +44,12 @@ class MainActivity : Activity() {
             hour = AlarmScheduler.hour(this@MainActivity)
             minute = AlarmScheduler.minute(this@MainActivity)
         }
-        val link = EditText(this).apply {
-            hint = "YouTube link"
-            setSingleLine()
-            setText("https://www.youtube.com/watch?v=" + AlarmScheduler.wakeVideo(this@MainActivity))
-        }
+        videoCard = VideoCard(this)
         status = TextView(this).apply { textSize = 18f; setPadding(0, 24, 0, 24) }
-        videoState = TextView(this).apply { textSize = 16f; setPadding(0, 8, 0, 8) }
-        tryAgain = Button(this).apply {
-            text = "Try again"
-            setOnClickListener {
-                Downloads.retry(this@MainActivity, AlarmScheduler.wakeVideo(this@MainActivity))
-                showVideoState()
-            }
-        }
 
         val set = Button(this).apply {
             text = "Set alarm (daily)"
             setOnClickListener {
-                if (!saveVideo(link)) return@setOnClickListener
                 val at = AlarmScheduler.enable(this@MainActivity, picker.hour, picker.minute)
                 if (at > 0) status.text = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
                 refresh()
@@ -77,7 +62,6 @@ class MainActivity : Activity() {
         val test = Button(this).apply {
             text = "Test in 10 s"
             setOnClickListener {
-                if (!saveVideo(link)) return@setOnClickListener
                 AlarmScheduler.testIn(this@MainActivity, 10)
                 status.text = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
             }
@@ -93,8 +77,10 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(48, 48, 48, 48)
-                listOf(picker, link, videoState, tryAgain, set, off, test, settings, status, fixButton).forEach {
-                    addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                listOf(picker, videoCard.view, set, off, test, settings, status, fixButton).forEach {
+                    addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                        if (it === videoCard.view) setMargins(0, 24, 0, 24)
+                    })
                 }
             })
         })
@@ -116,35 +102,12 @@ class MainActivity : Activity() {
         }
         refresh()
         Downloads.queueAll(this)
-        handler.post(updateVideoState)
+        handler.post(updateVideoCard)
     }
 
     override fun onPause() {
-        handler.removeCallbacks(updateVideoState)
+        handler.removeCallbacks(updateVideoCard)
         super.onPause()
-    }
-
-    private fun showVideoState() {
-        val e = VideoLibrary.get(this, AlarmScheduler.wakeVideo(this))
-        videoState.text = when (e?.state) {
-            VideoLibrary.State.SAVED -> "Saved on the phone" + (e.title?.let { ": $it" } ?: "")
-            VideoLibrary.State.FAILED -> "Couldn't save the video: ${e.error}. The alarm streams it instead."
-            else -> e?.let { Downloads.progress[it.id] }?.let { "Saving the video: $it%" }
-                ?: "Waiting to save the video" + if (AlarmScheduler.wifiOnly(this)) " (on Wi-Fi)" else ""
-        }
-        tryAgain.visibility = if (e?.state == VideoLibrary.State.FAILED) Button.VISIBLE else Button.GONE
-    }
-
-    private fun saveVideo(link: EditText): Boolean {
-        val id = Rules.parseVideoId(link.text.toString())
-        if (id == null) {
-            link.error = "That doesn't look like a YouTube link"
-            return false
-        }
-        AlarmScheduler.setVideo(this, id)
-        Downloads.queueAll(this)
-        showVideoState()
-        return true
     }
 
     /** Shows the one permission problem that would stop the alarm from working, with a button to fix it. */

@@ -216,4 +216,33 @@ class VideoLibraryTest {
         assertEquals("ccccccccccc", AlarmScheduler.wakeVideo(app))
         assertEquals(emptySet<String>(), AlarmScheduler.shuffleExcluded(app))
     }
+
+    @Test fun savingOffStreamsTheWakeUpVideoAndIgnoresShuffle() {
+        threeSaved()
+        AlarmScheduler.setShuffle(app, true)
+        AlarmScheduler.setVideo(app, "bbbbbbbbbbb")
+        AlarmScheduler.setSaveVideos(app, false)
+        repeat(5) { assertEquals("bbbbbbbbbbb", AlarmScheduler.startRing(app)) }
+        assertTrue("the files stay", VideoFiles.dir(app, "aaaaaaaaaaa").exists())
+    }
+
+    @Test fun savingOffPlaysNoSavedFile() {
+        threeSaved()
+        AlarmScheduler.setSaveVideos(app, false)
+        var made = 0
+        AlarmService.makePlayer = { _, _, _ ->
+            made++
+            object : VideoPlayback {
+                override val isPlaying = true
+                override val position = 0.0
+                override val view = null
+                override fun release() {}
+            }
+        }
+        val s = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
+            .create().startCommand(0, 1).get()
+        assertEquals("aaaaaaaaaaa", s.ringingVideo)
+        assertNull("it streams in the ring screen", s.videoPlayer)
+        assertEquals(0, made)
+    }
 }

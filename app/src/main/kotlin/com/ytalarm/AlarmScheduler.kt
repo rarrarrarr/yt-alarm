@@ -63,6 +63,11 @@ object AlarmScheduler {
      * videos join it on their own.
      */
     fun shuffleExcluded(c: Context): Set<String> = prefs(c).getStringSet("shuffle_excluded", null)?.toSet() ?: emptySet()
+    /**
+     * Save videos on the phone (on unless turned off). Off, the alarm streams the wake-up video as before,
+     * nothing downloads, and shuffle is off; saved files are kept, not deleted.
+     */
+    fun saveVideos(c: Context) = prefs(c).getBoolean("save_videos", true)
     /** The highest video quality to save, as a height such as 720. Applies to new downloads only. */
     fun quality(c: Context) = prefs(c).getInt("quality", DEFAULT_QUALITY)
     /** Download videos only on an unmetered network (Wi-Fi). On unless turned off: a video can be tens of MB. */
@@ -87,6 +92,10 @@ object AlarmScheduler {
         val p = prefs(c)
         VideoLibrary.add(c, id)
         p.edit().putString("wake_video", id).commit()
+    }
+
+    fun setSaveVideos(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("save_videos", on).commit()
     }
 
     fun setQuality(c: Context, height: Int) {
@@ -143,7 +152,11 @@ object AlarmScheduler {
     fun startRing(c: Context, random: Random = Random.Default): String {
         val p = prefs(c)
         val id = p.getString("replay_video", null)
-            ?: Rules.pickVideo(VideoLibrary.savedIds(c), wakeVideo(c), shuffle(c), shuffleExcluded(c), lastPlayed(c), random)
+            ?: if (saveVideos(c)) {
+                Rules.pickVideo(VideoLibrary.savedIds(c), wakeVideo(c), shuffle(c), shuffleExcluded(c), lastPlayed(c), random)
+            } else {
+                null
+            }
             ?: wakeVideo(c)
         p.edit().remove("replay_video").putString("last_played", id).commit()
         return id
