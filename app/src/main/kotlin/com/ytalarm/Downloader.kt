@@ -26,7 +26,7 @@ interface Downloader {
 /** yt-dlp's two release channels. */
 enum class YtDlpChannel { STABLE, NIGHTLY }
 
-/** Installs a newer yt-dlp. Phase 4's YtDlpUpdater checks its signature; until then nothing is installed. */
+/** Installs a newer yt-dlp: YtDlpUpdater, which checks its signature. */
 fun interface YtDlpUpdates {
     /** Installs the newest yt-dlp from [channel] if it's newer than the one installed; returns whether it did. */
     fun update(channel: YtDlpChannel): Boolean
@@ -43,6 +43,7 @@ class YtDlpDownloader(context: Context) : Downloader {
     private fun ytdl(): YoutubeDL {
         synchronized(YtDlpDownloader) {
             if (!started) {
+                YtDlpUpdater.dropIfOlderThanBundled(c)
                 YoutubeDL.getInstance().init(c)
                 started = true
             }

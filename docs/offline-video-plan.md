@@ -139,6 +139,27 @@ that file in airplane mode. So Phase 4 matters before any of this is useful on t
 
 ## Phase 4: signature-checked yt-dlp updates (our own code, not the library's updater)
 
+**Built 2026-12-06** (`YtDlpUpdater.kt` with `YtDlpSignature` and `YtDlpCheckWorker`; `Rules.ytDlpVersion`,
+`isNewerYtDlp`, `checksumOf`; tests in `YtDlpCheckTest`, with yt-dlp 2026.12.06's real `SHA2-256SUMS` and `.sig` in
+`app/src/test/resources/ytdlp/`, and `YtDlpUpdaterTest` against a fake GitHub). Additions to the plan below:
+
+- **The version inside must match the release name.** The signature covers the checksum file, not the release's name,
+  so a tampered API response could pass an older signed release off as newer. After the checksum, the updater reads
+  `__version__` from `yt_dlp/version.py` inside the download and requires it to equal the release name (stable and
+  nightly both do, checked 2026-12-06). Android's `ZipFile` can't open yt-dlp (a zip after a `#!` line; the JVM's can),
+  so it skips that line and reads the entries with `ZipInputStream`. The emulator found this; Robolectric uses the
+  JVM's zip code and can't.
+- The signature must be the only one in the file, a binary-document signature, by an unrevoked key.
+- The status (version, channel, updated, checked, problem) is in its own `ytdlp` preferences in normal storage, next to
+  the library's folder. Settings shows it, for now as a line at the bottom until Phase 5's Offline video section.
+- The weekly job runs daily and checks GitHub only if the last check is 7 days old, so an app update rescheduling it
+  doesn't push the check back. It's scheduled whenever downloads are queued (the main screen, after a reboot or update).
+- The build leaves Bouncy Castle's duplicate `META-INF/LICENSE.md` out of the APK.
+
+Checked on the emulator: with the bundled 2025.11.12 the download got HTTP 403; the updater installed stable
+2026.12.06 (its signature checked on the device), the retry saved the video, and Settings showed "yt-dlp 2026.12.06
+(stable), Updated 6 Dec 2026". The weekly job itself hasn't been seen running.
+
 `YtDlpUpdater.kt`, for one channel (stable or nightly):
 
 1. Ask the GitHub API for the channel's latest release and its download links (`yt-dlp/yt-dlp` for stable,

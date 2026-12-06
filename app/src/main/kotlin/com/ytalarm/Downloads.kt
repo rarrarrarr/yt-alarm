@@ -32,7 +32,7 @@ object Downloads {
 
     /** Makes the downloader and updater for the job; tests swap in fakes. */
     internal var makeDownloader: (Context) -> Downloader = ::YtDlpDownloader
-    internal var makeUpdates: (Context) -> YtDlpUpdates = { YtDlpUpdates { false } }
+    internal var makeUpdates: (Context) -> YtDlpUpdates = { YtDlpUpdater(it) }
 
     fun videoFormat(height: Int) =
         "bv*[height<=$height][vcodec^=avc1]/bv*[height<=$height][ext=mp4]/bv*[height<=$height]"
@@ -46,6 +46,7 @@ object Downloads {
     /** Queues every video in the list that isn't saved yet and hasn't failed. A video already queued stays as it is. */
     fun queueAll(c: Context) {
         if (!unlocked(c)) return
+        YtDlpUpdater.scheduleWeekly(c)
         VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, ExistingWorkPolicy.KEEP) }
     }
 

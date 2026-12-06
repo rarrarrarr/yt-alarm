@@ -1,0 +1,315 @@
+package com.ytalarm
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import com.yausername.youtubedl_android.YoutubeDL
+import org.bouncycastle.openpgp.PGPCompressedData
+import org.bouncycastle.openpgp.PGPPublicKeyRingCollection
+import org.bouncycastle.openpgp.PGPSignature
+import org.bouncycastle.openpgp.PGPSignatureList
+import org.bouncycastle.openpgp.PGPUtil
+import org.bouncycastle.openpgp.bc.BcPGPObjectFactory
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator
+import org.bouncycastle.openpgp.operator.bc.BcPGPContentVerifierBuilderProvider
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+
+/**
+ * Installs newer yt-dlp releases into youtubedl-android's folder, in place of the library's own updater,
+ * which checks nothing. An update is installed only if all of this holds:
+ * 1. Its release (GitHub's latest for the channel) is newer than the installed yt-dlp: never backwards.
+ * 2. Its `SHA2-256SUMS` carries a valid signature by yt-dlp's signing key, built into the app
+ *    (`res/raw/ytdlp_signing_key.asc`), whose fingerprint is exactly [YtDlpSignature.FINGERPRINT].
+ * 3. The downloaded `yt-dlp` has the SHA-256 that file lists for it.
+ * 4. The version inside it is the release's name. The signature covers the checksums but not the
+ *    release name, so this stops an older signed release being passed off as a newer one.
+ * Otherwise nothing changes, and Settings shows why ([problem]).
+ *
+ * Runs only with the phone unlocked: the library's folder is in normal storage. If yt-dlp changes its
+ * signing key, updates stop until an app update brings the new key.
+ */
+class YtDlpUpdater(
+    context: Context,
+    private val http: Http = Http.Real,
+    private val verify: (sums: ByteArray, sig: ByteArray) -> Boolean = { sums, sig ->
+        context.resources.openRawResource(R.raw.ytdlp_signing_key).use { YtDlpSignature.verify(sums, sig, it) }
+    },
+) : YtDlpUpdates {
+    private val c = context.applicationContext
+
+    /** Fetches what the updater needs; tests fake it. */
+    interface Http {
+        fun get(url: String): ByteArray
+        fun download(url: String, out: File)
+
+        object Real : Http {
+            private fun open(url: String): HttpURLConnection {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 20_000
+                conn.readTimeout = 60_000
+                conn.setRequestProperty("User-Agent", "yt-alarm")
+                if (url.startsWith("https://api.github.com/")) conn.setRequestProperty("Accept", "application/vnd.github+json")
+                if (conn.responseCode != 200) {
+                    conn.disconnect()
+                    throw IOException("HTTP ${conn.responseCode} from ${URL(url).host}")
+                }
+                return conn
+            }
+
+            override fun get(url: String): ByteArray {
+                val conn = open(url)
+                try {
+                    // readNBytes needs Android 13.
+                    val out = java.io.ByteArrayOutputStream()
+                    conn.inputStream.use { input ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            if (out.size() > MAX_SMALL) throw IOException("too large")
+                        }
+                    }
+                    return out.toByteArray()
+                } finally {
+                    conn.disconnect()
+                }
+            }
+
+            override fun download(url: String, out: File) {
+                val conn = open(url)
+                try {
+                    conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+
+            private const val MAX_SMALL = 1 shl 20
+        }
+    }
+
+    /** An update that was found but failed a check. */
+    class Unverified(message: String) : Exception(message)
+
+    override fun update(channel: YtDlpChannel): Boolean = synchronized(YtDlpUpdater) {
+        try {
+            install(channel)
+        } catch (e: Unverified) {
+            record(problem = "Update couldn't be verified: ${e.message}")
+            false
+        } catch (e: IOException) {
+            record(problem = "Couldn't check for an update: ${e.message}")
+            false
+        } catch (e: Exception) {
+            record(problem = "Update failed: ${e.message ?: e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun install(channel: YtDlpChannel): Boolean {
+        val release = JSONObject(String(http.get(apiUrl(channel))))
+        val name = release.getString("tag_name")
+        if (Rules.ytDlpVersion(name) == null) throw Unverified("unexpected release name \"$name\"")
+        val assets = release.getJSONArray("assets").let { a ->
+            (0 until a.length()).associate { a.getJSONObject(it).let { o -> o.getString("name") to o.getString("browser_download_url") } }
+        }
+        fun asset(n: String) = assets[n] ?: throw Unverified("the release has no $n")
+
+        if (!Rules.isNewerYtDlp(name, installedVersion(c))) {
+            record(problem = null)
+            return false
+        }
+        val sums = http.get(asset(SUMS))
+        val sig = http.get(asset("$SUMS.sig"))
+        if (!verify(sums, sig)) throw Unverified("the signature doesn't match yt-dlp's key")
+        val expected = Rules.checksumOf(String(sums), BIN) ?: throw Unverified("no checksum for $BIN")
+
+        val dir = libraryDir(c).apply { mkdirs() }
+        val tmp = File(dir, "$BIN.download")
+        try {
+            http.download(asset(BIN), tmp)
+            if (sha256(tmp) != expected) throw Unverified("the download's checksum is wrong")
+            val inside = versionInside(tmp)
+            if (inside != name) throw Unverified("the download is version ${inside ?: "unknown"}, not $name")
+            // A rename replaces the old copy in one step, so yt-dlp is never half-written.
+            if (!tmp.renameTo(File(dir, BIN))) throw IOException("couldn't replace yt-dlp")
+        } finally {
+            tmp.delete()
+        }
+        prefs(c).edit()
+            .putString(VERSION, name)
+            .putString(CHANNEL, channel.name.lowercase())
+            .putLong(UPDATED, System.currentTimeMillis())
+            .putLong(CHECKED, System.currentTimeMillis())
+            .remove(PROBLEM)
+            .commit()
+        return true
+    }
+
+    private fun record(problem: String?) {
+        prefs(c).edit().putLong(CHECKED, System.currentTimeMillis()).putString(PROBLEM, problem).commit()
+    }
+
+    companion object {
+        /**
+         * The yt-dlp bundled in youtubedl-android 0.18.1 (its `res/raw/ytdlp`, `yt_dlp/version.py`).
+         * Update it with the library.
+         */
+        const val BUNDLED = "2025.11.12"
+        const val WEEK_MS = 7 * 24 * 3600_000L
+        private const val BIN = "yt-dlp"
+        private const val SUMS = "SHA2-256SUMS"
+        private const val VERSION = "version"
+        private const val CHANNEL = "channel"
+        private const val UPDATED = "updated"
+        private const val CHECKED = "checked"
+        private const val PROBLEM = "problem"
+        private const val WEEKLY = "ytdlp-update"
+
+        fun apiUrl(channel: YtDlpChannel) = when (channel) {
+            YtDlpChannel.STABLE -> "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+            YtDlpChannel.NIGHTLY -> "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
+        }
+
+        // Normal storage, like the library's folder that it describes.
+        private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
+
+        /** youtubedl-android's yt-dlp folder. Depends on its internals: check it with each library upgrade. */
+        fun libraryDir(c: Context) =
+            File(c.applicationContext.noBackupFilesDir, "${YoutubeDL.baseName}/${YoutubeDL.ytdlpDirName}")
+
+        /** The installed yt-dlp's version: the last one installed here, or else the bundled one. */
+        fun installedVersion(c: Context): String = prefs(c).getString(VERSION, null) ?: BUNDLED
+        fun installedChannel(c: Context): String = prefs(c).getString(CHANNEL, null) ?: "stable"
+        /** When yt-dlp was last installed here, or 0. */
+        fun updatedAt(c: Context) = prefs(c).getLong(UPDATED, 0)
+        /** When an update was last checked for, or 0. */
+        fun checkedAt(c: Context) = prefs(c).getLong(CHECKED, 0)
+        /** Why the last check didn't install an update it found or couldn't check, or null if it went fine. */
+        fun problem(c: Context): String? = prefs(c).getString(PROBLEM, null)
+
+        /**
+         * Before the library starts: an app update may bundle a newer yt-dlp than the one installed here.
+         * Deleting the installed copy makes the library put the bundled one back.
+         */
+        fun dropIfOlderThanBundled(c: Context) {
+            val installed = prefs(c).getString(VERSION, null) ?: return
+            if (!Rules.isNewerYtDlp(BUNDLED, installed)) return
+            File(libraryDir(c), BIN).delete()
+            prefs(c).edit().remove(VERSION).remove(CHANNEL).remove(UPDATED).commit()
+        }
+
+        /** Checks weekly for a stable release (YtDlpCheckWorker). Only while unlocked: see Downloads. */
+        fun scheduleWeekly(c: Context) {
+            val request = PeriodicWorkRequestBuilder<YtDlpCheckWorker>(1, TimeUnit.DAYS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(c).enqueueUniquePeriodicWork(WEEKLY, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        internal fun sha256(f: File): String = f.inputStream().use { input ->
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        /**
+         * The `__version__` in yt-dlp's `yt_dlp/version.py`. yt-dlp is a zip with a `#!` line of Python
+         * before it, and Android's ZipFile can't open that (the JVM's can), so this skips the line and
+         * reads the zip's entries in order.
+         */
+        internal fun versionInside(f: File): String? = try {
+            f.inputStream().buffered().use { input ->
+                input.mark(2)
+                if (input.read() == '#'.code && input.read() == '!'.code) {
+                    while (true) {
+                        val b = input.read()
+                        if (b < 0 || b == '\n'.code) break
+                    }
+                } else {
+                    input.reset()
+                }
+                val zip = ZipInputStream(input)
+                var text: String? = null
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    if (e.name == "yt_dlp/version.py") {
+                        text = String(zip.readBytes())
+                        break
+                    }
+                }
+                text?.let { Regex("""^__version__\s*=\s*['"]([^'"]+)['"]""", RegexOption.MULTILINE).find(it)?.groupValues?.get(1) }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+/**
+ * Runs daily but checks GitHub only once a week: a periodic job's own interval would restart from each
+ * reschedule (an app update), so the last check time decides.
+ */
+class YtDlpCheckWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val c = applicationContext
+        if (System.currentTimeMillis() - YtDlpUpdater.checkedAt(c) >= YtDlpUpdater.WEEK_MS) {
+            Downloads.makeUpdates(c).update(YtDlpChannel.STABLE)
+        }
+        return Result.success()
+    }
+}
+
+/** Checking yt-dlp's OpenPGP signature on its `SHA2-256SUMS`. No Android code, so plain tests run it. */
+object YtDlpSignature {
+    /** yt-dlp's signing key (yt-dlp's `public.key`): RSA, no expiry. */
+    const val FINGERPRINT = "AC0CBBE6848D6A873464AF4E57CF65933B5A7581"
+
+    /**
+     * Whether [signature] (a detached signature, binary or armored) is a valid signature of [data] by the
+     * key in [publicKey], and that key's fingerprint is [fingerprint].
+     */
+    fun verify(data: ByteArray, signature: ByteArray, publicKey: InputStream, fingerprint: String = FINGERPRINT): Boolean =
+        try {
+            val keys = PGPPublicKeyRingCollection(PGPUtil.getDecoderStream(publicKey), BcKeyFingerprintCalculator())
+            var obj = BcPGPObjectFactory(PGPUtil.getDecoderStream(signature.inputStream())).nextObject()
+            if (obj is PGPCompressedData) obj = BcPGPObjectFactory(obj.dataStream).nextObject()
+            val list = obj as? PGPSignatureList
+            if (list == null || list.size() != 1) {
+                false
+            } else {
+                val sig = list[0]
+                val key = keys.getPublicKey(sig.keyID)
+                if (key == null || key.hasRevocation() || sig.signatureType != PGPSignature.BINARY_DOCUMENT ||
+                    key.fingerprint.joinToString("") { "%02X".format(it) } != fingerprint.uppercase()
+                ) {
+                    false
+                } else {
+                    sig.init(BcPGPContentVerifierBuilderProvider(), key)
+                    sig.update(data)
+                    sig.verify()
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+}
