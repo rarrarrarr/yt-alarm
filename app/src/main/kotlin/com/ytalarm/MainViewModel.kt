@@ -23,7 +23,10 @@ data class MainState(
     val minute: Int,
     val alarm: AlarmState,
     val problem: Pair<String, Intent>?,
-    /** What the last button did ("Alarm set for…", "Test alarm in 10 seconds…"); else the line says what's set. */
+    /**
+     * What the last button did ("Alarm set for…", "Test alarm in 10 seconds…") until the alarm it set has rung;
+     * else the line says what's set.
+     */
     val message: String?,
     val card: CardState,
     val picker: PickerState,
@@ -33,7 +36,11 @@ data class MainState(
  * The main screen's state and what its buttons, the video card and the picker do. The time picked and the
  * last button's message are kept in [saved], so they outlast the app being closed in the background.
  */
-class MainViewModel(app: Application, private val saved: SavedStateHandle) : ScreenViewModel<MainState>(app) {
+class MainViewModel(
+    app: Application,
+    private val saved: SavedStateHandle,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ScreenViewModel<MainState>(app) {
     val progress = downloadProgress()
 
     private fun hour(): Int = saved[HOUR] ?: AlarmScheduler.hour(app)
@@ -46,17 +53,25 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : Scr
             minute = minute(),
             alarm = AlarmState.read(app),
             problem = permissionProblem(app),
-            message = saved[MESSAGE],
+            message = message(),
             card = CardState.from(app, entries),
             picker = PickerState.from(app, entries),
         )
     }
 
-    /** Back on the screen (from the phone's settings, after Fix, say): read the permissions again. */
-    fun onResume() {
-        if (!AlarmScheduler.isEnabled(app)) saved[MESSAGE] = null
-        refresh()
+    /** The last button's message, until the time of the alarm it set: after that it'd be out of date. */
+    private fun message(): String? = saved.get<String>(MESSAGE)?.takeIf { now() < (saved[MESSAGE_UNTIL] ?: 0L) }
+
+    private fun showMessage(text: String?, until: Long = 0L) {
+        saved[MESSAGE] = text
+        saved[MESSAGE_UNTIL] = until
     }
+
+    /**
+     * Back on the screen (from the ring screen, or from the phone's settings after Fix): read it all again,
+     * the permissions and the message's time included.
+     */
+    fun onResume() = refresh()
 
     fun pickTime(hour: Int, minute: Int) {
         saved[HOUR] = hour
@@ -66,19 +81,22 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : Scr
 
     fun setAlarm() {
         val at = AlarmScheduler.enable(app, hour(), minute())
-        if (at > 0) saved[MESSAGE] = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
+        if (at > 0) showMessage("Alarm set for " + DateFormat.format("EEE HH:mm", at), until = at)
         refresh()
     }
 
     fun turnOff() {
         AlarmScheduler.disable(app)
-        saved[MESSAGE] = null
+        showMessage(null)
         refresh()
     }
 
     fun testIn10s() {
-        AlarmScheduler.testIn(app, 10)
-        saved[MESSAGE] = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
+        AlarmScheduler.testIn(app, TEST_SECONDS)
+        showMessage(
+            "Test alarm in $TEST_SECONDS seconds. Lock the screen, or open a video and leave it playing.",
+            until = now() + TEST_SECONDS * 1000L,
+        )
         refresh()
     }
 
@@ -117,6 +135,8 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : Scr
         private const val HOUR = "hour"
         private const val MINUTE = "minute"
         private const val MESSAGE = "message"
+        private const val MESSAGE_UNTIL = "message_until"
+        private const val TEST_SECONDS = 10
 
         /** Makes it with the screen's Application (see ScreenViewModel.app) and its saved state. */
         val Factory = viewModelFactory { initializer { MainViewModel(this[APPLICATION_KEY]!!, createSavedStateHandle()) } }

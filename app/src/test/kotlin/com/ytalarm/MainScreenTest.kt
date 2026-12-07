@@ -1,5 +1,6 @@
 package com.ytalarm
 
+import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.Assert.assertEquals
@@ -57,6 +59,20 @@ class MainScreenTest {
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
         compose.onNodeWithText("Test alarm in 10 seconds", substring = true).assertExists()
+    }
+
+    @Test fun testMessageGoesOnceTheTestAlarmHasRung() {
+        AlarmScheduler.enable(app, 6, 45)
+        var clock = System.currentTimeMillis()
+        val vm = MainViewModel(app as Application, SavedStateHandle(), now = { clock })
+        compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
+
+        compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
+        compose.onNodeWithText("Test alarm in 10 seconds", substring = true).assertExists()
+        // Back from the ring screen after STOP, the test alarm's time gone by.
+        clock += 11_000
+        compose.runOnIdle { vm.onResume() }
+        compose.onNodeWithText("Alarm on: every day at 06:45").assertExists()
     }
 
     @Test fun showsChangesMadeElsewhereAtOnce() {
