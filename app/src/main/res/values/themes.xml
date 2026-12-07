@@ -27,4 +27,7 @@
     </style>
 
     <color name="background">#141317</color>
+
+    <!-- The launcher icon's ‼️: Palette.Accent (salmon). -->
+    <color name="icon_mark">#FFB4A8</color>
 </resources>

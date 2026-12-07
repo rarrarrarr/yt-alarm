@@ -29,7 +29,8 @@
 
     <application
         android:name=".App"
-        android:icon="@android:drawable/ic_lock_idle_alarm"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="YT Alarm"
         android:theme="@style/AppTheme">
 
