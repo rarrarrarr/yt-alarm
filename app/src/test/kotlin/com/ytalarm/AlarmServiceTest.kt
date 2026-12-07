@@ -74,6 +74,7 @@ class AlarmServiceTest {
     // AlarmService keeps the ring screen's state in static fields, which outlive a test.
     @After fun cleanUp() {
         AlarmService.instance?.stopAlarm()
+        awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
         screen?.let { if (!it.get().isDestroyed) it.pause().stop().destroy() }
     }
 

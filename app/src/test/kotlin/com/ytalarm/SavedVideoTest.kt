@@ -84,6 +84,7 @@ class SavedVideoTest {
 
     @After fun cleanUp() {
         AlarmService.instance?.stopAlarm()
+        awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
         VideoFiles.dir(app, settings.now().wakeVideo).deleteRecursively()
     }
 

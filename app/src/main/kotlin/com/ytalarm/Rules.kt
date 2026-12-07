@@ -17,6 +17,13 @@ object Rules {
     const val PLAYING = 1 // YT.PlayerState.PLAYING
     // Walk to stop, with "Unlock without walking" on: after this long ringing STOP works anyway.
     const val WALK_ESCAPE_MS = 10 * 60_000L
+    // A ring cut off by the app's process ending (an update, low memory, a reboot) starts again if it began
+    // less than this long ago. Older, it was most likely ended on purpose (the phone switched off), and ringing
+    // hours later would be the surprise.
+    const val RESUME_MS = 60 * 60_000L
+
+    /** Whether a ring that began at [since] (epoch millis; 0 for none) and was cut off rings again at [now]. */
+    fun resumeRing(since: Long, now: Long) = since > 0 && now - since in 0 until RESUME_MS
 
     /**
      * When the daily alarm rings next, in epoch millis: today at hour:minute if that's still more than

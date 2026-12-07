@@ -47,6 +47,7 @@ class VideoLibraryTest {
 
     @After fun cleanUp() {
         AlarmService.instance?.stopAlarm()
+        awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
         File(deviceFiles, "videos").deleteRecursively()
     }
 
@@ -204,6 +205,7 @@ class VideoLibraryTest {
         awaitAppWork()
         assertEquals(ringing, again.ringingVideo)
         again.stopAlarm()
+        awaitAppWork() // STOP's ringEnded, or the next ring would be this one resumed
         // The next ring shuffles again.
         assertNotEquals(ringing, settings.startRingNow())
     }

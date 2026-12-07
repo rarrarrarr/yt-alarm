@@ -33,7 +33,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
 /**
  * Alarms are forgotten on reboot and on app update; set the next one again, and a snoozed one. Also on a time zone or
- * clock change: the alarm is a fixed moment, so after travelling it would ring at the old local time.
+ * clock change: the alarm is a fixed moment, so after travelling it would ring at the old local time. A ring the
+ * update or reboot cut off rings again (AlarmScheduler.resumeRing).
  */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
@@ -47,6 +48,8 @@ class BootReceiver : BroadcastReceiver() {
         AppWork.launch(goAsync()) {
             scheduler.scheduleNext()
             scheduler.restoreSnooze()
+            // An update or reboot while ringing ended the ring: ring again. (A time change while ringing doesn't.)
+            if (AlarmService.instance == null) scheduler.resumeRing()
             // After an app update: the old video setting has just moved into the list, to be saved.
             downloads.queueAll()
         }

@@ -286,6 +286,7 @@ class SchedulingTest {
 
     @After fun stopRinging() {
         AlarmService.instance?.stopAlarm()
+        awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
     }
 
     /** The service forgets the snooze that's ringing as it starts, before it chooses the video. */
@@ -309,6 +310,98 @@ class SchedulingTest {
         runBlocking { scheduler.disable() }
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertEquals(0L, settings.now().snoozedUntil)
+    }
+
+    // --- a ring cut off by the process ending (an app update, low memory, a reboot) ---
+
+    private val ringingSince = longPreferencesKey("ringing_since")
+    private val ringingVideo = stringPreferencesKey("ringing_video")
+
+    /**
+     * As the process ending while ringing leaves it: the ring's record, never cleared by STOP or Snooze.
+     * Returns when it began.
+     */
+    private fun cutOffRing(ago: Long, video: String = "cccccccccc1"): Long {
+        val since = System.currentTimeMillis() - ago
+        settings.editSaved {
+            it[ringingSince] = since
+            it[ringingVideo] = video
+        }
+        return since
+    }
+
+    /** [time] is now, give or take the few milliseconds Robolectric's clock moves during a test. */
+    private fun assertNow(time: Long?) =
+        assertTrue("$time isn't now", time != null && Math.abs(System.currentTimeMillis() - time) < 2_000)
+
+    @Test fun ringingRecordsItAndStopForgetsIt() {
+        ring()
+        assertNow(settings.saved()[ringingSince])
+        AlarmService.instance!!.stopAlarm()
+        awaitAppWork()
+        assertNull(settings.saved()[ringingSince])
+        assertNull(settings.saved()[ringingVideo])
+    }
+
+    @Test fun snoozeForgetsTheRing() {
+        ring()
+        AlarmService.snooze(app, scheduler)
+        awaitAppWork()
+        assertNull(settings.saved()[ringingSince])
+    }
+
+    @Test fun updateWhileRingingRingsAgainWithTheSameVideo() {
+        val since = cutOffRing(ago = 5 * 60_000L)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        awaitAppWork()
+        // An alarm for now, through AlarmReceiver as any alarm.
+        assertNow(am.nextAlarmClock!!.triggerTime)
+        assertEquals(AlarmReceiver::class.java.name, firedReceiver())
+        ring()
+        assertEquals("cccccccccc1", AlarmService.instance!!.ringingVideo)
+        // It keeps the first start time: the hour's limit counts from when it first rang.
+        assertEquals(since, settings.saved()[ringingSince])
+    }
+
+    @Test fun rebootWhileRingingRingsAgain() {
+        cutOffRing(ago = 60_000L)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
+        awaitAppWork()
+        assertNow(am.nextAlarmClock!!.triggerTime)
+    }
+
+    @Test fun ringCutOffLongAgoIsForgotten() {
+        cutOffRing(ago = Rules.RESUME_MS)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertNull(settings.saved()[ringingSince])
+    }
+
+    @Test fun timeChangeWhileRingingDoesNotRingAgain() {
+        ring()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_TIME_CHANGED))
+        awaitAppWork()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+    }
+
+    @Test fun serviceRestartedAfterLowMemoryRingsAgain() {
+        cutOffRing(ago = 60_000L)
+        val controller = Robolectric.buildService(AlarmService::class.java).create()
+        // What Android sends a START_STICKY service it starts again: no intent.
+        controller.get().onStartCommand(null, 0, 1)
+        awaitAppWork()
+        assertNow(am.nextAlarmClock!!.triggerTime)
+        assertNull(AlarmService.instance) // it rings through the alarm, not from this start
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+    }
+
+    @Test fun ringingAsksToBeStartedAgain() {
+        val s = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java)).create().get()
+        assertEquals(android.app.Service.START_STICKY, s.onStartCommand(Intent(app, AlarmService::class.java), 0, 1))
+        awaitAppWork()
+        s.stopAlarm()
+        awaitAppWork()
     }
 
     @Test fun videoSetting() {

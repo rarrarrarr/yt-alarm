@@ -117,3 +117,15 @@ class StepsLeftTest {
     @Test fun noEscapeJustBefore() = assertEquals(6, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS - 1, true))
     @Test fun noEscapeWhenOff() = assertEquals(6, Rules.stepsLeft(6, 0, 10 * Rules.WALK_ESCAPE_MS, false))
 }
+
+class ResumeRingTest {
+    private val now = 1_000_000_000L
+
+    @Test fun justCutOffResumes() = assertTrue(Rules.resumeRing(now - 1_000, now))
+    @Test fun atOnceResumes() = assertTrue(Rules.resumeRing(now, now))
+    @Test fun justUnderAnHourResumes() = assertTrue(Rules.resumeRing(now - Rules.RESUME_MS + 1, now))
+    @Test fun anHourOldDoesNot() = assertFalse(Rules.resumeRing(now - Rules.RESUME_MS, now))
+    @Test fun noRingDoesNot() = assertFalse(Rules.resumeRing(0, now))
+    // The clock was put back since: when it began can't be trusted.
+    @Test fun startInTheFutureDoesNot() = assertFalse(Rules.resumeRing(now + 60_000, now))
+}

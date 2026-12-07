@@ -66,8 +66,13 @@ private fun awaitMain(what: String, busy: () -> Boolean) {
     main.idle()
 }
 
-/** startRing, for tests on the main thread with nothing to wait on. */
-fun AlarmSettingsRepository.startRingNow(random: Random = Random.Default) = runBlocking { startRing(random) }
+/**
+ * A whole ring's choice of video, for tests on the main thread with nothing to wait on: startRing, then
+ * ringEnded as STOP does, so the next call is a new ring rather than this one resumed.
+ */
+fun AlarmSettingsRepository.startRingNow(random: Random = Random.Default) = runBlocking {
+    startRing(random).also { ringEnded() }
+}
 
 /**
  * The alarm settings, once the reads and writes under way are done (a screen's button saves in the background):

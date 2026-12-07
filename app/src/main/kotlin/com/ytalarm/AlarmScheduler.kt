@@ -52,6 +52,17 @@ class AlarmScheduler @Inject constructor(
         if (at > System.currentTimeMillis()) setAt(at, SNOOZE) else settings.clearSnooze()
     }
 
+    /**
+     * After the process ended while ringing (an app update, low memory, a reboot): if the ring was cut off
+     * recently, sets an alarm for now. It rings as any alarm does, through AlarmReceiver, which Android lets
+     * start the ring from the background, and replays the same video (AlarmSettingsRepository.startRing).
+     */
+    suspend fun resumeRing(): Boolean {
+        if (!settings.interruptedRing()) return false
+        setAt(System.currentTimeMillis(), RESUME)
+        return true
+    }
+
     /** Cancels a snoozed alarm that hasn't rung yet. */
     suspend fun cancelSnooze() {
         settings.clearSnooze()
@@ -104,5 +115,6 @@ class AlarmScheduler @Inject constructor(
         const val DAILY = 0
         const val SNOOZE = 8
         const val TEST = 9
+        const val RESUME = 10
     }
 }

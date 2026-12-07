@@ -88,15 +88,36 @@ class AlarmService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // From the notification. Refused while ringing if the steps aren't walked yet: a notification shown before
-        // walk to stop was turned on still has its buttons. Not ringing (an old notification), they just end.
-        if (intent?.action == ACTION_STOP) {
-            if (instance !== this || stopAllowed) stopAlarm()
+        // No intent: Android starting the service again after it ended the process while ringing (low memory),
+        // as START_STICKY asks. The ring is resumed through an alarm (AlarmScheduler.resumeRing), the start Android
+        // allows from the background; this start only answers Android and ends.
+        if (intent == null) {
+            if (instance == null) {
+                try {
+                    startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } catch (_: Exception) {
+                    // Not allowed from here: the alarm rings without it.
+                }
+                AppWork.launch {
+                    scheduler.resumeRing()
+                    // Unless the resumed ring has begun meanwhile, in this same service.
+                    if (instance == null) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    }
+                }
+            }
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_SNOOZE) {
+        // From the notification. Refused while ringing if the steps aren't walked yet: a notification shown before
+        // walk to stop was turned on still has its buttons. Not ringing (an old notification), they just end.
+        if (intent.action == ACTION_STOP) {
+            if (instance !== this || stopAllowed) stopAlarm()
+            return sticky()
+        }
+        if (intent.action == ACTION_SNOOZE) {
             if (instance !== this || snoozeAllowed) snooze(this, scheduler)
-            return START_NOT_STICKY
+            return sticky()
         }
         // Every startForegroundService must be answered with startForeground, even when already ringing.
         try {
@@ -116,8 +137,14 @@ class AlarmService : Service() {
             // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
             AppWork.launch { settings.snoozeRang() }
         }
-        return START_NOT_STICKY
+        return sticky()
     }
+
+    /**
+     * While ringing, Android is asked to start the service again if it ends the process (low memory), so the
+     * ring resumes (see the no-intent start above). Android goes by the answer to the latest start.
+     */
+    private fun sticky() = if (instance != null) START_STICKY else START_NOT_STICKY
 
     /**
      * Starts ringing: what needs no setting at once, the rest once the settings are read ([ready]). The watchdog
@@ -143,7 +170,8 @@ class AlarmService : Service() {
             settings.snoozeRang()
             val s = settings.current()
             val video = settings.startRing()
-            if (!stopped) ready(s, video)
+            // Stopped while startRing was saving: its record of the ring would outlive the ring.
+            if (!stopped) ready(s, video) else settings.ringEnded()
         }
     }
 
@@ -247,6 +275,9 @@ class AlarmService : Service() {
     fun stopAlarm() {
         if (stopped) return
         stopped = true
+        // Ended on purpose (STOP, Snooze): nothing to resume. Only this service's own ring: an extra start that
+        // ends (an old notification's button, the no-intent start) mustn't forget one that was cut off.
+        if (instance === this) AppWork.launch { settings.ringEnded() }
         handler.removeCallbacksAndMessages(null)
         stopTone()
         player?.release()

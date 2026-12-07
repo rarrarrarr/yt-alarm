@@ -243,7 +243,11 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun startRing(random: Random = Random.Default): String {
         val p = read()
         val s = p.toSettings()
-        val id = p[REPLAY_VIDEO]
+        val now = System.currentTimeMillis()
+        // A ring cut off by the process ending (see interruptedRing) plays on with its own video and start time.
+        val resumed = p[RINGING_VIDEO]?.takeIf { Rules.resumeRing(p[RINGING_SINCE] ?: 0L, now) }
+        val id = resumed
+            ?: p[REPLAY_VIDEO]
             ?: if (s.saveVideos) {
                 Rules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
             } else {
@@ -253,8 +257,28 @@ class AlarmSettingsRepository @Inject constructor(
         write {
             it.remove(REPLAY_VIDEO)
             it[LAST_PLAYED] = id
+            // Kept until STOP or Snooze (ringEnded): still here after the process ends means the ring was cut off.
+            if (resumed == null) it[RINGING_SINCE] = now
+            it[RINGING_VIDEO] = id
         }
         return id
+    }
+
+    /** The ring ended with STOP or Snooze: there's nothing to resume. */
+    suspend fun ringEnded() = write {
+        it.remove(RINGING_SINCE)
+        it.remove(RINGING_VIDEO)
+    }
+
+    /**
+     * Whether a ring was cut off by the process ending (an app update, low memory, a reboot) recently enough to
+     * ring again (Rules.resumeRing). One too old is forgotten.
+     */
+    suspend fun interruptedRing(): Boolean {
+        val since = read()[RINGING_SINCE] ?: return false
+        if (Rules.resumeRing(since, System.currentTimeMillis())) return true
+        ringEnded()
+        return false
     }
 
     /**
@@ -315,6 +339,8 @@ class AlarmSettingsRepository @Inject constructor(
         val SNOOZE_MINUTES = intPreferencesKey("snooze_minutes")
         val SNOOZE_UNTIL = longPreferencesKey("snooze_until")
         val SNOOZE_VIDEO = stringPreferencesKey("snooze_video")
+        val RINGING_SINCE = longPreferencesKey("ringing_since")
+        val RINGING_VIDEO = stringPreferencesKey("ringing_video")
         val WALK_TO_STOP = booleanPreferencesKey("walk_to_stop")
         val WALK_STEPS = intPreferencesKey("walk_steps")
         val WALK_ESCAPE = booleanPreferencesKey("walk_escape")
