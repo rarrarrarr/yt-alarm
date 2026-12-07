@@ -131,3 +131,5 @@ After step 3, also:
 
 - Step 1 done 2026-12-07: unit tests (278), lint and the release build pass. `duration` turned out to be
   used by `VideoText` and `OfflineSettings`, so it moved to `VideoText` with `size` instead of being deleted.
+- Step 2 done 2026-12-07: `MainScreen.kt`, `SettingsScreen.kt` and `RingScreen.kt`. Nothing `private` was shared
+  between an activity and its screen. Unit tests (278), lint and the release build pass.
