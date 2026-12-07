@@ -29,6 +29,7 @@ import javax.inject.Singleton
 import kotlin.random.Random
 import com.ytalarm.Stores
 import com.ytalarm.alarm.AlarmRules
+import com.ytalarm.alarm.RaisedVolume
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
 
@@ -64,12 +65,17 @@ data class AlarmSettings(
     val walkEscape: Boolean,
     /** With walk to stop on: Snooze also works only after walking the steps. */
     val walkToSnooze: Boolean,
+    /** Raise the alarm and media volumes to at least [volumeFloor] while ringing (on unless turned off). Never lowers them. */
+    val raiseVolume: Boolean,
+    /** The lowest volume the alarm rings at with [raiseVolume] on, as a percentage of the maximum. */
+    val volumeFloor: Int,
 ) {
     companion object {
         const val DEFAULT_VIDEO = "2N0ShfOOEq4"
         const val DEFAULT_SNOOZE_MINUTES = 8
         const val DEFAULT_WALK_STEPS = 6 // about 12 feet
         const val DEFAULT_QUALITY = 720
+        const val DEFAULT_VOLUME_FLOOR = 80
     }
 }
 
@@ -181,6 +187,8 @@ class AlarmSettingsRepository @Inject constructor(
         walkSteps = this[WALK_STEPS] ?: AlarmSettings.DEFAULT_WALK_STEPS,
         walkEscape = this[WALK_ESCAPE] ?: false,
         walkToSnooze = this[WALK_TO_SNOOZE] ?: false,
+        raiseVolume = this[RAISE_VOLUME] ?: true,
+        volumeFloor = this[VOLUME_FLOOR] ?: AlarmSettings.DEFAULT_VOLUME_FLOOR,
     )
 
     /** Makes [id] the wake-up video, adding it to the video list if it isn't there. */
@@ -199,6 +207,16 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun setWalkEscape(on: Boolean) = write { it[WALK_ESCAPE] = on }
     suspend fun setWalkToSnooze(on: Boolean) = write { it[WALK_TO_SNOOZE] = on }
     suspend fun setWalkSteps(steps: Int) = write { it[WALK_STEPS] = steps }
+    suspend fun setRaiseVolume(on: Boolean) = write { it[RAISE_VOLUME] = on }
+    suspend fun setVolumeFloor(percent: Int) = write { it[VOLUME_FLOOR] = percent }
+
+    /**
+     * The volumes the ringing alarm raised, to put back when it ends. Saved as they're raised, so that a ring the
+     * process ending cut off still puts them back (AlarmScheduler.resumeRing). Kept until [ringEnded].
+     */
+    suspend fun raisedVolumes(): List<RaisedVolume> = read()[RAISED_VOLUMES].orEmpty().mapNotNull(RaisedVolume::decode)
+
+    suspend fun saveRaisedVolumes(volumes: List<RaisedVolume>) = write { it[RAISED_VOLUMES] = volumes.map { v -> v.encode() }.toSet() }
 
     /** Puts saved video [id] in the shuffle or leaves it out; returns false if it's the last one in and can't leave. */
     suspend fun setInShuffle(id: String, on: Boolean): Boolean {
@@ -268,10 +286,11 @@ class AlarmSettingsRepository @Inject constructor(
         return id
     }
 
-    /** The ring ended with STOP or Snooze: there's nothing to resume. */
+    /** The ring ended with STOP or Snooze: there's nothing to resume, and its volumes are back. */
     suspend fun ringEnded() = write {
         it.remove(RINGING_SINCE)
         it.remove(RINGING_VIDEO)
+        it.remove(RAISED_VOLUMES)
     }
 
     /**
@@ -349,5 +368,8 @@ class AlarmSettingsRepository @Inject constructor(
         val WALK_STEPS = intPreferencesKey("walk_steps")
         val WALK_ESCAPE = booleanPreferencesKey("walk_escape")
         val WALK_TO_SNOOZE = booleanPreferencesKey("walk_to_snooze")
+        val RAISE_VOLUME = booleanPreferencesKey("raise_volume")
+        val VOLUME_FLOOR = intPreferencesKey("volume_floor")
+        val RAISED_VOLUMES = stringSetPreferencesKey("raised_volumes")
     }
 }

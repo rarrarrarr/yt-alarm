@@ -60,9 +60,17 @@ class AlarmScheduler @Inject constructor(
      * After the process ended while ringing (an app update, low memory, a reboot): if the ring was cut off
      * recently, sets an alarm for now. It rings as any alarm does, through AlarmReceiver, which Android lets
      * start the ring from the background, and replays the same video (AlarmSettingsRepository.startRing).
+     * Otherwise puts back the volumes it raised, where they're still as it left them (Volumes.putBackLater).
      */
     suspend fun resumeRing(): Boolean {
-        if (!settings.interruptedRing()) return false
+        val raised = settings.raisedVolumes() // before interruptedRing forgets them with a ring too old
+        if (!settings.interruptedRing()) {
+            if (raised.isNotEmpty()) {
+                Volumes.putBackLater(c, raised)
+                settings.ringEnded()
+            }
+            return false
+        }
         setAt(System.currentTimeMillis(), RESUME)
         return true
     }

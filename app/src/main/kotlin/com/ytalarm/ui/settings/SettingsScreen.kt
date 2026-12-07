@@ -3,7 +3,9 @@ package com.ytalarm.ui.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,13 +13,18 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -30,11 +37,12 @@ import com.ytalarm.ui.SwitchRow
 import com.ytalarm.ui.ValueRow
 import com.ytalarm.ui.NumberDialog
 import com.ytalarm.ui.Palette
+import kotlin.math.roundToInt
 
 private enum class NumberSetting { SNOOZE, STEPS }
 
 /**
- * Snooze length, walk to stop and its settings, then Offline video, from SettingsViewModel. Read again when a
+ * Snooze length, the volume, walk to stop and its settings, then Offline video, from SettingsViewModel. Read again when a
  * setting changes, after the "Physical activity" prompt, and on coming back to the screen, as after allowing
  * that permission in the phone's settings.
  */
@@ -55,6 +63,12 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
         TopBar("Settings", onBack = onBack)
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             ValueRow("Snooze length", "${s.snooze} min", onClick = { asking = NumberSetting.SNOOZE })
+            SwitchRow(
+                "Raise the volume", if (s.raiseVolume) "To at least ${s.volumeFloor}% while ringing" else "Off", s.raiseVolume,
+                onChange = vm::setRaiseVolume,
+                Modifier.padding(top = 2.dp),
+            )
+            if (s.raiseVolume) VolumeFloorRow(s.volumeFloor, onSet = vm::setVolumeFloor)
             SwitchRow(
                 "Walk to stop", if (s.walk) "On · ${s.steps} ${if (s.steps == 1) "step" else "steps"}" else "Off", s.walk,
                 onChange = { on ->
@@ -102,3 +116,29 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
         null -> {}
     }
 }
+
+/**
+ * The lowest volume, in steps of [VOLUME_STEP]%, on a slider. Saved when the slider is let go, not at each step
+ * of the drag; it shows the value being dragged meanwhile.
+ */
+@Composable
+private fun VolumeFloorRow(percent: Int, onSet: (Int) -> Unit) {
+    var dragging by remember { mutableStateOf<Int?>(null) }
+    val shown = dragging ?: percent
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Slider(
+            value = shown.toFloat(),
+            onValueChange = { dragging = (it / VOLUME_STEP).roundToInt() * VOLUME_STEP },
+            onValueChangeFinished = {
+                dragging?.let(onSet)
+                dragging = null
+            },
+            valueRange = VOLUME_STEP.toFloat()..100f,
+            steps = 100 / VOLUME_STEP - 2, // the stops between the two ends
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Lowest volume" },
+        )
+        Text("$shown%", color = Palette.TextDim, fontSize = 16.sp)
+    }
+}
+
+private const val VOLUME_STEP = 10

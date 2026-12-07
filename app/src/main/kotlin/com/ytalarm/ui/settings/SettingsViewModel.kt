@@ -27,9 +27,12 @@ import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.ytdlp.YtDlpStatus
 import com.ytalarm.ytdlp.YtDlpUpdater
 
-/** What the Settings screen shows: snooze, walk to stop and its settings, the Offline video section, the version. */
+/** What the Settings screen shows: snooze, the volume, walk to stop and its settings, the Offline video section, the version. */
 data class SettingsState(
     val snooze: Int,
+    val raiseVolume: Boolean,
+    /** The lowest volume, in percent, with [raiseVolume] on. */
+    val volumeFloor: Int,
     val walk: Boolean,
     val steps: Int,
     val walkSnooze: Boolean,
@@ -71,6 +74,8 @@ class SettingsViewModel @Inject constructor(
         val s = settings.current()
         return SettingsState(
             snooze = s.snoozeMinutes,
+            raiseVolume = s.raiseVolume,
+            volumeFloor = s.volumeFloor,
             walk = s.walkToStop,
             steps = s.walkSteps,
             walkSnooze = s.walkToSnooze,
@@ -87,6 +92,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setSnoozeMinutes(minutes: Int) = change { settings.setSnoozeMinutes(minutes) }
+    fun setRaiseVolume(on: Boolean) = change { settings.setRaiseVolume(on) }
+    fun setVolumeFloor(percent: Int) = change { settings.setVolumeFloor(percent) }
     fun setWalkSteps(steps: Int) = change { settings.setWalkSteps(steps) }
     fun setWalkToSnooze(on: Boolean) = change { settings.setWalkToSnooze(on) }
     fun setWalkEscape(on: Boolean) = change { settings.setWalkEscape(on) }

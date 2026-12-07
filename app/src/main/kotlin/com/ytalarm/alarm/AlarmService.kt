@@ -65,8 +65,8 @@ class AlarmService : Service() {
     // When the tone last started (elapsedRealtime), while it's on.
     private var toneSince: Long? = null
     private var focus: AudioFocusRequest? = null
-    // Volumes raised while ringing, by stream, to put back on STOP.
-    private val savedVolumes = mutableMapOf<Int, Int>()
+    // Volumes raised while ringing, to put back on STOP. Also saved in the settings (see raiseVolumes).
+    private var raisedVolumes = emptyList<RaisedVolume>()
     private var startedAt = 0L
     private var stopped = false
     // Walk to stop: the steps needed (0 when it's off, set when the alarm begins) and walked so far.
@@ -165,8 +165,6 @@ class AlarmService : Service() {
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
         getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
-        raiseVolume(AudioManager.STREAM_MUSIC) // the video
-        raiseVolume(AudioManager.STREAM_ALARM) // the tone: a low alarm volume would make it too quiet to wake you
         takeAudioFocus()
         playerFailed = false
         handler.post(watchdog)
@@ -176,6 +174,7 @@ class AlarmService : Service() {
             // before startRing, rather than in AlarmReceiver, which would race the service to it.
             settings.snoozeRang()
             val s = settings.current()
+            raiseVolumes(s)
             val video = settings.startRing()
             // Stopped while startRing was saving: its record of the ring would outlive the ring.
             if (!stopped) ready(s, video) else settings.ringEnded()
@@ -293,13 +292,8 @@ class AlarmService : Service() {
         val am = getSystemService(AudioManager::class.java)
         focus?.let { am.abandonAudioFocusRequest(it) }
         focus = null
-        for ((stream, volume) in savedVolumes) {
-            try {
-                am.setStreamVolume(stream, volume, 0)
-            } catch (_: SecurityException) {
-            }
-        }
-        savedVolumes.clear()
+        Volumes.putBack(this, raisedVolumes)
+        raisedVolumes = emptyList()
         if (instance === this) instance = null
         publish()
         // AndRemoveTask: also takes the ring screen's card out of Recent apps.
@@ -367,19 +361,22 @@ class AlarmService : Service() {
     private fun headphonesConnected(): Boolean =
         getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADPHONES }
 
-    /** Raises a stream to at least 80% for the length of the alarm; a louder setting is left alone. */
-    private fun raiseVolume(stream: Int) {
-        val am = getSystemService(AudioManager::class.java)
-        val now = am.getStreamVolume(stream)
-        val target = AlarmRules.raisedVolume(now, am.getStreamMaxVolume(stream))
-        if (target != null) {
-            try {
-                am.setStreamVolume(stream, target, 0)
-                savedVolumes[stream] = now
-            } catch (_: SecurityException) {
-                // Do Not Disturb can refuse volume changes. For media the tone covers it (mediaMuted).
-            }
-        }
+    /**
+     * With "Raise the volume" on, raises the media volume (the streamed video) and the alarm volume (the tone, a
+     * saved video) to at least its minimum for the length of the alarm: a low volume would be too quiet to wake
+     * you. A louder setting is left alone. What it changes is saved before it changes it, so that should the
+     * process end mid-ring they're put back all the same (AlarmScheduler.resumeRing); a ring resumed after that
+     * keeps the volumes it had saved.
+     */
+    private suspend fun raiseVolumes(s: AlarmSettings) {
+        val raised = Volumes.plan(this, s.volumeFloor.takeIf { s.raiseVolume }, settings.raisedVolumes())
+        // Stopped already: what a ring cut off had raised goes back now (begin's ringEnded forgets the record).
+        if (stopped) return Volumes.putBack(this, raised)
+        if (raised.isEmpty()) return
+        settings.saveRaisedVolumes(raised)
+        if (stopped) return Volumes.putBack(this, raised)
+        Volumes.raise(this, raised)
+        raisedVolumes = raised
     }
 
     /** Pauses whatever else is playing (the video you fell asleep to) so the alarm is heard over it. */

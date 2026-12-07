@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -60,6 +62,18 @@ class SettingsScreenTest {
     private fun show() {
         val vm = SettingsViewModel(app as Application, Dispatchers.Main, settings, library, downloads, ytDlp)
         compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}, vm = vm) } }
+    }
+
+    @Test fun raiseVolumeOnByDefaultWithItsMinimum() {
+        show()
+        compose.onNodeWithText("To at least 80% while ringing").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Lowest volume").performSemanticsAction(SemanticsActions.SetProgress) { it(50f) }
+        assertEquals(50, settings.now().volumeFloor)
+        compose.onNodeWithText("To at least 50% while ringing").assertIsDisplayed()
+
+        compose.onNodeWithText("Raise the volume").performClick()
+        assertFalse(settings.now().raiseVolume)
+        compose.onNodeWithContentDescription("Lowest volume").assertDoesNotExist()
     }
 
     @Test fun walkToStopShowsItsSettingsWhileOn() {

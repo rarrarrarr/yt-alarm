@@ -44,6 +44,8 @@ import com.ytalarm.ui.ring.RingActivity
 import com.ytalarm.hiltFor
 import com.ytalarm.awaitAppWork
 import com.ytalarm.now
+import com.ytalarm.editSaved
+import androidx.datastore.preferences.core.longPreferencesKey
 
 /**
  * The ringing alarm, run by Robolectric: the service, its watchdog on the (simulated) clock, the ring
@@ -56,6 +58,7 @@ import com.ytalarm.now
 class AlarmServiceTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var scheduler: AlarmScheduler
     // Finds the ring screen's Compose buttons, in whichever activity shows them.
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -138,6 +141,64 @@ class AlarmServiceTest {
         audio.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
         ring().stopAlarm()
         assertEquals(max, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+    }
+
+    @Test fun raiseVolumeOffLeavesThemAlone() {
+        runBlocking { settings.setRaiseVolume(false) }
+        ring()
+        assertEquals(2, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertEquals(3, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertTrue(runBlocking { settings.raisedVolumes() }.isEmpty())
+    }
+
+    @Test fun raisesToTheChosenMinimum() {
+        runBlocking { settings.setVolumeFloor(50) }
+        val s = ring()
+        val (now, max) = volume(AudioManager.STREAM_ALARM)
+        assertEquals(AlarmRules.raisedVolume(2, max, 50), now)
+        s.stopAlarm()
+        assertEquals(2, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+    }
+
+    @Test fun raisedVolumesAreSavedUntilStop() {
+        val s = ring()
+        val saved = runBlocking { settings.raisedVolumes() }
+        assertEquals(setOf(AudioManager.STREAM_ALARM to 2, AudioManager.STREAM_MUSIC to 3), saved.map { it.stream to it.from }.toSet())
+        s.stopAlarm()
+        awaitAppWork()
+        assertTrue(runBlocking { settings.raisedVolumes() }.isEmpty())
+    }
+
+    /** A ring the process ending cut off, [ago] ms ago, having raised the alarm volume from 2 to [to]. */
+    private fun cutOffRing(ago: Long, to: Int) {
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, to, 0)
+        settings.editSaved { it[longPreferencesKey("ringing_since")] = System.currentTimeMillis() - ago }
+        runBlocking { settings.saveRaisedVolumes(listOf(RaisedVolume(AudioManager.STREAM_ALARM, 2, to))) }
+    }
+
+    @Test fun resumedRingPutsBackTheFirstVolume() {
+        val (_, max) = volume(AudioManager.STREAM_ALARM)
+        cutOffRing(ago = 60_000L, to = max - 1)
+        val s = ring() // resumed: the volume is up already, but 2 is still the one to go back to
+        s.stopAlarm()
+        assertEquals(2, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+    }
+
+    @Test fun ringCutOffLongAgoPutsBackItsVolume() {
+        val (_, max) = volume(AudioManager.STREAM_ALARM)
+        cutOffRing(ago = AlarmRules.RESUME_MS, to = max - 1)
+        assertFalse(runBlocking { scheduler.resumeRing() })
+        assertEquals(2, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertTrue(runBlocking { settings.raisedVolumes() }.isEmpty())
+    }
+
+    @Test fun ringCutOffLongAgoLeavesAVolumeChangedSince() {
+        val (_, max) = volume(AudioManager.STREAM_ALARM)
+        cutOffRing(ago = AlarmRules.RESUME_MS, to = max - 1)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 5, 0) // the user's, since
+        runBlocking { scheduler.resumeRing() }
+        assertEquals(5, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertTrue(runBlocking { settings.raisedVolumes() }.isEmpty())
     }
 
     @Test fun startingRemovesFallbackBanner() {

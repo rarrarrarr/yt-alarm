@@ -70,9 +70,32 @@ object AlarmRules {
     fun stepsLeft(needed: Int, taken: Int, ringingMs: Long, escape: Boolean): Int =
         if (escape && ringingMs >= WALK_ESCAPE_MS) 0 else maxOf(0, needed - taken)
 
-    /** The volume to raise a stream to so it's at least 80% of max, or null if it already is. */
-    fun raisedVolume(current: Int, max: Int): Int? {
-        val target = (max * 4 + 4) / 5 // 80% rounded up: 6 of 7, 12 of 15
+    /**
+     * The volume to raise a stream to so it's at least [percent] of max, or null if it already is: a minimum,
+     * so a louder setting is never turned down.
+     */
+    fun raisedVolume(current: Int, max: Int, percent: Int): Int? {
+        val target = (max * percent + 99) / 100 // rounded up: 80% of 7 is 6, of 15 is 12
         return if (current < target) target else null
+    }
+
+    /**
+     * Whether a volume raised for a ring the process ending cut off ([raised], once [from], set to [to]) is put
+     * back long after, now at [current]: only if it's still what the ring set. Changed since, it's the user's.
+     */
+    fun restoreLater(raised: RaisedVolume, current: Int) = current == raised.to
+}
+
+/** A stream's volume the alarm raised while ringing: from [from] to [to]. Saved, so a ring cut off still puts it back. */
+data class RaisedVolume(val stream: Int, val from: Int, val to: Int) {
+    /** As saved in the settings. */
+    fun encode() = "$stream:$from:$to"
+
+    companion object {
+        /** One [encode] made; null if it isn't one. */
+        fun decode(s: String): RaisedVolume? {
+            val (stream, from, to) = s.split(":").takeIf { it.size == 3 }?.map { it.toIntOrNull() ?: return null } ?: return null
+            return RaisedVolume(stream, from, to)
+        }
     }
 }
