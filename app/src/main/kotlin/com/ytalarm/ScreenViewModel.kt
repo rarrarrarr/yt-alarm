@@ -4,12 +4,15 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
@@ -28,9 +31,12 @@ fun appChanges(c: Context): Flow<Unit> =
  * nothing announces (a permission changed in the phone's settings). It's watched only while a screen collects
  * it (collectAsStateWithLifecycle), and read again when one starts to.
  *
- * Reads run on the main thread, as the screens' reads did before there were ViewModels.
+ * The first read, when the state is first asked for, runs on the main thread, so the screen's first frame has
+ * its state. Every later one runs on [io]. Tests pass Dispatchers.Main, so that Compose's idling waits for them.
+ * read() must therefore be safe off the main thread: SharedPreferences and VideoLibrary are, and a
+ * SavedStateHandle is read through its getStateFlow.
  */
-abstract class ScreenViewModel<S>(app: Application) : AndroidViewModel(app) {
+abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDispatcher = Dispatchers.IO) : AndroidViewModel(app) {
     /**
      * Each subclass has a Factory that passes the Application from the screen's CreationExtras. Not the default
      * factory: for a constructor taking only an Application it uses AndroidViewModelFactory.getInstance, which
@@ -48,6 +54,7 @@ abstract class ScreenViewModel<S>(app: Application) : AndroidViewModel(app) {
         merge(refreshes, appChanges(app))
             .onStart { emit(Unit) }
             .map { read() }
+            .flowOn(io)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), read())
     }
 

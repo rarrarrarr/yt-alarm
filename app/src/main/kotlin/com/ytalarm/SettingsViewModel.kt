@@ -9,6 +9,8 @@ import android.hardware.SensorManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 /** What the Settings screen shows: snooze, walk to stop and its settings, the Offline video section, the version. */
 data class SettingsState(
@@ -28,7 +30,7 @@ data class SettingsState(
  * then follows (appChanges). Answering the "Physical activity" prompt changes no setting, so the screen calls
  * [refresh] after it.
  */
-class SettingsViewModel(app: Application) : ScreenViewModel<SettingsState>(app) {
+class SettingsViewModel(app: Application, io: CoroutineDispatcher = Dispatchers.IO) : ScreenViewModel<SettingsState>(app, io) {
     val progress = downloadProgress()
 
     override fun read() = SettingsState(

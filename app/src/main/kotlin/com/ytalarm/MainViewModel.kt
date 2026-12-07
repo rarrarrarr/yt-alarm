@@ -15,6 +15,8 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 /** What the main screen shows: the time, the alarm, any permission problem, the video card and the picker. */
 data class MainState(
@@ -40,11 +42,18 @@ class MainViewModel(
     app: Application,
     private val saved: SavedStateHandle,
     private val now: () -> Long = System::currentTimeMillis,
-) : ScreenViewModel<MainState>(app) {
+    io: CoroutineDispatcher = Dispatchers.IO,
+) : ScreenViewModel<MainState>(app, io) {
     val progress = downloadProgress()
 
-    private fun hour(): Int = saved[HOUR] ?: AlarmScheduler.hour(app)
-    private fun minute(): Int = saved[MINUTE] ?: AlarmScheduler.minute(app)
+    // Read through StateFlows: read() runs off the main thread, and a SavedStateHandle's own map isn't safe there.
+    private val savedHour = saved.getStateFlow<Int?>(HOUR, null)
+    private val savedMinute = saved.getStateFlow<Int?>(MINUTE, null)
+    private val savedMessage = saved.getStateFlow<String?>(MESSAGE, null)
+    private val savedMessageUntil = saved.getStateFlow(MESSAGE_UNTIL, 0L)
+
+    private fun hour(): Int = savedHour.value ?: AlarmScheduler.hour(app)
+    private fun minute(): Int = savedMinute.value ?: AlarmScheduler.minute(app)
 
     override fun read(): MainState {
         val entries = VideoLibrary.all(app)
@@ -60,7 +69,7 @@ class MainViewModel(
     }
 
     /** The last button's message, until the time of the alarm it set: after that it'd be out of date. */
-    private fun message(): String? = saved.get<String>(MESSAGE)?.takeIf { now() < (saved[MESSAGE_UNTIL] ?: 0L) }
+    private fun message(): String? = savedMessage.value?.takeIf { now() < savedMessageUntil.value }
 
     private fun showMessage(text: String?, until: Long = 0L) {
         saved[MESSAGE] = text

@@ -30,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 
 /** The main screen, its wake-up video card and the picker sheet, in Robolectric. */
@@ -43,7 +44,11 @@ class MainScreenTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
     }
 
-    private fun show() = compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}) } }
+    // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
+    private fun show() {
+        val vm = MainViewModel(app as Application, SavedStateHandle(), io = Dispatchers.Main)
+        compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
+    }
 
     @Test fun setAlarmTurnOffAndTest() {
         show()
@@ -64,7 +69,7 @@ class MainScreenTest {
     @Test fun testMessageGoesOnceTheTestAlarmHasRung() {
         AlarmScheduler.enable(app, 6, 45)
         var clock = System.currentTimeMillis()
-        val vm = MainViewModel(app as Application, SavedStateHandle(), now = { clock })
+        val vm = MainViewModel(app as Application, SavedStateHandle(), now = { clock }, io = Dispatchers.Main)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()

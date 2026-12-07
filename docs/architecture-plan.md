@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Nothing here is built yet.
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Step 1 is built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -15,7 +15,7 @@ yt-alarm wasn't started that way, but most of it is now in place:
 | WorkManager's Flow API | Done (`Downloads.progress`) |
 | R8 on for release | Done (e1aef34) |
 | Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
-| Screen reads off the main thread | **To do**: step 1 |
+| Screen reads off the main thread | Done: step 1 |
 | DataStore instead of SharedPreferences | **To do**: steps 2 and 3 |
 | Hilt with KSP | **To do**: step 4 |
 
@@ -72,10 +72,18 @@ the factories.
 The action methods (`setAlarm`, `pick`, `addVideo`, …) still write synchronously on the main thread until
 step 3. They're quick writes, and step 3 makes them suspend.
 
+**`MainViewModel` reads its `SavedStateHandle` through `getStateFlow`** (time picked, message and its end).
+Its own map isn't safe to read off the main thread while the buttons write it; a StateFlow's `value` is.
+
 **Thumbnails** already decode on `Dispatchers.IO` (`Thumbnail` in Components.kt). Leave them.
 
 Check: turn on StrictMode's disk-read detection in debug builds for a session and use every screen.
 Afterwards, only the opening read should be reported.
+
+Result (2026-12-06, emulator): every `read()` report came from the opening read. The rest were
+`appChanges()` opening the two SharedPreferences files when a screen opens (steps 2 and 3 remove them), and
+writes and reads outside `read()`: `MainActivity.onResume`, `BootReceiver`, the buttons and toggles
+(step 3).
 
 ## 2. yt-dlp status to DataStore
 
@@ -218,4 +226,6 @@ Before installing on the phone: install as an update over the current release, o
 
 ## Status
 
-Nothing built yet.
+- Step 1: built. `gradlew test`, lint, the device tests and the release smoke test pass, and StrictMode
+  checked as above.
+- Steps 2 to 4: not started.

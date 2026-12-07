@@ -1,5 +1,6 @@
 package com.ytalarm
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -31,7 +33,11 @@ class SettingsScreenTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
     }
 
-    private fun show() = compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}) } }
+    // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
+    private fun show() {
+        val vm = SettingsViewModel(app as Application, io = Dispatchers.Main)
+        compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}, vm = vm) } }
+    }
 
     @Test fun walkToStopShowsItsSettingsWhileOn() {
         show()
