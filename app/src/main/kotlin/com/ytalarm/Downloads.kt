@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import androidx.hilt.work.HiltWorker
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import android.content.pm.ServiceInfo
 import android.os.UserManager
 import androidx.work.Constraints
@@ -51,10 +54,6 @@ object Downloads {
             }.toMap()
         }.distinctUntilChanged()
     }
-
-    /** Makes the downloader and updater for the job; tests swap in fakes. */
-    internal var makeDownloader: (Context) -> Downloader = ::YtDlpDownloader
-    internal var makeUpdates: (Context) -> YtDlpUpdates = { YtDlpUpdater(it) }
 
     fun videoFormat(height: Int) =
         "bv*[height<=$height][vcodec^=avc1]/bv*[height<=$height][ext=mp4]/bv*[height<=$height]"
@@ -242,8 +241,13 @@ object Downloads {
  * long as the video needs. Its progress goes to WorkManager (setProgress), where the screens watch it
  * (Downloads.progress), and to the notification.
  */
-class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    private val downloader = Downloads.makeDownloader(context)
+@HiltWorker
+class DownloadWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val downloader: Downloader,
+    private val updates: YtDlpUpdates,
+) : CoroutineWorker(context, params) {
     private val id = inputData.getString(ID).orEmpty()
 
     override suspend fun doWork(): Result {
@@ -276,7 +280,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
             val quality = AlarmScheduler.settings(c).quality
             val outcome = withContext(Dispatchers.IO) {
-                Downloads.save(c, id, downloader, Downloads.makeUpdates(c), quality, ::isStopped) {
+                Downloads.save(c, id, downloader, updates, quality, ::isStopped) {
                     percent.value = it
                 }
             }

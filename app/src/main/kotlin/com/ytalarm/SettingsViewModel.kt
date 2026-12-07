@@ -6,12 +6,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -21,6 +18,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import javax.inject.Inject
 
 /** What the Settings screen shows: snooze, walk to stop and its settings, the Offline video section, the version. */
 data class SettingsState(
@@ -40,7 +38,11 @@ data class SettingsState(
  * then follows (appChanges). Answering the "Physical activity" prompt changes no setting, so the screen calls
  * [refresh] after it.
  */
-class SettingsViewModel(app: Application, io: CoroutineDispatcher = Dispatchers.IO) : ScreenViewModel<SettingsState>(app, io) {
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    app: Application,
+    @IoDispatcher io: CoroutineDispatcher,
+) : ScreenViewModel<SettingsState>(app, io) {
     val progress = downloadProgress()
 
     /**
@@ -101,11 +103,6 @@ class SettingsViewModel(app: Application, io: CoroutineDispatcher = Dispatchers.
 
     fun retry(id: String) = change { Downloads.retry(app, id) }
     fun delete(id: String) = change { Downloads.delete(app, id) }
-
-    companion object {
-        /** Makes it with the screen's Application (see ScreenViewModel.app). */
-        val Factory = viewModelFactory { initializer { SettingsViewModel(this[APPLICATION_KEY]!!) } }
-    }
 }
 
 /** The version name the build gave the app (app/build.gradle.kts): its commit, so a build can be traced. */

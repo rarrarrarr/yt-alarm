@@ -2,15 +2,14 @@ package com.ytalarm
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 import kotlinx.coroutines.flow.stateIn
 
 /** What the ring screen shows: the service's ring state (AlarmService.ring) and the snooze length. */
@@ -20,7 +19,8 @@ data class RingScreenState(val ring: AlarmService.Companion.RingState = AlarmSer
  * The ring screen's state and its buttons. The alarm itself is AlarmService's; this only follows it. The video
  * (player view or WebView) stays with RingActivity: a view mustn't outlive its activity, and a ViewModel can.
  */
-class RingViewModel(app: Application) : AndroidViewModel(app) {
+@HiltViewModel
+class RingViewModel @Inject constructor(app: Application) : AndroidViewModel(app) {
     // The snooze length the ring started with (AlarmService.ringSettings), or else read here: it can't change while
     // the alarm rings. 0 until known; the Snooze button is off until the ring is ready anyway.
     private val snoozeMinutes = MutableStateFlow(AlarmService.instance?.ringSettings?.snoozeMinutes ?: 0)
@@ -47,10 +47,5 @@ class RingViewModel(app: Application) : AndroidViewModel(app) {
         if (AlarmService.instance?.snoozeAllowed == false) return false
         AlarmService.snooze(getApplication())
         return true
-    }
-
-    companion object {
-        /** Makes it with the screen's Application (see ScreenViewModel.app). */
-        val Factory = viewModelFactory { initializer { RingViewModel(this[APPLICATION_KEY]!!) } }
     }
 }

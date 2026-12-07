@@ -49,7 +49,7 @@ class MainScreenTest {
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
-        val vm = MainViewModel(app as Application, SavedStateHandle(), io = Dispatchers.Main)
+        val vm = MainViewModel(app as Application, SavedStateHandle(), System::currentTimeMillis, Dispatchers.Main)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
     }
 
@@ -72,7 +72,7 @@ class MainScreenTest {
     @Test fun testMessageGoesOnceTheTestAlarmHasRung() {
         runBlocking { AlarmScheduler.enable(app, 6, 45) }
         var clock = System.currentTimeMillis()
-        val vm = MainViewModel(app as Application, SavedStateHandle(), now = { clock }, io = Dispatchers.Main)
+        val vm = MainViewModel(app as Application, SavedStateHandle(), { clock }, Dispatchers.Main)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()

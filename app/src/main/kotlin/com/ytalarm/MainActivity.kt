@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import dagger.hilt.android.AndroidEntryPoint
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
@@ -58,8 +59,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
  * video card, Set alarm, Turn off, Test in 10 s, Settings, and a line saying what the alarm will do.
  */
 @Composable
-fun MainScreen(openSettings: () -> Unit, vm: MainViewModel = viewModel(factory = MainViewModel.Factory)) {
+fun MainScreen(openSettings: () -> Unit, vm: MainViewModel = hiltViewModel()) {
     // Read again when a setting changes (the buttons here, a snooze, the alarm moving to the next day), and
     // the permissions each time the screen comes back (from the phone's settings, after Fix).
     val s by vm.state.collectAsStateWithLifecycle()

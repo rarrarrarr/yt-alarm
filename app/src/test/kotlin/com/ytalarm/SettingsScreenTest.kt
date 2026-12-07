@@ -38,7 +38,7 @@ class SettingsScreenTest {
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
-        val vm = SettingsViewModel(app as Application, io = Dispatchers.Main)
+        val vm = SettingsViewModel(app as Application, Dispatchers.Main)
         compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}, vm = vm) } }
     }
 

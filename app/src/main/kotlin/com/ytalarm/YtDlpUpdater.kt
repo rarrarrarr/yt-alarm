@@ -1,6 +1,9 @@
 package com.ytalarm
 
 import android.content.Context
+import androidx.hilt.work.HiltWorker
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.SharedPreferencesMigration
@@ -330,11 +333,16 @@ class YtDlpUpdater(
  * Runs daily but checks GitHub only once a week: a periodic job's own interval would restart from each
  * reschedule (an app update), so the last check time decides.
  */
-class YtDlpCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+@HiltWorker
+class YtDlpCheckWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val updates: YtDlpUpdates,
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val c = applicationContext
         if (System.currentTimeMillis() - YtDlpUpdater.status(c).first().checkedAt >= YtDlpUpdater.WEEK_MS) {
-            Downloads.makeUpdates(c).update(YtDlpChannel.STABLE)
+            updates.update(YtDlpChannel.STABLE)
         }
         return Result.success()
     }

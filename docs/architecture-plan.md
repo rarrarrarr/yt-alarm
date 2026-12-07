@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2 and 3 are built; see "Status".
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2, 3 and 4a are built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -17,7 +17,7 @@ yt-alarm wasn't started that way, but most of it is now in place:
 | Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
 | Screen reads off the main thread | Done: step 1 |
 | DataStore instead of SharedPreferences | Done: steps 2 and 3. One blocking read is left, on purpose: a screen's first frame |
-| Hilt with KSP | **To do**: step 4 |
+| Hilt with KSP | Set up (step 4a); the objects becoming injected classes: **to do**, step 4b |
 
 ## Where we are
 
@@ -293,6 +293,31 @@ before the phone's next morning alarm, not after.
 
 ## 4. Hilt with KSP
 
+Chosen 2026-12-07, for the habits and for code that's easier to test (see "Decisions"). Split in two, each its
+own commit:
+
+- **4a. The setup** (built): the plugins, the app, the workers, the activities and the ViewModels. The
+  `object`s stay as they are.
+- **4b. The objects** become injected `@Singleton` classes, and their callers take them injected.
+
+### As built (4a)
+
+- **Versions**, looked up 2026-12-07: Hilt 2.61, KSP 2.3.15, androidx.hilt 1.4.0. Both work with AGP 9.5.2's
+  built-in Kotlin: Hilt's plugin supports AGP 9 from 2.59, and KSP fixed built-in Kotlin in 2.3.6 and 2.3.10.
+  KSP's version no longer follows Kotlin's (since 2.3).
+- **`App`** is `@HiltAndroidApp`. WorkManager still starts on demand, now with `HiltWorkerFactory`.
+- **`AppModule`** (AppModule.kt): the IO dispatcher (`@IoDispatcher`), the clock (`WallClock`), and the
+  downloader and updater, which replace `Downloads.makeDownloader` and `makeUpdates`.
+- **The workers** are `@HiltWorker`, given the downloader and updater. `DownloadWorkerTest` makes the worker
+  with a `WorkerFactory` that passes fakes.
+- **The ViewModels** are `@HiltViewModel` with `@Inject` constructors, so the hand-written factories are gone.
+  The screens get them with `hiltViewModel()`, and the activities are `@AndroidEntryPoint`. The screen tests
+  still make their ViewModel by hand, with `Dispatchers.Main` and their own clock.
+- **Robolectric** runs the real `App`, so `AlarmServiceTest`'s ring screen gets its ViewModel from the real
+  component. No `@HiltAndroidTest` is needed until a test has to replace something injected.
+
+### The plan
+
 - **Plugins:** Hilt's Gradle plugin and KSP (`com.google.devtools.ksp`), at the latest stable versions,
   looked up when built, in `gradle/libs.versions.toml`.
   - **Check first** that they work with AGP 9.5's built-in Kotlin (2.2.10). KSP's version has to match
@@ -326,7 +351,8 @@ These are recommendations; the choice is yours:
 - **Do step 4 at all?** For an app with three screens and no modules, Hilt mostly replaces three small
   factories and two test seams. In exchange the build gets slower (KSP), and Robolectric tests of entry
   points need Hilt's test setup. Recommended: do steps 1 to 3, then decide. Hilt pays off if the app gains
-  more screens, modules or swappable parts.
+  more screens, modules or swappable parts. **Decided 2026-12-07: do it**, to build the habits, and for code
+  that's easier to test.
 - **Step 3: one `AlarmSettings` flow, or a flow per setting?** Recommended: one data class. Screens and the
   service need several settings together, and DataStore sends the whole file on each change anyway.
 - **Proto DataStore instead of Preferences?** It's typed, but it needs a schema and the protobuf plugin. Not
@@ -354,4 +380,8 @@ Before installing on the phone: install as an update over the current release, o
 - Step 3b: built and checked (see "As built (3b)").
 - Step 3c: built (see "As built (3c)"). `gradlew test`, lint, the device tests, `reboot-test.sh --pin` and the
   release smoke test pass. The settings file is unchanged from 3a, so no update test was needed.
-- Step 4: not started.
+- Step 4a: built. `gradlew test`, lint, the device tests, `reboot-test.sh --pin` and the release smoke test
+  pass: Hilt starts before the first unlock, and R8 keeps what it needs (a download ran, so `HiltWorkerFactory`
+  made the worker). `timeZoneChangeMovesDailyAlarm` failed once in the full device run (the alarm didn't move
+  within 10 s) and passed in three runs after; 4a doesn't touch the receivers. Watch it.
+- Step 4b: not started.

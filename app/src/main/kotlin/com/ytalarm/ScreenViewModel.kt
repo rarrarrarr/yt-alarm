@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,12 +36,8 @@ fun appChanges(c: Context): Flow<Unit> = merge(VideoLibrary.changes.drop(1).map 
  * and wait for the settings' reads too (Stores.busy). read() must be safe off the main thread: VideoLibrary is,
  * AlarmScheduler suspends onto IO itself, and a SavedStateHandle is read through a StateFlow's value.
  */
-abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDispatcher = Dispatchers.IO) : AndroidViewModel(app) {
-    /**
-     * Each subclass has a Factory that passes the Application from the screen's CreationExtras. Not the default
-     * factory: for a constructor taking only an Application it uses AndroidViewModelFactory.getInstance, which
-     * keeps the first Application it's given for good, and Robolectric gives each test a new one.
-     */
+abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDispatcher) : AndroidViewModel(app) {
+    /** Hilt makes each subclass (@HiltViewModel) with the app's Application; tests make them by hand. */
     protected val app: Application get() = getApplication()
 
     /** What the screen shows, read in one go. */

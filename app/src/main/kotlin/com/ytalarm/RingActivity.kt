@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import dagger.hilt.android.AndroidEntryPoint
 import android.os.UserManager
 import android.view.View
 import android.view.WindowManager
@@ -45,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.first
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
  * The activity makes the player view or WebView and runs its lifecycle; RingScreen (Compose) only lays it
  * out with the buttons, whose state and clicks are RingViewModel's.
  */
+@AndroidEntryPoint
 class RingActivity : ComponentActivity() {
     private var web: WebView? = null
     private var playerView: PlayerView? = null
@@ -225,7 +227,7 @@ class RingActivity : ComponentActivity() {
  * and STOP. [onDone] closes the screen once one of them has ended the alarm.
  */
 @Composable
-fun RingScreen(content: View?, onDone: () -> Unit, vm: RingViewModel = viewModel(factory = RingViewModel.Factory)) {
+fun RingScreen(content: View?, onDone: () -> Unit, vm: RingViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     RingScreen(
         content, s,

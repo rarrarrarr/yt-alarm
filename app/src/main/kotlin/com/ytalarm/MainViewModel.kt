@@ -11,14 +11,11 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /** What the main screen shows: the time, the alarm, any permission problem, the video card and the picker. */
 data class MainState(
@@ -40,11 +37,12 @@ data class MainState(
  * The main screen's state and what its buttons, the video card and the picker do. The time picked and the
  * last button's message are kept in [saved], so they outlast the app being closed in the background.
  */
-class MainViewModel(
+@HiltViewModel
+class MainViewModel @Inject constructor(
     app: Application,
     private val saved: SavedStateHandle,
-    private val now: () -> Long = System::currentTimeMillis,
-    io: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: WallClock,
+    @IoDispatcher io: CoroutineDispatcher,
 ) : ScreenViewModel<MainState>(app, io) {
     val progress = downloadProgress()
 
@@ -69,7 +67,7 @@ class MainViewModel(
     }
 
     /** The last button's message, until the time of the alarm it set: after that it'd be out of date. */
-    private fun message(): String? = savedMessage.value?.takeIf { now() < savedMessageUntil.value }
+    private fun message(): String? = savedMessage.value?.takeIf { clock.now() < savedMessageUntil.value }
 
     private fun showMessage(text: String?, until: Long = 0L) {
         saved[MESSAGE] = text
@@ -111,7 +109,7 @@ class MainViewModel(
         AlarmScheduler.testIn(app, TEST_SECONDS)
         showMessage(
             "Test alarm in $TEST_SECONDS seconds. Lock the screen, or open a video and leave it playing.",
-            until = now() + TEST_SECONDS * 1000L,
+            until = clock.now() + TEST_SECONDS * 1000L,
         )
         refresh()
     }
@@ -163,9 +161,6 @@ class MainViewModel(
         private const val MESSAGE = "message"
         private const val MESSAGE_UNTIL = "message_until"
         private const val TEST_SECONDS = 10
-
-        /** Makes it with the screen's Application (see ScreenViewModel.app) and its saved state. */
-        val Factory = viewModelFactory { initializer { MainViewModel(this[APPLICATION_KEY]!!, createSavedStateHandle()) } }
     }
 }
 

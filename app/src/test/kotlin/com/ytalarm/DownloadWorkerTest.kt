@@ -1,9 +1,12 @@
 package com.ytalarm
 
 import android.app.Application
+import android.content.Context
 import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.ProgressUpdater
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import com.ytalarm.VideoLibrary.State
@@ -47,23 +50,28 @@ class DownloadWorkerTest {
         override fun cancel(id: String) {}
     }
 
+    // The channels the fake updater has something newer in.
+    private var newer = emptySet<YtDlpChannel>()
+
+    private val updates = object : YtDlpUpdates {
+        override suspend fun update(channel: YtDlpChannel) = (channel in newer).also { asked += channel }
+    }
+
     private fun useFakes(newer: Set<YtDlpChannel> = emptySet()) {
-        Downloads.makeDownloader = { fake }
-        Downloads.makeUpdates = {
-            object : YtDlpUpdates {
-                override suspend fun update(channel: YtDlpChannel) = (channel in newer).also { asked += channel }
-            }
-        }
+        this.newer = newer
     }
 
     @After fun cleanUp() {
-        Downloads.makeDownloader = ::YtDlpDownloader
-        Downloads.makeUpdates = { YtDlpUpdater(it) }
         File(app.createDeviceProtectedStorageContext().filesDir, "videos").deleteRecursively()
     }
 
     private fun run(): ListenableWorker.Result = runBlocking {
         TestListenableWorkerBuilder<DownloadWorker>(app)
+            // As Hilt makes it (HiltWorkerFactory), with the fakes in place of what it injects.
+            .setWorkerFactory(object : WorkerFactory() {
+                override fun createWorker(c: Context, name: String, params: WorkerParameters) =
+                    DownloadWorker(c, params, fake, updates)
+            })
             .setInputData(workDataOf(DownloadWorker.ID to id))
             .setProgressUpdater(ProgressUpdater { _, _, data -> sent += data; Futures.immediateFuture(null) })
             .build()

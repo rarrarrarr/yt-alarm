@@ -2,20 +2,31 @@ package com.ytalarm
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
- * Starts WorkManager on demand, the first time Downloads uses it, rather than with the app (the
- * manifest turns its automatic start off). The process may start before the phone's first unlock
- * after a restart, to ring the alarm, and WorkManager can't open its records then.
+ * The app, and Hilt's root (@HiltAndroidApp): what's injected lives as long as it does (docs/architecture-plan.md,
+ * step 4). Making it touches no storage, so the process can start before the phone's first unlock after a
+ * restart, to ring the alarm.
+ *
+ * Starts WorkManager on demand, the first time Downloads uses it, rather than with the app (the manifest turns
+ * its automatic start off): WorkManager can't open its records before the first unlock. Hilt makes the workers
+ * (@HiltWorker), with what they need injected.
  */
+@HiltAndroidApp
 class App : Application(), Configuration.Provider {
-    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
+    @Inject lateinit var workerFactory: HiltWorkerFactory
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 }
 
 /**
