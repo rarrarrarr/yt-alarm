@@ -1,0 +1,221 @@
+# The rest of the architecture move
+
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Nothing here is built yet.
+
+The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
+collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
+SharedPreferences; no polling or `LiveData`; Hilt with KSP for dependency injection; R8 on for release.
+yt-alarm wasn't started that way, but most of it is now in place:
+
+| Item | State |
+|---|---|
+| ViewModel per screen, `StateFlow`, `collectAsStateWithLifecycle()` | Done (7ff4bfa): MainViewModel, SettingsViewModel, RingViewModel |
+| Events go up as ViewModel calls | Done (7ff4bfa) |
+| No polling, no LiveData | Done (docs/flows-plan.md) |
+| WorkManager's Flow API | Done (`Downloads.progress`) |
+| R8 on for release | Done (e1aef34) |
+| Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
+| Screen reads off the main thread | **To do**: step 1 |
+| DataStore instead of SharedPreferences | **To do**: steps 2 and 3 |
+| Hilt with KSP | **To do**: step 4 |
+
+## Where we are
+
+- **Settings live in two SharedPreferences files.**
+  - `alarm` is in device-protected storage (`AlarmScheduler.prefs`), so the alarm can be set and ring after a
+    restart before the first unlock. It's read about 35 times in `AlarmScheduler`, and through it by
+    `AlarmService`, the receivers, `Downloads`, the workers and the three ViewModels.
+  - `ytdlp` is in normal storage (`YtDlpUpdater.prefs`), next to the yt-dlp folder it describes. It's read
+    by `YtDlpUpdater` and Settings' yt-dlp line.
+- **Every write is synchronous** (`Prefs.save`, which uses `commit()`), because the process can end right
+  after a setting changes: `apply()` once lost the alarm time that way.
+- **Every read is synchronous too**, which the receivers rely on. `AlarmReceiver.onReceive` calls
+  `scheduleNext`, `snoozeRang` and then `startForegroundService`. `BootReceiver` reschedules and queues
+  downloads. `AlarmService` reads walk to stop, the snooze length and the wake-up video while it rings.
+- **Changes are announced** by `SharedPreferences.changes()` (Prefs.kt), a `callbackFlow` over the change
+  listener, plus `VideoLibrary.changes`. `appChanges()` (ScreenViewModel.kt) merges them for the ViewModels.
+- **Screen reads run on the main thread.** `ScreenViewModel.read()` runs on `viewModelScope`'s main
+  dispatcher. `VideoLibrary.all()` reads the list file and checks each video's files on disk, and the main
+  screen calls it on every change.
+- **The data classes are Kotlin `object`s that take a `Context`** (`AlarmScheduler`, `VideoLibrary`,
+  `Downloads`). Tests swap parts through `internal var`s (`Downloads.makeDownloader`) and
+  constructor parameters (`YtDlpUpdater`'s `Http`). Each ViewModel has a hand-written `Factory` that gets
+  the `Application` from `CreationExtras`. The default factory can't be used: its `AndroidViewModelFactory`
+  keeps the first `Application` it sees, which broke Robolectric tests (7ff4bfa).
+- **There's no dependency injection.**
+
+## Order, and why
+
+1. **Screen reads off the main thread.** Small, and needs nothing below it.
+2. **yt-dlp status to DataStore.** A small file in normal storage with few callers, so it tries out DataStore
+   at low risk.
+3. **Alarm settings to DataStore.** The risky one: direct boot, the receivers and the ringing service.
+4. **Hilt with KSP.** Last, so that each class it injects already has its final shape. It's the step most
+   worth questioning, too (see "Decisions").
+
+Each step is its own commit and gets checked on its own (see "Checks"), as in the earlier plans.
+
+## 1. Screen reads off the main thread
+
+In `ScreenViewModel`, run the re-reads on `Dispatchers.IO`: `.map { read() }.flowOn(io)`.
+
+**Keep the first read synchronous** (the `stateIn` initial value). Otherwise the first frame would have no
+state, and every screen would need a loading state just to flash it for a few milliseconds. That leaves one
+main-thread read when a screen opens; every later one runs off the main thread.
+
+**Make the dispatcher a constructor parameter** (`io: CoroutineDispatcher = Dispatchers.IO`). Tests pass
+`Dispatchers.Main` so that Compose's idling still waits for them. On a real IO thread,
+`compose.onNodeWithText` would run before the state updates. The screen tests build their ViewModel by hand,
+as `MainScreenTest.testMessageGoesOnceTheTestAlarmHasRung` already does. This also makes them independent of
+the factories.
+
+The action methods (`setAlarm`, `pick`, `addVideo`, …) still write synchronously on the main thread until
+step 3. They're quick writes, and step 3 makes them suspend.
+
+**Thumbnails** already decode on `Dispatchers.IO` (`Thumbnail` in Components.kt). Leave them.
+
+Check: turn on StrictMode's disk-read detection in debug builds for a session and use every screen.
+Afterwards, only the opening read should be reported.
+
+## 2. yt-dlp status to DataStore
+
+- **A Preferences DataStore** named `ytdlp`, in normal storage like now, created once
+  (`PreferenceDataStoreFactory.create`) with a `SharedPreferencesMigration` from the `ytdlp` file. The
+  migration copies the keys once and deletes the old file.
+- **`YtDlpUpdater`'s readers become one `Flow<YtDlpStatus>`**: version, channel, updated, checked, problem.
+  They're `installedVersion`, `installedChannel`, `updatedAt`, `checkedAt` and `problem` now.
+- **Its writes become `suspend`** (`dataStore.edit`). `edit` returns once the file is written, the same
+  guarantee `commit()` gives now.
+- **`YtDlpCheckWorker`** becomes a `CoroutineWorker` so that it can call them. `DownloadWorker` already is one.
+- **`Downloads.save`**, which compares the installed version with the one last tried, reads it with `first()`.
+  It's already called from `DownloadWorker`'s coroutine.
+- **`YtDlpUpdater.changes()` goes away.** `appChanges()` maps the status flow to `Unit` instead.
+
+`dropIfOlderThanBundled` and the bundled pin (`BuildConfig.YTDLP_BUNDLED`) don't change.
+
+Tests: `YtDlpUpdaterTest` and `YtDlpCheckTest` run in `runTest`. DataStore writes a real file under
+Robolectric, so the tests need no fake. Each test needs its own file, or a scope that's cancelled at the end
+of the test: DataStore refuses two instances on the same file in one process.
+
+## 3. Alarm settings to DataStore
+
+The biggest step. Plan it again in detail before building it, and split it if it grows.
+
+### The store
+
+- **A Preferences DataStore** named `alarm`, in device-protected storage:
+  `produceFile = { c.createDeviceProtectedStorageContext().preferencesDataStoreFile("alarm") }`. It must
+  never be created in normal storage. Before the first unlock that storage can't be opened, and
+  `scripts/reboot-test.sh --pin` would fail.
+- **Migration, in this order:**
+  1. The move from normal storage that exists now (`moveSharedPreferencesFrom`, only while unlocked). It
+     stays for phones that skipped versions.
+  2. `moveVideoSetting` (the old single `video` key).
+  3. `SharedPreferencesMigration` from the device-protected `alarm` file.
+
+  All three run in the DataStore's migrations, so the first read does them, before or after the first
+  unlock.
+- **Settings become typed:** an `AlarmSettings` data class (enabled, hour, minute, snooze minutes, snoozed
+  until, snooze video, walk settings, wake video, shuffle and its exclusions, save videos, quality, Wi-Fi
+  only, last played), built by a `Flow<AlarmSettings>`. The repository that holds it replaces
+  `AlarmScheduler`'s getters. `AlarmScheduler` keeps the AlarmManager work (`scheduleNext`, `setAt`,
+  `testIn`) and takes the settings it needs as arguments.
+- **Writes become `suspend`** and announce themselves through the flow. `SharedPreferences.changes()` and
+  Prefs.kt go away.
+
+### The synchronous callers
+
+These are what make the step risky. Each one keeps its current timing.
+
+- **`AlarmReceiver`:** calls `startForegroundService` first, synchronously, as soon as `onReceive` runs. The
+  exemption that lets an exact alarm start a foreground service from the background is short. Then
+  `goAsync()` with a coroutine does `scheduleNext` and `snoozeRang`, and calls `finish()` when they're done.
+  The fallback banner (`postFallbackNotification`) stays synchronous.
+- **`BootReceiver`:** `goAsync()` for reschedule, restore snooze and queue downloads. `goAsync` allows about
+  10 s, and the first read (migration included) takes milliseconds.
+- **`AlarmService`:** `startForeground` happens before any read, as now. The settings it uses while ringing
+  (walk to stop, steps, snooze needs walking, unlock without walking, the wake-up video or the shuffle) are
+  read once with `first()` in `onStartCommand`'s coroutine, before it picks the video. The service already
+  has a scope for its watchdog and tone checks. A settings change during a ring doesn't need to reach the
+  ring in progress (it doesn't now either).
+- **`RingActivity.onCreate`** reads the wake-up or last-played video to make the WebView. It gets it from
+  `AlarmService.instance?.ringingVideo` as now. For the fallback-banner path it uses a `first()` in
+  `lifecycleScope` before loading the page, with the tone covering the gap as it does when the video is late.
+- **`Downloads`** (queueAll, requeue, retry) reads quality, Wi-Fi only and the video list, from the main
+  thread (screens, `MainActivity.onResume`) and from workers. These become `suspend` functions called from
+  `viewModelScope` or the workers. `MainActivity.onResume`'s `scheduleNext` + `queueAll` run in
+  `lifecycleScope`.
+- **The ViewModels:** `read()` becomes a `combine` of the settings flow, the video list and the yt-dlp
+  status, so `ScreenViewModel`'s re-read-on-signal approach gives way to real state flows. `refresh()` stays
+  for the permissions, which nothing announces.
+
+### Tests
+
+`SchedulingTest`, `AlarmServiceTest` and the receiver tests call `onReceive` directly. With `goAsync`, they
+need Robolectric's `PendingResult` support, and to idle the main looper until `finish()`. Tests that set a
+setting and then read it (`AlarmScheduler.enable(app, 6, 45)` then show the screen) use `runBlocking` or
+`runTest` for the write.
+
+### Done when
+
+All of these pass: `scripts/reboot-test.sh --pin` (the alarm is set and rings before the first unlock), the
+lock-screen and ringing device tests, the release smoke test, and an update installed over the previous
+release on the phone, keeping its alarm time, snooze, video list and walk settings. Check that last one
+before the phone's next morning alarm, not after.
+
+## 4. Hilt with KSP
+
+- **Plugins:** Hilt's Gradle plugin and KSP (`com.google.devtools.ksp`), at the latest stable versions,
+  looked up when built, in `gradle/libs.versions.toml`.
+  - **Check first** that they work with AGP 9.5's built-in Kotlin (2.2.10). KSP's version has to match
+    Kotlin's, and Hilt's plugin only supports newer AGP versions from a particular release on. If either
+    doesn't support this setup yet, stop and wait rather than pin around it.
+- **`App`** gets `@HiltAndroidApp`. WorkManager stays on demand, which is needed before the first unlock:
+  `App` already implements `Configuration.Provider`, and the configuration adds `HiltWorkerFactory`
+  (`androidx.hilt:hilt-work`). `DownloadWorker` and `YtDlpCheckWorker` become `@HiltWorker`.
+- **The `object`s become `@Singleton` classes** with `@ApplicationContext` injected: `AlarmScheduler`,
+  `VideoLibrary`, `Downloads`, and the two DataStore repositories from steps 2 and 3. `Downloader` and
+  `YtDlpUpdater.Http` are bound in a module (`@Binds`), so `Downloads.makeDownloader` goes away.
+- **Android entry points** get `@AndroidEntryPoint`: the three activities, `AlarmService`, the receivers. The
+  ViewModels become `@HiltViewModel` with `@Inject` constructors. Screens use `hiltViewModel()`, and the
+  hand-written factories go.
+- **Direct boot:** nothing injected may touch normal storage while it's being made. The DataStores open
+  their files on the first read, not when they're created. WorkManager starts on first use, as now. Check
+  this with `reboot-test.sh --pin`.
+- **Tests:**
+  - Most stay plain, with no Hilt. Constructor injection means a test builds the class it needs by hand,
+    with fakes. Screen tests already pass their ViewModel in (`MainScreen(vm = …)`).
+  - `AlarmServiceTest` and `SavedVideoTest` start the real `RingActivity` and service with Robolectric. As
+    entry points those need `@HiltAndroidTest`, `HiltAndroidRule` and `HiltTestApplication`
+    (`@Config(application = …)`), with test modules replacing the downloader and HTTP.
+  - The UiAutomator device tests run against the real app and need no changes.
+- **R8:** Hilt's generated code needs no keep rules of ours. Check with the release smoke test.
+
+## Decisions
+
+These are recommendations; the choice is yours:
+
+- **Do step 4 at all?** For an app with three screens and no modules, Hilt mostly replaces three small
+  factories and two test seams. In exchange the build gets slower (KSP), and Robolectric tests of entry
+  points need Hilt's test setup. Recommended: do steps 1 to 3, then decide. Hilt pays off if the app gains
+  more screens, modules or swappable parts.
+- **Step 3: one `AlarmSettings` flow, or a flow per setting?** Recommended: one data class. Screens and the
+  service need several settings together, and DataStore sends the whole file on each change anyway.
+- **Proto DataStore instead of Preferences?** It's typed, but it needs a schema and the protobuf plugin. Not
+  worth it for about twenty flat settings. Recommended: Preferences DataStore with a typed wrapper.
+
+## Checks
+
+For every step:
+- `gradlew test` and `gradlew lint`.
+- The device tests on the emulator (`connectedDebugAndroidTest`, with `ANDROID_SERIAL=emulator-5554` when
+  the phone is plugged in too).
+- `scripts/release-smoke-test.sh`, a release build under R8.
+- From step 3 on, `scripts/reboot-test.sh --pin`.
+
+Before installing on the phone: install as an update over the current release, open the app once, and check
+`adb shell dumpsys alarm` for its alarm.
+
+## Status
+
+Nothing built yet.
