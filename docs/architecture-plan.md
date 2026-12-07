@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1 and 2 are built; see "Status".
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2 and 3a are built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -16,7 +16,7 @@ yt-alarm wasn't started that way, but most of it is now in place:
 | R8 on for release | Done (e1aef34) |
 | Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
 | Screen reads off the main thread | Done: step 1 |
-| DataStore instead of SharedPreferences | yt-dlp status done (step 2); alarm settings **to do** (step 3) |
+| DataStore instead of SharedPreferences | Done for both files (steps 2 and 3a); the alarm settings' callers still block: **to do**, steps 3b and 3c |
 | Hilt with KSP | **To do**: step 4 |
 
 ## Where we are
@@ -130,31 +130,55 @@ still shown in Settings.
 
 ## 3. Alarm settings to DataStore
 
-The biggest step. Plan it again in detail before building it, and split it if it grows.
+The biggest step, so it's split in three, each its own commit:
 
-### The store
+- **3a. The store** (built): the settings move to a DataStore, with the migrations. `AlarmScheduler` keeps its
+  synchronous functions, which block on the DataStore for now (`runBlocking`), as SharedPreferences' did.
+  This tests the risky part (direct boot, the migrations, an update over the old version) on its own.
+- **3b. The synchronous callers:** the receivers and the ringing service, as in "The synchronous callers"
+  below.
+- **3c. The rest:** the typed `Flow<AlarmSettings>`, suspending writes from the screens and `Downloads`, and
+  the ViewModels' `combine`. Then the blocking functions go.
+
+### The store (3a, as built)
 
 - **A Preferences DataStore** named `alarm`, in device-protected storage:
-  `produceFile = { c.createDeviceProtectedStorageContext().preferencesDataStoreFile("alarm") }`. It must
-  never be created in normal storage. Before the first unlock that storage can't be opened, and
-  `scripts/reboot-test.sh --pin` would fail.
-- **Migration, in this order:**
-  1. The move from normal storage that exists now (`moveSharedPreferencesFrom`, only while unlocked). It
-     stays for phones that skipped versions.
-  2. `moveVideoSetting` (the old single `video` key).
-  3. `SharedPreferencesMigration` from the device-protected `alarm` file.
+  `produceFile = { File(device.filesDir, "datastore/alarm.preferences_pb") }`, `device` being
+  `createDeviceProtectedStorageContext()`. Not `preferencesDataStoreFile()`, as this plan first said: that
+  uses the application context's folder, in normal storage, whichever context it's called on. Before the
+  first unlock that storage can't be opened, and `scripts/reboot-test.sh --pin` would fail.
+  `SchedulingTest.settingsAreInDeviceStorage` checks it.
+- **Migrations, in this order** (corrected: the old `video` key comes from the file, so its move has to come
+  after the copy, not before):
+  1. The move from normal storage (`moveSharedPreferencesFrom`, only while unlocked). It stays for phones that
+     skipped versions.
+  2. `SharedPreferencesMigration` from the device-protected `alarm` file, which it then deletes.
+  3. `MoveVideoSetting` (the old single `video` key; on a new install, the default video).
 
-  All three run in the DataStore's migrations, so the first read does them, before or after the first
-  unlock.
+  All three run in the DataStore's migrations, so the first read in each process does them, before or after
+  the first unlock.
+- **One DataStore per file per Application**, in `Stores` (Stores.kt), which `YtDlpUpdater` now uses too.
+- **A damaged file reads as empty**, as SharedPreferences did with a damaged file: the alarm off, the app
+  usable.
+- **Changes are announced by a counter** that each write raises once it's saved, not by the DataStore's
+  flow, which sends from DataStore's own thread (see step 2). Prefs.kt is gone.
+- **Tests** set settings through the store (`editAlarmSettings` in TestSettings.kt) once it's open. Before
+  that, writing the old SharedPreferences file still works and goes through the migration.
+
+Checked: `gradlew test`, lint, the device tests, `reboot-test.sh --pin` (set and rang before the first unlock,
+the saved video playing) and the release smoke test. Also installed over the previous release on the emulator
+with the alarm on, snoozed, walk to stop and snooze-needs-walking on, 1080p and Wi-Fi only off: all of it
+was still there, and Android had both alarms again.
+
+### The rest (3c, as planned)
 - **Settings become typed:** an `AlarmSettings` data class (enabled, hour, minute, snooze minutes, snoozed
   until, snooze video, walk settings, wake video, shuffle and its exclusions, save videos, quality, Wi-Fi
   only, last played), built by a `Flow<AlarmSettings>`. The repository that holds it replaces
   `AlarmScheduler`'s getters. `AlarmScheduler` keeps the AlarmManager work (`scheduleNext`, `setAt`,
   `testIn`) and takes the settings it needs as arguments.
-- **Writes become `suspend`** and announce themselves through the flow. `SharedPreferences.changes()` and
-  Prefs.kt go away.
+- **Writes become `suspend`** and announce themselves through the flow.
 
-### The synchronous callers
+### The synchronous callers (3b)
 
 These are what make the step risky. Each one keeps its current timing.
 
@@ -162,6 +186,10 @@ These are what make the step risky. Each one keeps its current timing.
   exemption that lets an exact alarm start a foreground service from the background is short. Then
   `goAsync()` with a coroutine does `scheduleNext` and `snoozeRang`, and calls `finish()` when they're done.
   The fallback banner (`postFallbackNotification`) stays synchronous.
+  - **A race to fix first** (found while planning 3a): `snoozeRang` sets the video a snooze replays, and the
+    service's `startRing` reads it. With the service started first, `startRing` could run before
+    `snoozeRang`, and a snooze would shuffle to another video. So the service does `snoozeRang` itself, just
+    before `startRing`, and the receiver does it only when the service was refused (the fallback banner).
 - **`BootReceiver`:** `goAsync()` for reschedule, restore snooze and queue downloads. `goAsync` allows about
   10 s, and the first read (migration included) takes milliseconds.
 - **`AlarmService`:** `startForeground` happens before any read, as now. The settings it uses while ringing
@@ -257,4 +285,5 @@ Before installing on the phone: install as an update over the current release, o
   checked as above.
 - Step 2: built. `gradlew test`, lint, the device tests and the release smoke test pass, and the status
   survived an update over the previous release on the emulator.
-- Steps 3 and 4: not started.
+- Step 3a: built and checked (see "The store (3a, as built)").
+- Steps 3b, 3c and 4: not started.

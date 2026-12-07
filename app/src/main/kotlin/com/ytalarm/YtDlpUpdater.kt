@@ -224,23 +224,17 @@ class YtDlpUpdater(
             YtDlpChannel.NIGHTLY -> "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
         }
 
-        private val stores = mutableMapOf<Context, DataStore<Preferences>>()
-
         /**
          * The status's file, in normal storage like the library's folder that it describes. Its first read
-         * copies the old SharedPreferences file in and deletes it. Only one DataStore may have a file open in a
-         * process, so this makes it once. Once for each Application, that is: the app has one, but Robolectric
-         * gives each test a new one with its own folders, and an earlier test's ViewModels may still be reading.
+         * copies the old SharedPreferences file in and deletes it.
          */
-        private fun store(c: Context): DataStore<Preferences> = synchronized(stores) {
-            stores.getOrPut(c.applicationContext) {
-                PreferenceDataStoreFactory.create(
-                    // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    migrations = listOf(SharedPreferencesMigration(c.applicationContext, NAME)),
-                    produceFile = { c.applicationContext.preferencesDataStoreFile(NAME) },
-                )
-            }
+        private fun store(c: Context): DataStore<Preferences> = Stores.get(c, NAME) { app ->
+            PreferenceDataStoreFactory.create(
+                // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                migrations = listOf(SharedPreferencesMigration(app, NAME)),
+                produceFile = { app.preferencesDataStoreFile(NAME) },
+            )
         }
 
         /** The status now, then again each time it changes: an update, a check, a problem. */

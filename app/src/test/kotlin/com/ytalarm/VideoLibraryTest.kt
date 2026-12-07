@@ -1,8 +1,9 @@
 package com.ytalarm
 
 import android.app.Application
-import android.content.Context
 import android.content.Intent
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.ytalarm.VideoLibrary.State
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -102,12 +103,11 @@ class VideoLibraryTest {
     }
 
     @Test fun oldVideoSettingBecomesTheFirstEntry() {
-        val prefs = app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
-        prefs.edit().putString("video", "abcdefghijk").commit()
+        oldAlarmFile(app).edit().putString("video", "abcdefghijk").commit()
         assertEquals("abcdefghijk", AlarmScheduler.wakeVideo(app))
         assertEquals(listOf("abcdefghijk"), ids())
         assertEquals(State.SAVING, VideoLibrary.get(app, "abcdefghijk")!!.state)
-        assertFalse(prefs.contains("video"))
+        assertNull(alarmSettings(app)[stringPreferencesKey("video")])
     }
 
     @Test fun choosingAVideoAddsIt() {
@@ -177,8 +177,7 @@ class VideoLibraryTest {
         val ringing = s.ringingVideo!!
         // Snoozing, then the snooze ringing.
         AlarmService.snooze(app)
-        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putLong("snooze_until", System.currentTimeMillis()).commit()
+        editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
         AlarmReceiver().onReceive(app, Intent())
         assertEquals(ringing, AlarmScheduler.startRing(app))
         // The next ring shuffles again.
@@ -192,9 +191,9 @@ class VideoLibraryTest {
         AlarmScheduler.snooze(app, "aaaaaaaaaaa")
         AlarmScheduler.cancelSnooze(app)
         AlarmScheduler.startRing(app) // whatever it picks, it's a fresh pick
-        val prefs = app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
-        assertFalse(prefs.contains("snooze_video"))
-        assertFalse(prefs.contains("replay_video"))
+        val saved = alarmSettings(app)
+        assertNull(saved[stringPreferencesKey("snooze_video")])
+        assertNull(saved[stringPreferencesKey("replay_video")])
     }
 
     @Test fun shuffleOffWakeUpVideoCantBeDeleted() {

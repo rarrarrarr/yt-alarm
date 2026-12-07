@@ -5,9 +5,14 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,6 +22,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.time.ZoneId
 import java.util.TimeZone
 
@@ -79,8 +85,11 @@ class SchedulingTest {
 
     /** After a reboot the setting is still saved but Android has forgotten the alarm. */
     @Test fun bootReschedules() {
-        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
+        editAlarmSettings(app) {
+            it[booleanPreferencesKey("enabled")] = true
+            it[intPreferencesKey("hour")] = 5
+            it[intPreferencesKey("minute")] = 30
+        }
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
     }
@@ -93,8 +102,11 @@ class SchedulingTest {
 
     // As after a reinstall with the settings restored, or a force stop: on in the settings, nothing scheduled.
     @Test fun openingTheAppSetsTheAlarmAgain() {
-        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
+        editAlarmSettings(app) {
+            it[booleanPreferencesKey("enabled")] = true
+            it[intPreferencesKey("hour")] = 5
+            it[intPreferencesKey("minute")] = 30
+        }
         assertNull(am.nextAlarmClock)
         openApp()
         assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
@@ -108,8 +120,11 @@ class SchedulingTest {
 
     /** It's exported: an intent another app sends it, with no action or another one, must do nothing. */
     @Test fun bootReceiverIgnoresOtherActions() {
-        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 30).commit()
+        editAlarmSettings(app) {
+            it[booleanPreferencesKey("enabled")] = true
+            it[intPreferencesKey("hour")] = 5
+            it[intPreferencesKey("minute")] = 30
+        }
         BootReceiver().onReceive(app, Intent())
         BootReceiver().onReceive(app, Intent("com.example.SPOOF"))
         assertNull(am.nextAlarmClock)
@@ -153,13 +168,59 @@ class SchedulingTest {
         app.getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 15).putString("video", "abcdefghijk")
             .commit()
-        AlarmScheduler.movedPrefs = false
         assertTrue(AlarmScheduler.isEnabled(app))
         assertEquals(5, AlarmScheduler.hour(app))
         assertEquals(15, AlarmScheduler.minute(app))
         assertEquals("abcdefghijk", AlarmScheduler.wakeVideo(app))
-        val stored = app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
-        assertEquals(5, stored.getInt("hour", -1))
+        assertFalse("gone from normal storage", File(app.dataDir, "shared_prefs/alarm.xml").exists())
+        assertTrue(deviceStorageFile().exists())
+    }
+
+    private fun deviceStorageFile() =
+        File(app.createDeviceProtectedStorageContext().filesDir, "datastore/alarm.preferences_pb")
+
+    /**
+     * An update from the version before DataStore: every setting it kept in its SharedPreferences file is
+     * there, and the file goes.
+     */
+    @Test fun settingsMoveFromSharedPreferences() {
+        oldAlarmFile(app).edit()
+            .putBoolean("enabled", true).putInt("hour", 6).putInt("minute", 45)
+            .putString("wake_video", "bbbbbbbbbbb").putBoolean("shuffle", true)
+            .putStringSet("shuffle_excluded", setOf("ccccccccccc", "ddddddddddd"))
+            .putBoolean("save_videos", false).putInt("quality", 1080).putBoolean("wifi_only", false)
+            .putString("last_played", "eeeeeeeeeee").putInt("snooze_minutes", 12)
+            .putLong("snooze_until", 1234L).putString("snooze_video", "fffffffffff")
+            .putBoolean("walk_to_stop", true).putInt("walk_steps", 20).putBoolean("walk_escape", true)
+            .putBoolean("walk_to_snooze", true)
+            .commit()
+        assertTrue(AlarmScheduler.isEnabled(app))
+        assertEquals(6, AlarmScheduler.hour(app))
+        assertEquals(45, AlarmScheduler.minute(app))
+        assertEquals("bbbbbbbbbbb", AlarmScheduler.wakeVideo(app))
+        assertTrue(AlarmScheduler.shuffle(app))
+        assertEquals(setOf("ccccccccccc", "ddddddddddd"), AlarmScheduler.shuffleExcluded(app))
+        assertFalse(AlarmScheduler.saveVideos(app))
+        assertEquals(1080, AlarmScheduler.quality(app))
+        assertFalse(AlarmScheduler.wifiOnly(app))
+        assertEquals("eeeeeeeeeee", AlarmScheduler.lastPlayed(app))
+        assertEquals(12, AlarmScheduler.snoozeMinutes(app))
+        assertEquals(1234L, AlarmScheduler.snoozedUntil(app))
+        assertTrue(AlarmScheduler.walkToStop(app))
+        assertEquals(20, AlarmScheduler.walkSteps(app))
+        assertTrue(AlarmScheduler.walkEscape(app))
+        assertTrue(AlarmScheduler.walkToSnooze(app))
+        assertEquals("fffffffffff", alarmSettings(app)[stringPreferencesKey("snooze_video")])
+        assertTrue("it had a wake-up video already: no default added", VideoLibrary.all(app).isEmpty())
+        assertFalse("the old file goes", File(app.createDeviceProtectedStorageContext().dataDir, "shared_prefs/alarm.xml").exists())
+        assertTrue(deviceStorageFile().exists())
+    }
+
+    /** The settings must be readable before the first unlock: in device-protected storage, never normal storage. */
+    @Test fun settingsAreInDeviceStorage() {
+        AlarmScheduler.enable(app, 6, 45)
+        assertTrue(deviceStorageFile().exists())
+        assertFalse(File(app.filesDir, "datastore/alarm.preferences_pb").exists())
     }
 
     // --- snooze ---
@@ -190,16 +251,14 @@ class SchedulingTest {
     }
 
     @Test fun bootForgetsSnoozeWhoseTimePassed() {
-        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putLong("snooze_until", System.currentTimeMillis() - 60_000).commit()
+        editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() - 60_000 }
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertEquals(0L, AlarmScheduler.snoozedUntil(app))
     }
 
     @Test fun snoozeRingingForgetsIt() {
-        app.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putLong("snooze_until", System.currentTimeMillis()).commit()
+        editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
         AlarmReceiver().onReceive(app, Intent())
         assertEquals(0L, AlarmScheduler.snoozedUntil(app))
     }
