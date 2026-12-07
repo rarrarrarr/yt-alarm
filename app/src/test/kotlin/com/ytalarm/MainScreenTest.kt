@@ -1,5 +1,9 @@
 package com.ytalarm
 
+import org.robolectric.annotation.Config
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -35,9 +39,16 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 
 /** The main screen, its wake-up video card and the picker sheet, in Robolectric. */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class MainScreenTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var downloads: Downloads
+    @get:Rule(order = 1) val compose = createComposeRule()
     private val app: Context = ApplicationProvider.getApplicationContext()
 
     @Before fun setUp() {
@@ -49,7 +60,7 @@ class MainScreenTest {
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
-        val vm = MainViewModel(app as Application, SavedStateHandle(), System::currentTimeMillis, Dispatchers.Main)
+        val vm = MainViewModel(app as Application, SavedStateHandle(), System::currentTimeMillis, Dispatchers.Main, settings, scheduler, library, downloads)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
     }
 
@@ -58,11 +69,11 @@ class MainScreenTest {
         compose.onNodeWithText("Alarm off").assertExists()
 
         compose.onNodeWithText("Set alarm (daily)").performScrollTo().performClick()
-        assertTrue(settingsNow(app).enabled)
+        assertTrue(settings.now().enabled)
         compose.onNodeWithText("Alarm set for", substring = true).assertExists()
 
         compose.onNodeWithText("Turn off").performScrollTo().performClick()
-        assertFalse(settingsNow(app).enabled)
+        assertFalse(settings.now().enabled)
         compose.onNodeWithText("Alarm off").assertExists()
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
@@ -70,9 +81,9 @@ class MainScreenTest {
     }
 
     @Test fun testMessageGoesOnceTheTestAlarmHasRung() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        runBlocking { scheduler.enable(6, 45) }
         var clock = System.currentTimeMillis()
-        val vm = MainViewModel(app as Application, SavedStateHandle(), { clock }, Dispatchers.Main)
+        val vm = MainViewModel(app as Application, SavedStateHandle(), { clock }, Dispatchers.Main, settings, scheduler, library, downloads)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
@@ -84,24 +95,24 @@ class MainScreenTest {
     }
 
     @Test fun showsChangesMadeElsewhereAtOnce() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        runBlocking { scheduler.enable(6, 45) }
         show()
         compose.onNodeWithText("Alarm on: every day at 06:45").assertExists()
         // As the ring screen's Snooze does, while this screen is open behind it.
-        runBlocking { AlarmScheduler.snooze(app) }
+        runBlocking { scheduler.snooze() }
         compose.onNodeWithText("Snoozed until", substring = true).assertExists()
         // A download failing, written from the download's own thread.
-        val id = settingsNow(app).wakeVideo
+        val id = settings.now().wakeVideo
         Thread {
-            VideoLibrary.add(app, id)
-            VideoLibrary.update(app, VideoLibrary.get(app, id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
+            library.add(id)
+            library.update(library.get(id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
         }.apply { start(); join() }
         compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
     }
 
     @Test fun cardShowsTheThumbnailOnceTheVideoIsSaved() {
-        val id = settingsNow(app).wakeVideo
-        VideoLibrary.add(app, id)
+        val id = settings.now().wakeVideo
+        library.add(id)
         show()
         compose.onNodeWithTag(THUMBNAIL_TAG).assertDoesNotExist()
         // The download finishing: files moved into place, then the list updated (as Downloads.save).
@@ -110,12 +121,12 @@ class MainScreenTest {
         File(dir, VideoFiles.THUMB).outputStream().use {
             Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
         }
-        VideoLibrary.update(app, VideoLibrary.get(app, id)!!)
+        library.update(library.get(id)!!)
         compose.waitUntil(5_000) { compose.onAllNodesWithTag(THUMBNAIL_TAG).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun clockShowsTheAlarmTimeAndOpensThePicker() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        runBlocking { scheduler.enable(6, 45) }
         show()
         // The phone's 12- or 24-hour style: Robolectric's is 12-hour.
         val clock = compose.onNodeWithContentDescription("Alarm time 6:45 AM. Tap to change the time")
@@ -130,20 +141,20 @@ class MainScreenTest {
     }
 
     @Test fun cardSaysWhenSavingIsOff() {
-        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
+        runBlocking { settings.setSaveVideos(false) }
         show()
         compose.onNodeWithText("Streams from YouTube. Saving videos on the phone is off in Settings.").assertExists()
     }
 
     @Test fun cardShowsAFailedSaveAndTriesAgain() {
-        val id = settingsNow(app).wakeVideo
-        VideoLibrary.add(app, id)
-        VideoLibrary.update(app, VideoLibrary.get(app, id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
+        val id = settings.now().wakeVideo
+        library.add(id)
+        library.update(library.get(id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
         show()
         compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
 
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        assertEquals(VideoLibrary.State.SAVING, VideoLibrary.get(app, id)!!.state)
+        assertEquals(VideoLibrary.State.SAVING, library.get(id)!!.state)
         compose.onNodeWithText("Waiting to save for offline play (on Wi-Fi)").assertExists()
     }
 
@@ -160,31 +171,31 @@ class MainScreenTest {
         compose.onNodeWithText("Add").performClick()
         compose.onNodeWithText("That doesn't look like a YouTube link").assertDoesNotExist()
         // Shuffle off: it's the new wake-up video, waiting to be saved, so it can't be picked yet.
-        assertEquals("abcdefghijk", settingsNow(app).wakeVideo)
+        assertEquals("abcdefghijk", settings.now().wakeVideo)
         compose.onNode(hasText("youtu.be/abcdefghijk") and hasText("Waiting to save")).assertIsNotEnabled()
         // The card behind the sheet shows it at once too: it follows the video list, not a timer.
         compose.onAllNodesWithText("youtu.be/abcdefghijk").assertCountEquals(2)
     }
 
     @Test fun pickerChoosesAnyVideoWhenSavingIsOff() {
-        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
-        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
-        VideoLibrary.add(app, "bbbbbbbbbbb")
+        runBlocking { settings.setSaveVideos(false) }
+        runBlocking { settings.setVideo("aaaaaaaaaaa") }
+        library.add("bbbbbbbbbbb")
         show()
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("Your videos").assertExists()
         compose.onNodeWithText("Shuffle").assertDoesNotExist()
 
         compose.onNodeWithText("youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
-        assertEquals("bbbbbbbbbbb", settingsNow(app).wakeVideo)
+        assertEquals("bbbbbbbbbbb", settings.now().wakeVideo)
         // The picker's row (the card behind the sheet now shows the same title).
         compose.onNode(hasText("youtu.be/bbbbbbbbbbb") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
             .assertIsSelected()
     }
 
     @Test fun pickerWontPickAVideoNotSavedYet() {
-        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
-        VideoLibrary.add(app, "bbbbbbbbbbb")
+        runBlocking { settings.setVideo("aaaaaaaaaaa") }
+        library.add("bbbbbbbbbbb")
         show()
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("Saved on this phone").assertExists()
@@ -195,7 +206,7 @@ class MainScreenTest {
         show()
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("A different saved video each morning").performClick()
-        assertTrue(settingsNow(app).shuffle)
+        assertTrue(settings.now().shuffle)
         compose.onNodeWithText("In the shuffle", substring = true).assertExists()
     }
 }

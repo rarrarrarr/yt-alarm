@@ -41,14 +41,14 @@ interface YtDlpUpdates {
  * unpacks Python into normal storage, which is locked until the phone's first unlock after a restart,
  * so it starts up here, when the first download runs (always unlocked), not with the app.
  */
-class YtDlpDownloader(context: Context) : Downloader {
+class YtDlpDownloader(context: Context, private val updater: YtDlpUpdater) : Downloader {
     private val c = context.applicationContext
 
     private fun ytdl(): YoutubeDL {
         synchronized(YtDlpDownloader) {
             if (!started) {
                 // Blocking is fine here: this runs once per process, on a download's thread (Downloads.save, on IO).
-                runBlocking { YtDlpUpdater.dropIfOlderThanBundled(c) }
+                runBlocking { updater.dropIfOlderThanBundled() }
                 YoutubeDL.getInstance().init(c)
                 started = true
             }

@@ -35,8 +35,25 @@ object AppModule {
 
     /** A new one per download job. */
     @Provides
-    fun downloader(@ApplicationContext c: Context): Downloader = YtDlpDownloader(c)
+    fun downloader(@ApplicationContext c: Context, updater: YtDlpUpdater): Downloader = YtDlpDownloader(c, updater)
 
     @Provides
-    fun ytDlpUpdates(@ApplicationContext c: Context): YtDlpUpdates = YtDlpUpdater(c)
+    fun ytDlpUpdates(updater: YtDlpUpdater): YtDlpUpdates = updater
+
+    @Provides
+    fun http(): YtDlpUpdater.Http = YtDlpUpdater.Http.Real
+
+    @Provides
+    fun signatureCheck(real: YtDlpUpdater.SignatureCheck.Real): YtDlpUpdater.SignatureCheck = real
+}
+
+/**
+ * The saved video's player. A module of its own so that tests can replace just this: Robolectric can't decode
+ * video, so tests that ring with a saved video uninstall it (@UninstallModules) and bind a fake (@BindValue).
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object PlayerModule {
+    @Provides
+    fun playerMaker(): PlayerMaker = PlayerMaker(::VideoPlayer)
 }

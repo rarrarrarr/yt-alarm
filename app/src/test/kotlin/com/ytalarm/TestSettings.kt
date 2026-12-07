@@ -2,6 +2,11 @@ package com.ytalarm
 
 import android.content.Context
 import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.HiltAndroidRule
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -10,13 +15,29 @@ import kotlinx.coroutines.runBlocking
 import org.robolectric.Shadows.shadowOf
 import kotlin.random.Random
 
+/**
+ * Hilt for a Robolectric test (@HiltAndroidTest): its components, then the test's @Inject fields, before any
+ * @Before runs (JUnit doesn't order those). As the class's first rule: `@get:Rule(order = 0) val hilt = hiltFor(this)`.
+ */
+fun hiltFor(test: Any): TestRule {
+    val hilt = HiltAndroidRule(test)
+    return RuleChain.outerRule(hilt).around { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                hilt.inject()
+                base.evaluate()
+            }
+        }
+    }
+}
+
 /** Changes the alarm settings directly, as no screen can (a snooze whose time has come), by their saved names. */
-fun editAlarmSettings(c: Context, changes: (MutablePreferences) -> Unit) {
-    runBlocking { AlarmScheduler.store(c).edit { changes(it) } }
+fun AlarmSettingsRepository.editSaved(changes: (MutablePreferences) -> Unit) {
+    runBlocking { store.edit { changes(it) } }
 }
 
 /** The alarm settings as saved, to check what the app's own functions don't show (a key gone). */
-fun alarmSettings(c: Context): Preferences = runBlocking { AlarmScheduler.store(c).data.first() }
+fun AlarmSettingsRepository.saved(): Preferences = runBlocking { store.data.first() }
 
 /** The old SharedPreferences file in device-protected storage, as the versions before DataStore kept it. */
 fun oldAlarmFile(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
@@ -45,16 +66,16 @@ private fun awaitMain(what: String, busy: () -> Boolean) {
     main.idle()
 }
 
-/** AlarmScheduler.startRing, for tests on the main thread with nothing to wait on. */
-fun startRingNow(c: Context, random: Random = Random.Default) = runBlocking { AlarmScheduler.startRing(c, random) }
+/** startRing, for tests on the main thread with nothing to wait on. */
+fun AlarmSettingsRepository.startRingNow(random: Random = Random.Default) = runBlocking { startRing(random) }
 
 /**
  * The alarm settings, once the reads and writes under way are done (a screen's button saves in the background):
- * AlarmScheduler.settings.
+ * AlarmSettingsRepository.current.
  */
-fun settingsNow(c: Context): AlarmSettings {
-    awaitSettings(c)
-    return runBlocking { AlarmScheduler.settings(c) }
+fun AlarmSettingsRepository.now(): AlarmSettings {
+    awaitSettings(ApplicationProvider.getApplicationContext())
+    return runBlocking { current() }
 }
 
 /** Waits for [c]'s settings' reads and writes under way (Stores.busy), running the main thread's messages. */

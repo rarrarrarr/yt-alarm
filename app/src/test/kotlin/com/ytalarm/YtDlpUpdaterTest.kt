@@ -1,5 +1,10 @@
 package com.ytalarm
 
+import org.robolectric.annotation.Config
+import org.junit.Rule
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -25,8 +30,12 @@ import java.util.zip.ZipOutputStream
  * Installing a yt-dlp update, against a fake GitHub. The signature itself is checked in YtDlpCheckTest
  * with real files; here a fake stands in for it, since only yt-dlp can sign.
  */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class YtDlpUpdaterTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var ytDlp: YtDlpUpdater
     private val app: Application = RuntimeEnvironment.getApplication()
     private val installed get() = File(YtDlpUpdater.libraryDir(app), "yt-dlp")
 
@@ -40,9 +49,9 @@ class YtDlpUpdaterTest {
         YtDlpUpdater.libraryDir(app).deleteRecursively()
     }
 
-    private fun status() = runBlocking { YtDlpUpdater.status(app).first() }
+    private fun status() = runBlocking { ytDlp.status.first() }
     private fun YtDlpUpdater.updateNow(channel: YtDlpChannel) = runBlocking { update(channel) }
-    private fun dropIfOlderThanBundled() = runBlocking { YtDlpUpdater.dropIfOlderThanBundled(app) }
+    private fun dropIfOlderThanBundled() = runBlocking { ytDlp.dropIfOlderThanBundled() }
 
     /** A yt-dlp as it's published: a line of Python, then a zip with `yt_dlp/version.py`. */
     private fun ytDlp(version: String): ByteArray {

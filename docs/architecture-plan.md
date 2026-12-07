@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2, 3 and 4a are built; see "Status".
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). All steps are built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -17,7 +17,7 @@ yt-alarm wasn't started that way, but most of it is now in place:
 | Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
 | Screen reads off the main thread | Done: step 1 |
 | DataStore instead of SharedPreferences | Done: steps 2 and 3. One blocking read is left, on purpose: a screen's first frame |
-| Hilt with KSP | Set up (step 4a); the objects becoming injected classes: **to do**, step 4b |
+| Hilt with KSP | Done: step 4 |
 
 ## Where we are
 
@@ -298,7 +298,7 @@ own commit:
 
 - **4a. The setup** (built): the plugins, the app, the workers, the activities and the ViewModels. The
   `object`s stay as they are.
-- **4b. The objects** become injected `@Singleton` classes, and their callers take them injected.
+- **4b. The objects** (built) become injected `@Singleton` classes, and their callers take them injected.
 
 ### As built (4a)
 
@@ -315,6 +315,39 @@ own commit:
   still make their ViewModel by hand, with `Dispatchers.Main` and their own clock.
 - **Robolectric** runs the real `App`, so `AlarmServiceTest`'s ring screen gets its ViewModel from the real
   component. No `@HiltAndroidTest` is needed until a test has to replace something injected.
+
+### As built (4b)
+
+- **The `object`s that hold state are `@Singleton` classes**, injected, and their functions no longer take
+  a `Context`:
+  - `VideoLibrary`.
+  - `AlarmSettingsRepository` (new): the alarm settings' DataStore, `current()`, the `changes` signal, the
+    setters, and what the alarm records as it rings (`startRing`, `snoozeRang`, the snooze). `AlarmSettings`
+    and its defaults (`AlarmSettings.DEFAULT_VIDEO` …) are in the same file.
+  - `AlarmScheduler`: only the AlarmManager work, from the repository's settings: `enable`, `disable`,
+    `scheduleNext`, `snooze`, `restoreSnooze`, `cancelSnooze`, `testIn`, `savedVideoWillPlay`.
+  - `Downloads`, and `YtDlpUpdater`, whose status, store, update lock and weekly check are now members. Its
+    signature check is an injected `SignatureCheck`, and its `Http` is bound in `AppModule`.
+- **Still `object`s:** the pure ones (`Rules`, `VideoFiles`, `VideoText`, `DoNotDisturb`, `YtDlpSignature`),
+  `AppWork`, and `Stores`, which keeps one DataStore per file per Application.
+- **Entry points:** `AlarmService` and both receivers are `@AndroidEntryPoint` with `@Inject` fields, as are
+  `MainActivity` and `RingActivity`. The ViewModels take what they use in their constructors;
+  `ScreenViewModel` takes the settings, the library and the downloads it watches.
+- **`PlayerMaker`** (in `PlayerModule`, a module of its own) replaces `AlarmService.makePlayer`: tests
+  uninstall the module and bind a fake.
+- **Direct boot:** the constructors only keep the application context; each DataStore opens its file on the
+  first read.
+- **Tests:**
+  - The Robolectric tests that use these classes are `@HiltAndroidTest` on `HiltTestApplication`, with
+    `@Inject` fields. `hiltFor(this)` (TestSettings.kt) is their first rule: it injects before any `@Before`,
+    which JUnit doesn't order. Compose rules come second (`order = 1`).
+  - The screen tests still make their ViewModel by hand, passing the injected classes, `Dispatchers.Main`
+    and their own clock. `DownloadWorkerTest` makes its worker with a `WorkerFactory` and fakes.
+  - `HiltTestApplication` doesn't start WorkManager on demand as `App` does: a test class that queues a
+    download calls `WorkManagerTestInitHelper` (as the screen tests already did).
+  - The device tests run in the real app, so they reach its classes through `AppEntryPoint`, in the app's
+    code because only that goes into its component.
+  - The test helpers are extensions: `settings.now()`, `settings.editSaved {}`, `settings.saved()`.
 
 ### The plan
 
@@ -384,4 +417,10 @@ Before installing on the phone: install as an update over the current release, o
   pass: Hilt starts before the first unlock, and R8 keeps what it needs (a download ran, so `HiltWorkerFactory`
   made the worker). `timeZoneChangeMovesDailyAlarm` failed once in the full device run (the alarm didn't move
   within 10 s) and passed in three runs after; 4a doesn't touch the receivers. Watch it.
-- Step 4b: not started.
+- Step 4b: built. `gradlew test` (264), lint, `reboot-test.sh --pin` and the release smoke test pass. The
+  device tests didn't pass cleanly: in four full runs, one to four UI tests failed each time, a different mix
+  each run (Recent apps, Home, the lock screen, a screenshot coming back empty), and each passed when run
+  alone. The emulator was short of memory (over 800 MB in swap, the app itself about 94 MB); 4a's code, run
+  the same way, failed a different one of them. Run them again on a freshly started emulator or the phone.
+- The release smoke test now waits for the picker to open rather than a fixed 2 s, which failed on the slow
+  emulator (4a's build too).

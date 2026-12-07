@@ -3,8 +3,14 @@ package com.ytalarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class AlarmReceiver : BroadcastReceiver() {
+    @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var scheduler: AlarmScheduler
+
     override fun onReceive(c: Context, intent: Intent) {
         // First, before anything is read: an exact alarm firing is one of the moments Android lets an app start a
         // foreground service from the background, and only briefly. If it refuses anyway, ring with a banner that
@@ -17,10 +23,10 @@ class AlarmReceiver : BroadcastReceiver() {
             false
         }
         AppWork.launch(goAsync()) {
-            AlarmScheduler.scheduleNext(c)
+            scheduler.scheduleNext()
             // A snooze due now is the one ringing: the service forgets it before choosing its video. Without the
             // service, this does.
-            if (!started) AlarmScheduler.snoozeRang(c)
+            if (!started) settings.snoozeRang()
         }
     }
 }
@@ -29,16 +35,20 @@ class AlarmReceiver : BroadcastReceiver() {
  * Alarms are forgotten on reboot and on app update; set the next one again, and a snoozed one. Also on a time zone or
  * clock change: the alarm is a fixed moment, so after travelling it would ring at the old local time.
  */
+@AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
+    @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var downloads: Downloads
+
     override fun onReceive(c: Context, intent: Intent) {
         // It's exported, so any app can send it an intent naming it directly. These actions only the system can
         // send; anything else is ignored.
         if (intent.action !in ACTIONS) return
         AppWork.launch(goAsync()) {
-            AlarmScheduler.scheduleNext(c)
-            AlarmScheduler.restoreSnooze(c)
+            scheduler.scheduleNext()
+            scheduler.restoreSnooze()
             // After an app update: the old video setting has just moved into the list, to be saved.
-            Downloads.queueAll(c)
+            downloads.queueAll()
         }
     }
 

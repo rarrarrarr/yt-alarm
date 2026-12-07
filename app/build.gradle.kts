@@ -242,6 +242,9 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    // Hilt in Robolectric tests (@HiltAndroidTest): the app's real classes, with fakes where a test needs them.
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
     // Runs DownloadWorker in tests (TestWorkerBuilder).
     testImplementation(libs.work.testing)
     // Drives Compose screens in Robolectric tests.

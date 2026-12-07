@@ -1,7 +1,19 @@
 package com.ytalarm
 
-import android.content.Context
+import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 
-/** The alarm settings, read now (AlarmScheduler.settings). */
-fun settingsNow(c: Context): AlarmSettings = runBlocking { AlarmScheduler.settings(c) }
+// The device tests run in the real app, so they get its objects from its own Hilt component (AppEntryPoint).
+private val entry: AppEntryPoint
+    get() = EntryPointAccessors.fromApplication(
+        InstrumentationRegistry.getInstrumentation().targetContext.applicationContext,
+        AppEntryPoint::class.java,
+    )
+
+val settings: AlarmSettingsRepository get() = entry.settings()
+val scheduler: AlarmScheduler get() = entry.scheduler()
+val library: VideoLibrary get() = entry.library()
+
+/** The alarm settings, read now (AlarmSettingsRepository.current). */
+fun AlarmSettingsRepository.now(): AlarmSettings = runBlocking { current() }

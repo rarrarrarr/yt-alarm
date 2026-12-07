@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import androidx.hilt.work.HiltWorker
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -38,14 +41,22 @@ import java.io.File
  * WorkManager keeps its own records in normal storage, locked until the phone's first unlock after a
  * restart, so nothing here runs before then; jobs queued earlier carry on once it's unlocked.
  */
-object Downloads {
+@Singleton
+class Downloads @Inject constructor(
+    @ApplicationContext context: Context,
+    private val library: VideoLibrary,
+    private val settings: AlarmSettingsRepository,
+    private val ytDlp: YtDlpUpdater,
+) {
+    private val c = context.applicationContext
+
     /**
      * Saving videos' progress (0 to 100), by id, for the screens: what the running jobs last reported
      * (DownloadWorker's setProgress), sent again whenever it changes. A video waiting to start isn't in it.
      */
-    fun progress(c: Context): Flow<Map<String, Int>> {
+    val progress: Flow<Map<String, Int>> get() {
         // WorkManager can't be opened before the first unlock; nothing downloads then anyway.
-        if (!unlocked(c)) return flowOf(emptyMap())
+        if (!unlocked()) return flowOf(emptyMap())
         return WorkManager.getInstance(c).getWorkInfosByTagFlow(TAG).map { jobs ->
             jobs.filter { it.state == WorkInfo.State.RUNNING }.mapNotNull { job ->
                 val id = job.progress.getString(DownloadWorker.ID) ?: return@mapNotNull null
@@ -55,58 +66,50 @@ object Downloads {
         }.distinctUntilChanged()
     }
 
-    fun videoFormat(height: Int) =
-        "bv*[height<=$height][vcodec^=avc1]/bv*[height<=$height][ext=mp4]/bv*[height<=$height]"
-
-    const val AUDIO_FORMAT = "ba[ext=m4a]/ba"
-
-    private fun unlocked(c: Context) = c.getSystemService(UserManager::class.java).isUserUnlocked
-
-    private fun workName(id: String) = "download-$id"
-    private const val TAG = "download"
+    private fun unlocked() = c.getSystemService(UserManager::class.java).isUserUnlocked
 
     /** Queues every video in the list that isn't saved yet and hasn't failed. A video already queued stays as it is. */
-    suspend fun queueAll(c: Context) {
-        if (!unlocked(c)) return
-        val s = AlarmScheduler.settings(c)
+    suspend fun queueAll() {
+        if (!unlocked()) return
+        val s = settings.current()
         if (!s.saveVideos) return
-        YtDlpUpdater.scheduleWeekly(c)
-        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
+        ytDlp.scheduleWeekly()
+        library.all().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
     }
 
     /**
      * "Wi-Fi only" changed: queues the videos waiting to be saved again with the new network rule.
      * One that's downloading starts over.
      */
-    suspend fun requeue(c: Context) {
-        if (!unlocked(c)) return
-        val s = AlarmScheduler.settings(c)
+    suspend fun requeue() {
+        if (!unlocked()) return
+        val s = settings.current()
         if (!s.saveVideos) return
-        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
+        library.all().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
     }
 
     /** "Save videos on the phone" turned off: stops every download. The videos stay in the list, to save later. */
-    fun cancelAll(c: Context) {
-        if (unlocked(c)) WorkManager.getInstance(c).cancelAllWorkByTag(TAG)
+    fun cancelAll() {
+        if (unlocked()) WorkManager.getInstance(c).cancelAllWorkByTag(TAG)
     }
 
     /** Try again: a failed video goes back to saving and is queued. */
-    suspend fun retry(c: Context, id: String) {
-        val e = VideoLibrary.get(c, id) ?: return
-        if (e.state == State.FAILED) VideoLibrary.update(c, e.copy(state = State.SAVING, error = null))
-        if (!unlocked(c)) return
-        val s = AlarmScheduler.settings(c)
-        if (s.saveVideos) queue(c, id, s.wifiOnly, ExistingWorkPolicy.REPLACE)
+    suspend fun retry(id: String) {
+        val e = library.get(id) ?: return
+        if (e.state == State.FAILED) library.update(e.copy(state = State.SAVING, error = null))
+        if (!unlocked()) return
+        val s = settings.current()
+        if (s.saveVideos) queue(id, s.wifiOnly, ExistingWorkPolicy.REPLACE)
     }
 
-    /** Deletes video [id] (if AlarmScheduler.deleteVideo allows it), stopping its download first. */
-    suspend fun delete(c: Context, id: String): Boolean {
-        if (!AlarmScheduler.canDelete(c, id)) return false
-        if (unlocked(c)) WorkManager.getInstance(c).cancelUniqueWork(workName(id))
-        return AlarmScheduler.deleteVideo(c, id)
+    /** Deletes video [id] (if AlarmSettingsRepository.deleteVideo allows it), stopping its download first. */
+    suspend fun delete(id: String): Boolean {
+        if (!settings.canDelete(id)) return false
+        if (unlocked()) WorkManager.getInstance(c).cancelUniqueWork(workName(id))
+        return settings.deleteVideo(id)
     }
 
-    private fun queue(c: Context, id: String, wifiOnly: Boolean, policy: ExistingWorkPolicy) {
+    private fun queue(id: String, wifiOnly: Boolean, policy: ExistingWorkPolicy) {
         val network = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.ID to id))
@@ -128,7 +131,6 @@ object Downloads {
      * isn't marked failed. The thumbnail is optional: without it the video still counts as saved.
      */
     suspend fun save(
-        c: Context,
         id: String,
         downloader: Downloader,
         updates: YtDlpUpdates,
@@ -139,7 +141,7 @@ object Downloads {
         var error: Exception? = null
         var tried = updates.installed()
         for (channel in listOf(null, YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY)) {
-            if (VideoLibrary.get(c, id) == null) return Outcome.GONE
+            if (library.get(id) == null) return Outcome.GONE
             if (channel != null) {
                 val updated = try {
                     updates.update(channel)
@@ -154,26 +156,26 @@ object Downloads {
                 tried = now
             }
             try {
-                return attempt(c, id, downloader, height, onProgress)
+                return attempt(id, downloader, height, onProgress)
             } catch (e: Exception) {
                 if (stopped()) return Outcome.STOPPED
                 error = e
             }
         }
-        val e = VideoLibrary.get(c, id) ?: return Outcome.GONE
-        VideoLibrary.update(c, e.copy(state = State.FAILED, error = message(error)))
+        val e = library.get(id) ?: return Outcome.GONE
+        library.update(e.copy(state = State.FAILED, error = message(error)))
         return Outcome.FAILED
     }
 
-    private fun attempt(c: Context, id: String, d: Downloader, height: Int, onProgress: (Int) -> Unit): Outcome {
+    private fun attempt(id: String, d: Downloader, height: Int, onProgress: (Int) -> Unit): Outcome {
         val tmp = File(VideoFiles.dir(c, id).parentFile, ".tmp-$id")
         tmp.deleteRecursively()
         tmp.mkdirs()
         try {
             onProgress(0)
             val info = d.info(id)
-            VideoLibrary.get(c, id)?.let {
-                VideoLibrary.update(c, it.copy(title = info.title, channel = info.channel, lengthSeconds = info.lengthSeconds))
+            library.get(id)?.let {
+                library.update(it.copy(title = info.title, channel = info.channel, lengthSeconds = info.lengthSeconds))
             }
             val video = File(tmp, VideoFiles.VIDEO)
             val audio = File(tmp, VideoFiles.AUDIO)
@@ -189,13 +191,12 @@ object Downloads {
                 thumb.delete()
             }
             // Deleted while downloading: keep nothing.
-            val entry = VideoLibrary.get(c, id) ?: return Outcome.GONE
+            val entry = library.get(id) ?: return Outcome.GONE
             val dest = VideoFiles.dir(c, id)
             dest.deleteRecursively()
             if (!tmp.renameTo(dest)) throw IllegalStateException("couldn't move the files into place")
             val files = listOf(VideoFiles.VIDEO, VideoFiles.AUDIO, VideoFiles.THUMB).map { File(dest, it) }.filter { it.length() > 0 }
-            VideoLibrary.update(
-                c,
+            library.update(
                 entry.copy(
                     video = VideoFiles.VIDEO,
                     audio = VideoFiles.AUDIO,
@@ -214,26 +215,35 @@ object Downloads {
         }
     }
 
-    /** yt-dlp's own message, without the Python traceback: its last "ERROR:" line. */
-    internal fun message(e: Exception?): String {
-        val text = e?.message?.trim().orEmpty()
-        val line = text.lines().lastOrNull { it.startsWith("ERROR:") } ?: text.lines().lastOrNull { it.isNotBlank() }
-        return line?.removePrefix("ERROR:")?.trim()?.take(300)?.ifEmpty { null } ?: "The download failed"
-    }
+    companion object {
+        fun videoFormat(height: Int) =
+            "bv*[height<=$height][vcodec^=avc1]/bv*[height<=$height][ext=mp4]/bv*[height<=$height]"
 
-    internal fun notification(c: Context, title: String, percent: Int): Notification {
-        val nm = c.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Saving videos", NotificationManager.IMPORTANCE_LOW))
-        return Notification.Builder(c, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Saving a video for the alarm")
-            .setContentText(title)
-            .setProgress(100, percent, percent == 0)
-            .setOngoing(true)
-            .build()
-    }
+        const val AUDIO_FORMAT = "ba[ext=m4a]/ba"
 
-    private const val CHANNEL = "downloads"
+        private fun workName(id: String) = "download-$id"
+        private const val TAG = "download"
+        private const val CHANNEL = "downloads"
+
+        /** yt-dlp's own message, without the Python traceback: its last "ERROR:" line. */
+        internal fun message(e: Exception?): String {
+            val text = e?.message?.trim().orEmpty()
+            val line = text.lines().lastOrNull { it.startsWith("ERROR:") } ?: text.lines().lastOrNull { it.isNotBlank() }
+            return line?.removePrefix("ERROR:")?.trim()?.take(300)?.ifEmpty { null } ?: "The download failed"
+        }
+
+        internal fun notification(c: Context, title: String, percent: Int): Notification {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Saving videos", NotificationManager.IMPORTANCE_LOW))
+            return Notification.Builder(c, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Saving a video for the alarm")
+                .setContentText(title)
+                .setProgress(100, percent, percent == 0)
+                .setOngoing(true)
+                .build()
+        }
+    }
 }
 
 /**
@@ -247,12 +257,15 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val downloader: Downloader,
     private val updates: YtDlpUpdates,
+    private val downloads: Downloads,
+    private val library: VideoLibrary,
+    private val settings: AlarmSettingsRepository,
 ) : CoroutineWorker(context, params) {
     private val id = inputData.getString(ID).orEmpty()
 
     override suspend fun doWork(): Result {
         val c = applicationContext
-        val entry = VideoLibrary.get(c, id) ?: return Result.success()
+        val entry = library.get(id) ?: return Result.success()
         if (entry.state == VideoLibrary.State.SAVED) return Result.success()
         val title = entry.title ?: id
         showProgress(title, 0)
@@ -269,7 +282,7 @@ class DownloadWorker @AssistedInject constructor(
                         // Updating the notification for every percent would be too often.
                         if (p >= shown + 5) {
                             shown = p
-                            showProgress(VideoLibrary.get(c, id)?.title ?: title, p)
+                            showProgress(library.get(id)?.title ?: title, p)
                         }
                     }
                 } finally {
@@ -278,9 +291,9 @@ class DownloadWorker @AssistedInject constructor(
                     if (isStopped) downloader.cancel(id)
                 }
             }
-            val quality = AlarmScheduler.settings(c).quality
+            val quality = settings.current().quality
             val outcome = withContext(Dispatchers.IO) {
-                Downloads.save(c, id, downloader, updates, quality, ::isStopped) {
+                downloads.save(id, downloader, updates, quality, ::isStopped) {
                     percent.value = it
                 }
             }

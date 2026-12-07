@@ -205,7 +205,7 @@ data class OfflineState(
                 entries = entries,
                 wake = wake,
                 shuffle = shuffle,
-                // As AlarmScheduler.canDelete, from the list read once here (it reads the list again for each video).
+                // As AlarmSettingsRepository.canDelete, from the list read once here (it reads the list again for each video).
                 deletable = ids.filter { Rules.canDelete(it, ids, saved, wake, shuffle, excluded) }.toSet(),
                 ytDlp = ytDlpText(ytDlp),
             )

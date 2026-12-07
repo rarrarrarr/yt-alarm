@@ -28,6 +28,11 @@ interface VideoPlayback {
     fun release()
 }
 
+/** Makes a saved video's player (AlarmService), calling [onError] if it fails while playing. */
+fun interface PlayerMaker {
+    fun make(c: Context, files: VideoFiles.Files, onError: () -> Unit): VideoPlayback
+}
+
 /**
  * Plays a saved video, looping, from the moment the alarm begins. It lives in AlarmService, so its sound
  * keeps going whatever happens to the ring screen, which only shows its picture.

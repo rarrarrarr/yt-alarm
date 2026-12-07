@@ -45,9 +45,9 @@ class RebootDeviceTest {
     @Test fun beforeReboot() {
         assumeTrue("run by scripts/reboot-test.sh", phase == "before")
         saved.edit()
-            .putBoolean("enabled", settingsNow(context).enabled)
-            .putInt("hour", settingsNow(context).hour)
-            .putInt("minute", settingsNow(context).minute)
+            .putBoolean("enabled", settings.now().enabled)
+            .putInt("hour", settings.now().hour)
+            .putInt("minute", settings.now().minute)
             .commit()
         // A few minutes ahead (rounded up to a whole minute), or 6:30.
         val ahead = InstrumentationRegistry.getArguments().getString("ringInMinutes")?.toLong()
@@ -57,12 +57,12 @@ class RebootDeviceTest {
             LocalTime.now().plusMinutes(ahead + 1).withSecond(0).withNano(0)
         }
         saved.edit().putInt("testHour", at.hour).putInt("testMinute", at.minute).commit()
-        runBlocking { AlarmScheduler.enable(context, at.hour, at.minute) }
+        runBlocking { scheduler.enable(at.hour, at.minute) }
         assertTrue("alarm not set before the reboot", expected() in scheduledAlarms())
         // For the script: what should play when it rings before the first unlock. am instrument prints
         // this as "INSTRUMENTATION_STATUS: expect=video".
         instrumentation.sendStatus(0, android.os.Bundle().apply {
-            putString("expect", if (runBlocking { AlarmScheduler.savedVideoWillPlay(context) }) "video" else "tone")
+            putString("expect", if (runBlocking { scheduler.savedVideoWillPlay() }) "video" else "tone")
         })
     }
 
@@ -81,11 +81,11 @@ class RebootDeviceTest {
                 val hour = saved.getInt("hour", 7)
                 val minute = saved.getInt("minute", 0)
                 if (saved.getBoolean("enabled", false)) {
-                    runBlocking { AlarmScheduler.enable(context, hour, minute) }
+                    runBlocking { scheduler.enable(hour, minute) }
                 } else {
                     // Put back the time too: enable() saved 6:30 over it.
-                    runBlocking { AlarmScheduler.enable(context, hour, minute) }
-                    runBlocking { AlarmScheduler.disable(context) }
+                    runBlocking { scheduler.enable(hour, minute) }
+                    runBlocking { scheduler.disable() }
                 }
                 saved.edit().clear().commit()
             }

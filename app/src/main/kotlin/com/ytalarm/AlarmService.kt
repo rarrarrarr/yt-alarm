@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -42,7 +44,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * whether it's playing, and leaving the screen plays the tone instead. Everything else lives here: the
  * tone, the stall check, audio focus and the volumes.
  */
+@AndroidEntryPoint
 class AlarmService : Service() {
+    @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var players: PlayerMaker
+
     private val handler = Handler(Looper.getMainLooper())
     // Created when the alarm begins, from the sounds set at that moment.
     private var tone: Tone? = null
@@ -63,7 +70,7 @@ class AlarmService : Service() {
     private var accelSteps: AccelSteps? = null
     // The saved video, playing from when the alarm begins; null when there's none and the WebView streams it.
     private var player: VideoPlayback? = null
-    /** The video this alarm plays (AlarmScheduler.startRing): saved, or streamed in the ring screen. Set once [ready]. */
+    /** The video this alarm plays (AlarmSettingsRepository.startRing): saved, or streamed in the ring screen. Set once [ready]. */
     var ringingVideo: String? = null
         private set
     private var playerFailed = false
@@ -88,7 +95,7 @@ class AlarmService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_SNOOZE) {
-            if (instance !== this || snoozeAllowed) snooze(this)
+            if (instance !== this || snoozeAllowed) snooze(this, scheduler)
             return START_NOT_STICKY
         }
         // Every startForegroundService must be answered with startForeground, even when already ringing.
@@ -98,7 +105,7 @@ class AlarmService : Service() {
             // Android refused; ring the old way, with a banner that has its own sound.
             if (instance == null) {
                 postFallbackNotification(this)
-                AppWork.launch { AlarmScheduler.snoozeRang(this@AlarmService) } // as AlarmReceiver, without a service
+                AppWork.launch { settings.snoozeRang() } // as AlarmReceiver, without a service
                 stopSelf()
             }
             return START_NOT_STICKY
@@ -107,7 +114,7 @@ class AlarmService : Service() {
             begin()
         } else {
             // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
-            AppWork.launch { AlarmScheduler.snoozeRang(this@AlarmService) }
+            AppWork.launch { settings.snoozeRang() }
         }
         return START_NOT_STICKY
     }
@@ -133,9 +140,9 @@ class AlarmService : Service() {
         AppWork.launch {
             // A snooze due now is the one ringing: forget it, and have startRing replay its video. Here, just
             // before startRing, rather than in AlarmReceiver, which would race the service to it.
-            AlarmScheduler.snoozeRang(this@AlarmService)
-            val s = AlarmScheduler.settings(this@AlarmService)
-            val video = AlarmScheduler.startRing(this@AlarmService)
+            settings.snoozeRang()
+            val s = settings.current()
+            val video = settings.startRing()
             if (!stopped) ready(s, video)
         }
     }
@@ -156,7 +163,7 @@ class AlarmService : Service() {
         val files = if (s.saveVideos) VideoFiles.find(this, video) else null
         player = files?.let { files ->
             try {
-                makePlayer(this, files) {
+                players.make(this, files) {
                     playerFailed = true
                     check()
                 }
@@ -435,9 +442,6 @@ class AlarmService : Service() {
         var instance: AlarmService? = null
             private set
 
-        /** Makes a saved video's player; tests swap in a fake (Robolectric can't decode video). */
-        internal var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
-
         private const val ACTION_STOP = "com.ytalarm.STOP"
         private const val ACTION_SNOOZE = "com.ytalarm.SNOOZE"
         private const val NOTIFICATION_ID = 1
@@ -476,11 +480,11 @@ class AlarmService : Service() {
         }
 
         /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
-        fun snooze(c: Context) {
+        fun snooze(c: Context, scheduler: AlarmScheduler) {
             val video = instance?.ringingVideo
             // Rings on until the snooze is saved (milliseconds): stopping first, the process could end before it was.
             AppWork.launch {
-                AlarmScheduler.snooze(c, video)
+                scheduler.snooze(video)
                 stop(c)
             }
         }

@@ -175,9 +175,10 @@ fi
 
 echo "Adding a video that doesn't exist, so yt-dlp updates to nightly (up to 5 minutes)..."
 open_app
-sleep 2
 couldnt_save() { has 'text="Couldn.t save' "$(screen)" || { sleep 4; false; }; }
-if tap Change && sleep 2 && tap "Paste a YouTube link"; then
+# Each waits for what it taps rather than a fixed time: on a busy emulator the picker can take seconds to open,
+# the first time Compose draws it.
+if wait_for 20 tap Change && wait_for 20 tap "Paste a YouTube link"; then
     sh input text "$missing_video"
     tap Add || true
     sleep 1

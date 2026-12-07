@@ -1,6 +1,9 @@
 package com.ytalarm
 
 import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,13 +14,17 @@ import java.io.File
 /**
  * The saved videos: one entry per video in `videos/library.json`, in device-protected storage next to
  * the videos' own folders (VideoFiles), so the alarm can read it before the first unlock after a restart.
- * Which one wakes you, and the shuffle, are settings (AlarmScheduler); this is only the list.
+ * Which one wakes you, and the shuffle, are settings (AlarmSettingsRepository); this is only the list.
+ * One per app (@Singleton): its lock keeps one change at a time.
  *
  * The files on disk have the last word: a video whose `video.mp4` is in its folder counts as saved
  * even if the list says otherwise (copied there by hand, or the app stopped between moving a download
  * into place and recording it), and one whose file has gone is back to [State.SAVING], to fetch again.
  */
-object VideoLibrary {
+@Singleton
+class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
+    private val c = context.applicationContext
+
     enum class State { SAVING, SAVED, FAILED }
 
     data class Entry(
@@ -44,50 +51,50 @@ object VideoLibrary {
     /** Goes up each time the list is written (every change goes through [write]), so screens know to read it again. */
     val changes: StateFlow<Long> = version.asStateFlow()
 
-    private fun file(c: Context) = File(c.createDeviceProtectedStorageContext().filesDir, "videos/$LIST")
+    private fun file() = File(c.createDeviceProtectedStorageContext().filesDir, "videos/$LIST")
 
     /** Every video in the list, oldest first, checked against the files on disk. */
     @Synchronized
-    fun all(c: Context): List<Entry> {
-        val listed = read(c)
-        val checked = listed.map { checkFiles(c, it) }.toMutableList()
+    fun all(): List<Entry> {
+        val listed = read()
+        val checked = listed.map { checkFiles(it) }.toMutableList()
         // Folders with a video in them that the list doesn't know.
         val known = checked.map { it.id }.toSet()
         File(c.createDeviceProtectedStorageContext().filesDir, "videos").listFiles()
             ?.filter { it.isDirectory && it.name !in known && Rules.parseVideoId(it.name) == it.name }
             ?.sortedBy { it.lastModified() }
-            ?.forEach { dir -> VideoFiles.find(c, dir.name)?.let { checked += checkFiles(c, Entry(dir.name)) } }
-        if (checked != listed) write(c, checked)
+            ?.forEach { dir -> VideoFiles.find(c, dir.name)?.let { checked += checkFiles(Entry(dir.name)) } }
+        if (checked != listed) write(checked)
         return checked
     }
 
-    fun get(c: Context, id: String) = all(c).find { it.id == id }
+    fun get(id: String) = all().find { it.id == id }
 
     /** The ids of the videos that can play now, oldest first. */
-    fun savedIds(c: Context) = all(c).filter { it.state == State.SAVED }.map { it.id }
+    fun savedIds() = all().filter { it.state == State.SAVED }.map { it.id }
 
     /** Adds video [id] to fetch, unless it's already in the list. */
     @Synchronized
-    fun add(c: Context, id: String) {
-        val list = all(c)
+    fun add(id: String) {
+        val list = all()
         if (list.any { it.id == id }) return
-        write(c, list + Entry(id))
+        write(list + Entry(id))
     }
 
     /** Replaces the entry with the same id (for the downloader to record its progress). */
     @Synchronized
-    fun update(c: Context, entry: Entry) {
-        write(c, all(c).map { if (it.id == entry.id) entry else it })
+    fun update(entry: Entry) {
+        write(all().map { if (it.id == entry.id) entry else it })
     }
 
     /** Takes video [id] out of the list and deletes its files. Callers check Rules.canDelete first. */
     @Synchronized
-    fun remove(c: Context, id: String) {
-        write(c, read(c).filter { it.id != id })
+    fun remove(id: String) {
+        write(read().filter { it.id != id })
         VideoFiles.dir(c, id).deleteRecursively()
     }
 
-    private fun checkFiles(c: Context, e: Entry): Entry {
+    private fun checkFiles(e: Entry): Entry {
         val files = VideoFiles.find(c, e.id)
         return when {
             files != null && e.state != State.SAVED -> {
@@ -109,8 +116,8 @@ object VideoLibrary {
         }
     }
 
-    private fun read(c: Context): List<Entry> {
-        val f = file(c)
+    private fun read(): List<Entry> {
+        val f = file()
         if (!f.exists()) return emptyList()
         return try {
             val a = JSONArray(f.readText())
@@ -123,8 +130,8 @@ object VideoLibrary {
     }
 
     // Written to a temporary file and renamed over the old one, so a crash never leaves half a list.
-    private fun write(c: Context, list: List<Entry>) {
-        val f = file(c)
+    private fun write(list: List<Entry>) {
+        val f = file()
         f.parentFile!!.mkdirs()
         val tmp = File(f.parentFile, "$LIST.tmp")
         tmp.writeText(JSONArray(list.map(::toJson)).toString(1))
@@ -166,5 +173,7 @@ object VideoLibrary {
 
     private fun JSONObject.optStringOrNull(key: String) = if (has(key) && !isNull(key)) getString(key) else null
 
-    private const val LIST = "library.json"
+    companion object {
+        private const val LIST = "library.json"
+    }
 }

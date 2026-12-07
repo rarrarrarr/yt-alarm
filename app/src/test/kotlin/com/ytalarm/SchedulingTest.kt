@@ -1,5 +1,10 @@
 package com.ytalarm
 
+import org.robolectric.annotation.Config
+import org.junit.Rule
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.AlarmManager
 import android.app.Application
 import android.content.ComponentName
@@ -28,8 +33,14 @@ import java.time.ZoneId
 import java.util.TimeZone
 
 /** Scheduling against Robolectric's AlarmManager, and the receivers that keep the alarm set. */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class SchedulingTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var library: VideoLibrary
     private val app: Application = RuntimeEnvironment.getApplication()
     private val am = app.getSystemService(AlarmManager::class.java)
     private val zone = TimeZone.getDefault()
@@ -45,30 +56,30 @@ class SchedulingTest {
         shadowOf(shadowOf(am).peekNextScheduledAlarm()!!.operation).savedIntent.component!!.className
 
     @Test fun enableSetsAlarmClock() {
-        val next = runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        val next = runBlocking { scheduler.enable(6, 45) }
         assertEquals(expected(6, 45), next)
         // setAlarmClock (not setExact): it shows as the phone's next alarm and survives Doze.
         assertEquals(next, am.nextAlarmClock!!.triggerTime)
         assertEquals(AlarmReceiver::class.java.name, firedReceiver())
-        assertTrue(settingsNow(app).enabled)
+        assertTrue(settings.now().enabled)
     }
 
     @Test fun disableCancels() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
-        runBlocking { AlarmScheduler.disable(app) }
+        runBlocking { scheduler.enable(6, 45) }
+        runBlocking { scheduler.disable() }
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertNull(am.nextAlarmClock)
     }
 
     @Test fun scheduleNextWhenDisabledDoesNothing() {
-        assertEquals(-1, runBlocking { AlarmScheduler.scheduleNext(app) })
+        assertEquals(-1, runBlocking { scheduler.scheduleNext() })
         assertNull(shadowOf(am).peekNextScheduledAlarm())
     }
 
     @Test fun testAlarmDoesNotReplaceDaily() {
-        val daily = runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        val daily = runBlocking { scheduler.enable(6, 45) }
         val before = System.currentTimeMillis() // the wall clock keeps running in Robolectric
-        AlarmScheduler.testIn(app, 10)
+        scheduler.testIn(10)
         val after = System.currentTimeMillis()
         val times = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }
         assertEquals(2, times.size)
@@ -77,7 +88,7 @@ class SchedulingTest {
     }
 
     @Test fun ringSchedulesTomorrowAndStartsService() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        runBlocking { scheduler.enable(6, 45) }
         shadowOf(am).scheduledAlarms.clear() // it has fired
         AlarmReceiver().onReceive(app, Intent())
         awaitAppWork()
@@ -87,7 +98,7 @@ class SchedulingTest {
 
     /** After a reboot the setting is still saved but Android has forgotten the alarm. */
     @Test fun bootReschedules() {
-        editAlarmSettings(app) {
+        settings.editSaved {
             it[booleanPreferencesKey("enabled")] = true
             it[intPreferencesKey("hour")] = 5
             it[intPreferencesKey("minute")] = 30
@@ -106,7 +117,7 @@ class SchedulingTest {
 
     // As after a reinstall with the settings restored, or a force stop: on in the settings, nothing scheduled.
     @Test fun openingTheAppSetsTheAlarmAgain() {
-        editAlarmSettings(app) {
+        settings.editSaved {
             it[booleanPreferencesKey("enabled")] = true
             it[intPreferencesKey("hour")] = 5
             it[intPreferencesKey("minute")] = 30
@@ -124,7 +135,7 @@ class SchedulingTest {
 
     /** It's exported: an intent another app sends it, with no action or another one, must do nothing. */
     @Test fun bootReceiverIgnoresOtherActions() {
-        editAlarmSettings(app) {
+        settings.editSaved {
             it[booleanPreferencesKey("enabled")] = true
             it[intPreferencesKey("hour")] = 5
             it[intPreferencesKey("minute")] = 30
@@ -144,7 +155,7 @@ class SchedulingTest {
 
     @Test fun timeZoneChangeMovesAlarmToLocalTime() {
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
-        val inNewYork = runBlocking { AlarmScheduler.enable(app, 7, 0) }
+        val inNewYork = runBlocking { scheduler.enable(7, 0) }
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         BootReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))
         awaitAppWork()
@@ -176,10 +187,10 @@ class SchedulingTest {
         app.getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 15).putString("video", "abcdefghijk")
             .commit()
-        assertTrue(settingsNow(app).enabled)
-        assertEquals(5, settingsNow(app).hour)
-        assertEquals(15, settingsNow(app).minute)
-        assertEquals("abcdefghijk", settingsNow(app).wakeVideo)
+        assertTrue(settings.now().enabled)
+        assertEquals(5, settings.now().hour)
+        assertEquals(15, settings.now().minute)
+        assertEquals("abcdefghijk", settings.now().wakeVideo)
         assertFalse("gone from normal storage", File(app.dataDir, "shared_prefs/alarm.xml").exists())
         assertTrue(deviceStorageFile().exists())
     }
@@ -202,31 +213,31 @@ class SchedulingTest {
             .putBoolean("walk_to_stop", true).putInt("walk_steps", 20).putBoolean("walk_escape", true)
             .putBoolean("walk_to_snooze", true)
             .commit()
-        assertTrue(settingsNow(app).enabled)
-        assertEquals(6, settingsNow(app).hour)
-        assertEquals(45, settingsNow(app).minute)
-        assertEquals("bbbbbbbbbbb", settingsNow(app).wakeVideo)
-        assertTrue(settingsNow(app).shuffle)
-        assertEquals(setOf("ccccccccccc", "ddddddddddd"), settingsNow(app).shuffleExcluded)
-        assertFalse(settingsNow(app).saveVideos)
-        assertEquals(1080, settingsNow(app).quality)
-        assertFalse(settingsNow(app).wifiOnly)
-        assertEquals("eeeeeeeeeee", settingsNow(app).lastPlayed)
-        assertEquals(12, settingsNow(app).snoozeMinutes)
-        assertEquals(1234L, settingsNow(app).snoozedUntil)
-        assertTrue(settingsNow(app).walkToStop)
-        assertEquals(20, settingsNow(app).walkSteps)
-        assertTrue(settingsNow(app).walkEscape)
-        assertTrue(settingsNow(app).walkToSnooze)
-        assertEquals("fffffffffff", alarmSettings(app)[stringPreferencesKey("snooze_video")])
-        assertTrue("it had a wake-up video already: no default added", VideoLibrary.all(app).isEmpty())
+        assertTrue(settings.now().enabled)
+        assertEquals(6, settings.now().hour)
+        assertEquals(45, settings.now().minute)
+        assertEquals("bbbbbbbbbbb", settings.now().wakeVideo)
+        assertTrue(settings.now().shuffle)
+        assertEquals(setOf("ccccccccccc", "ddddddddddd"), settings.now().shuffleExcluded)
+        assertFalse(settings.now().saveVideos)
+        assertEquals(1080, settings.now().quality)
+        assertFalse(settings.now().wifiOnly)
+        assertEquals("eeeeeeeeeee", settings.now().lastPlayed)
+        assertEquals(12, settings.now().snoozeMinutes)
+        assertEquals(1234L, settings.now().snoozedUntil)
+        assertTrue(settings.now().walkToStop)
+        assertEquals(20, settings.now().walkSteps)
+        assertTrue(settings.now().walkEscape)
+        assertTrue(settings.now().walkToSnooze)
+        assertEquals("fffffffffff", settings.saved()[stringPreferencesKey("snooze_video")])
+        assertTrue("it had a wake-up video already: no default added", library.all().isEmpty())
         assertFalse("the old file goes", File(app.createDeviceProtectedStorageContext().dataDir, "shared_prefs/alarm.xml").exists())
         assertTrue(deviceStorageFile().exists())
     }
 
     /** The settings must be readable before the first unlock: in device-protected storage, never normal storage. */
     @Test fun settingsAreInDeviceStorage() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
+        runBlocking { scheduler.enable(6, 45) }
         assertTrue(deviceStorageFile().exists())
         assertFalse(File(app.filesDir, "datastore/alarm.preferences_pb").exists())
     }
@@ -234,25 +245,25 @@ class SchedulingTest {
     // --- snooze ---
 
     @Test fun snoozeUsesSettingAndDefaultsTo8() {
-        assertEquals(8, settingsNow(app).snoozeMinutes)
-        runBlocking { AlarmScheduler.setSnoozeMinutes(app, 12) }
-        assertEquals(12, settingsNow(app).snoozeMinutes)
+        assertEquals(8, settings.now().snoozeMinutes)
+        runBlocking { settings.setSnoozeMinutes(12) }
+        assertEquals(12, settings.now().snoozeMinutes)
         val before = System.currentTimeMillis()
-        val at = runBlocking { AlarmScheduler.snooze(app) }
+        val at = runBlocking { scheduler.snooze() }
         assertTrue(at in before + 12 * 60_000..System.currentTimeMillis() + 12 * 60_000)
         assertEquals(at, am.nextAlarmClock!!.triggerTime)
         assertEquals(AlarmReceiver::class.java.name, firedReceiver())
     }
 
     @Test fun snoozeDoesNotReplaceDaily() {
-        val daily = runBlocking { AlarmScheduler.enable(app, 6, 45) }
-        val snoozed = runBlocking { AlarmScheduler.snooze(app) }
+        val daily = runBlocking { scheduler.enable(6, 45) }
+        val snoozed = runBlocking { scheduler.snooze() }
         val times = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }
         assertEquals(setOf(daily, snoozed), times.toSet())
     }
 
     @Test fun bootRestoresSnooze() {
-        val at = runBlocking { AlarmScheduler.snooze(app) }
+        val at = runBlocking { scheduler.snooze() }
         shadowOf(am).scheduledAlarms.clear() // the reboot forgot it
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         awaitAppWork()
@@ -260,11 +271,11 @@ class SchedulingTest {
     }
 
     @Test fun bootForgetsSnoozeWhoseTimePassed() {
-        editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() - 60_000 }
+        settings.editSaved { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() - 60_000 }
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         awaitAppWork()
         assertNull(shadowOf(am).peekNextScheduledAlarm())
-        assertEquals(0L, settingsNow(app).snoozedUntil)
+        assertEquals(0L, settings.now().snoozedUntil)
     }
 
     /** Rings as the alarm firing does: AlarmReceiver starts the service (which Robolectric only records). */
@@ -279,30 +290,30 @@ class SchedulingTest {
 
     /** The service forgets the snooze that's ringing as it starts, before it chooses the video. */
     @Test fun snoozeRingingForgetsIt() {
-        editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
+        settings.editSaved { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
         ring()
-        assertEquals(0L, settingsNow(app).snoozedUntil)
+        assertEquals(0L, settings.now().snoozedUntil)
     }
 
     @Test fun dailyRingingKeepsLaterSnooze() {
-        val at = runBlocking { AlarmScheduler.snooze(app) }
+        val at = runBlocking { scheduler.snooze() }
         AlarmReceiver().onReceive(app, Intent())
         awaitAppWork()
         ring()
-        assertEquals(at, settingsNow(app).snoozedUntil)
+        assertEquals(at, settings.now().snoozedUntil)
     }
 
     @Test fun turnOffCancelsSnooze() {
-        runBlocking { AlarmScheduler.enable(app, 6, 45) }
-        runBlocking { AlarmScheduler.snooze(app) }
-        runBlocking { AlarmScheduler.disable(app) }
+        runBlocking { scheduler.enable(6, 45) }
+        runBlocking { scheduler.snooze() }
+        runBlocking { scheduler.disable() }
         assertNull(shadowOf(am).peekNextScheduledAlarm())
-        assertEquals(0L, settingsNow(app).snoozedUntil)
+        assertEquals(0L, settings.now().snoozedUntil)
     }
 
     @Test fun videoSetting() {
-        assertEquals(AlarmScheduler.DEFAULT_VIDEO, settingsNow(app).wakeVideo)
-        runBlocking { AlarmScheduler.setVideo(app, "abcdefghijk") }
-        assertEquals("abcdefghijk", settingsNow(app).wakeVideo)
+        assertEquals(AlarmSettings.DEFAULT_VIDEO, settings.now().wakeVideo)
+        runBlocking { settings.setVideo("abcdefghijk") }
+        assertEquals("abcdefghijk", settings.now().wakeVideo)
     }
 }

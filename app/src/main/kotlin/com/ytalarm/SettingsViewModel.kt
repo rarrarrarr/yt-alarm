@@ -35,29 +35,33 @@ data class SettingsState(
 
 /**
  * The Settings screen's state and what its rows do. Each setting is saved as soon as it changes; the state
- * then follows (appChanges). Answering the "Physical activity" prompt changes no setting, so the screen calls
+ * then follows (ScreenViewModel.changes). Answering the "Physical activity" prompt changes no setting, so the screen calls
  * [refresh] after it.
  */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     app: Application,
     @IoDispatcher io: CoroutineDispatcher,
-) : ScreenViewModel<SettingsState>(app, io) {
+    settings: AlarmSettingsRepository,
+    library: VideoLibrary,
+    private val downloads: Downloads,
+    ytDlpUpdater: YtDlpUpdater,
+) : ScreenViewModel<SettingsState>(app, io, settings, library, downloads) {
     val progress = downloadProgress()
 
     /**
      * The yt-dlp line's status, kept here so that read() needn't wait for DataStore (see ScreenViewModel). The
      * first value is read when the ViewModel is made, on the main thread, as the rest of the first read.
      */
-    private val ytDlp: StateFlow<YtDlpStatus> = YtDlpUpdater.status(app).let { status ->
+    private val ytDlp: StateFlow<YtDlpStatus> = ytDlpUpdater.status.let { status ->
         status.stateIn(viewModelScope, SharingStarted.Eagerly, runBlocking { status.first() })
     }
 
     // A StateFlow's value is set before its collectors hear of it, so the read this starts sees the new status.
-    override fun changes() = merge(appChanges(app), ytDlp.drop(1).map {})
+    override fun changes() = merge(super.changes(), ytDlp.drop(1).map {})
 
     override suspend fun read(): SettingsState {
-        val s = AlarmScheduler.settings(app)
+        val s = settings.current()
         return SettingsState(
             snooze = s.snoozeMinutes,
             walk = s.walkToStop,
@@ -65,44 +69,44 @@ class SettingsViewModel @Inject constructor(
             walkSnooze = s.walkToSnooze,
             walkEscape = s.walkEscape,
             how = stepCountingText(app),
-            offline = OfflineState.from(s, VideoLibrary.all(app), ytDlp.value),
+            offline = OfflineState.from(s, library.all(), ytDlp.value),
             version = appVersion(app),
         )
     }
 
-    /** Runs a setting's change; the state follows once it's saved (AlarmScheduler.changes). */
+    /** Runs a setting's change; the state follows once it's saved (AlarmSettingsRepository.changes). */
     private fun change(block: suspend () -> Unit) {
         viewModelScope.launch { block() }
     }
 
-    fun setSnoozeMinutes(minutes: Int) = change { AlarmScheduler.setSnoozeMinutes(app, minutes) }
-    fun setWalkSteps(steps: Int) = change { AlarmScheduler.setWalkSteps(app, steps) }
-    fun setWalkToSnooze(on: Boolean) = change { AlarmScheduler.setWalkToSnooze(app, on) }
-    fun setWalkEscape(on: Boolean) = change { AlarmScheduler.setWalkEscape(app, on) }
+    fun setSnoozeMinutes(minutes: Int) = change { settings.setSnoozeMinutes(minutes) }
+    fun setWalkSteps(steps: Int) = change { settings.setWalkSteps(steps) }
+    fun setWalkToSnooze(on: Boolean) = change { settings.setWalkToSnooze(on) }
+    fun setWalkEscape(on: Boolean) = change { settings.setWalkEscape(on) }
 
     /**
      * Walk to stop on or off. True if the screen should ask for "Physical activity": the step detector is more
      * accurate than counting from the accelerometer, but needs it.
      */
     fun setWalkToStop(on: Boolean): Boolean {
-        change { AlarmScheduler.setWalkToStop(app, on) }
+        change { settings.setWalkToStop(on) }
         return on && hasStepDetector(app) && !hasStepPermission(app)
     }
 
     fun setSaveVideos(on: Boolean) = change {
-        AlarmScheduler.setSaveVideos(app, on)
-        if (on) Downloads.queueAll(app) else Downloads.cancelAll(app)
+        settings.setSaveVideos(on)
+        if (on) downloads.queueAll() else downloads.cancelAll()
     }
 
-    fun setQuality(quality: Int) = change { AlarmScheduler.setQuality(app, quality) }
+    fun setQuality(quality: Int) = change { settings.setQuality(quality) }
 
     fun setWifiOnly(on: Boolean) = change {
-        AlarmScheduler.setWifiOnly(app, on)
-        Downloads.requeue(app)
+        settings.setWifiOnly(on)
+        downloads.requeue()
     }
 
-    fun retry(id: String) = change { Downloads.retry(app, id) }
-    fun delete(id: String) = change { Downloads.delete(app, id) }
+    fun retry(id: String) = change { downloads.retry(id) }
+    fun delete(id: String) = change { downloads.delete(id) }
 }
 
 /** The version name the build gave the app (app/build.gradle.kts): its commit, so a build can be traced. */

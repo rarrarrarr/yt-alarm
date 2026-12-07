@@ -30,16 +30,16 @@ import java.nio.ByteBuffer
 @RunWith(AndroidJUnit4::class)
 class SavedVideoDeviceTest : DeviceTest() {
     private val id = "ytalarmtest" // 11 characters, like a YouTube id
-    private var wake = AlarmScheduler.DEFAULT_VIDEO
+    private var wake = AlarmSettings.DEFAULT_VIDEO
     private var shuffle = false
 
     @Before fun saveClip() {
-        wake = settingsNow(context).wakeVideo
-        shuffle = settingsNow(context).shuffle
+        wake = settings.now().wakeVideo
+        shuffle = settings.now().shuffle
         makeClip(File(VideoFiles.dir(context, id).apply { mkdirs() }, VideoFiles.VIDEO))
-        runBlocking { AlarmScheduler.setSaveVideos(context, true) }
-        runBlocking { AlarmScheduler.setShuffle(context, false) }
-        runBlocking { AlarmScheduler.setVideo(context, id) }
+        runBlocking { settings.setSaveVideos(true) }
+        runBlocking { settings.setShuffle(false) }
+        runBlocking { settings.setVideo(id) }
         shell("cmd connectivity airplane-mode enable")
     }
 
@@ -47,14 +47,14 @@ class SavedVideoDeviceTest : DeviceTest() {
     @After fun removeClip() {
         shell("cmd connectivity airplane-mode disable")
         stopAlarm()
-        runBlocking { AlarmScheduler.setVideo(context, wake) }
-        runBlocking { AlarmScheduler.setShuffle(context, shuffle) }
-        VideoLibrary.remove(context, id)
+        runBlocking { settings.setVideo(wake) }
+        runBlocking { settings.setShuffle(shuffle) }
+        library.remove(id)
     }
 
     /** Fires the test alarm and waits for it to ring and the ring screen to show the video. */
     private fun ringSaved() {
-        AlarmScheduler.testIn(context, 2)
+        scheduler.testIn(2)
         waitUntil("alarm ringing", 25_000) { ringing }
         Thread.sleep(3_000)
     }

@@ -20,13 +20,17 @@ data class RingScreenState(val ring: AlarmService.Companion.RingState = AlarmSer
  * (player view or WebView) stays with RingActivity: a view mustn't outlive its activity, and a ViewModel can.
  */
 @HiltViewModel
-class RingViewModel @Inject constructor(app: Application) : AndroidViewModel(app) {
+class RingViewModel @Inject constructor(
+    app: Application,
+    settings: AlarmSettingsRepository,
+    private val scheduler: AlarmScheduler,
+) : AndroidViewModel(app) {
     // The snooze length the ring started with (AlarmService.ringSettings), or else read here: it can't change while
     // the alarm rings. 0 until known; the Snooze button is off until the ring is ready anyway.
     private val snoozeMinutes = MutableStateFlow(AlarmService.instance?.ringSettings?.snoozeMinutes ?: 0)
 
     init {
-        if (snoozeMinutes.value == 0) viewModelScope.launch { snoozeMinutes.value = AlarmScheduler.settings(app).snoozeMinutes }
+        if (snoozeMinutes.value == 0) viewModelScope.launch { snoozeMinutes.value = settings.current().snoozeMinutes }
     }
 
     val state: StateFlow<RingScreenState> = combine(AlarmService.ring, snoozeMinutes) { ring, minutes -> RingScreenState(ring, minutes) }
@@ -45,7 +49,7 @@ class RingViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     /** Snooze. False, doing nothing, while it needs steps walked first (as [stop]). */
     fun snooze(): Boolean {
         if (AlarmService.instance?.snoozeAllowed == false) return false
-        AlarmService.snooze(getApplication())
+        AlarmService.snooze(getApplication(), scheduler)
         return true
     }
 }

@@ -32,7 +32,7 @@ abstract class DeviceTest {
     private var alarmVolume = 0
     private var walkToStop = false
     private var saveVideos = true
-    private var wakeVideo = AlarmScheduler.DEFAULT_VIDEO
+    private var wakeVideo = AlarmSettings.DEFAULT_VIDEO
     private var defaultInList = true
 
     @Before fun baseSetUp() {
@@ -43,14 +43,14 @@ abstract class DeviceTest {
         unlock()
         alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         // The tests press STOP right away; walk to stop (if you've turned it on) would keep it off.
-        walkToStop = settingsNow(context).walkToStop
-        runBlocking { AlarmScheduler.setWalkToStop(context, false) }
-        saveVideos = settingsNow(context).saveVideos
-        runBlocking { AlarmScheduler.setSaveVideos(context, false) }
+        walkToStop = settings.now().walkToStop
+        runBlocking { settings.setWalkToStop(false) }
+        saveVideos = settings.now().saveVideos
+        runBlocking { settings.setSaveVideos(false) }
         // A video known to play: the one set may not (scripts/release-smoke-test.sh leaves one that doesn't exist).
-        wakeVideo = settingsNow(context).wakeVideo
-        defaultInList = VideoLibrary.get(context, AlarmScheduler.DEFAULT_VIDEO) != null
-        runBlocking { AlarmScheduler.setVideo(context, AlarmScheduler.DEFAULT_VIDEO) }
+        wakeVideo = settings.now().wakeVideo
+        defaultInList = library.get(AlarmSettings.DEFAULT_VIDEO) != null
+        runBlocking { settings.setVideo(AlarmSettings.DEFAULT_VIDEO) }
         stopAlarm()
         device.pressHome()
     }
@@ -58,18 +58,18 @@ abstract class DeviceTest {
     @After fun baseRestore() {
         stopAlarm()
         // A test that snoozes would otherwise ring again minutes later.
-        runBlocking { AlarmScheduler.cancelSnooze(context) }
+        runBlocking { scheduler.cancelSnooze() }
         shell("cmd notification set_dnd off")
         audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
-        runBlocking { AlarmScheduler.setWalkToStop(context, walkToStop) }
-        runBlocking { AlarmScheduler.setVideo(context, wakeVideo) }
-        if (!defaultInList) VideoLibrary.remove(context, AlarmScheduler.DEFAULT_VIDEO)
-        runBlocking { AlarmScheduler.setSaveVideos(context, saveVideos) }
+        runBlocking { settings.setWalkToStop(walkToStop) }
+        runBlocking { settings.setVideo(wakeVideo) }
+        if (!defaultInList) library.remove(AlarmSettings.DEFAULT_VIDEO)
+        runBlocking { settings.setSaveVideos(saveVideos) }
         allowOverlay(true)
         // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms
         // (on the emulator's Android 16 they come back, on older versions maybe not): set your
         // daily alarm again so a test run never leaves it off.
-        if (settingsNow(context).enabled) runBlocking { AlarmScheduler.scheduleNext(context) }
+        if (settings.now().enabled) runBlocking { scheduler.scheduleNext() }
         device.pressHome()
     }
 
@@ -127,7 +127,7 @@ abstract class DeviceTest {
 
     /** Fires the test alarm in [seconds] and waits for the ring screen. */
     protected fun ring(seconds: Int = 2) {
-        AlarmScheduler.testIn(context, seconds)
+        scheduler.testIn(seconds)
         assertTrue("ring screen didn't appear", device.wait(Until.hasObject(By.text("STOP")), 20_000L + seconds * 1000))
         // Started, with its settings read and video chosen (AlarmService.ready): STOP works from then on.
         waitUntil("alarm service running", 5_000) { onMain { AlarmService.instance?.ready == true } }

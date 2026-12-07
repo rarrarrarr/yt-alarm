@@ -1,5 +1,9 @@
 package com.ytalarm
 
+import org.robolectric.annotation.Config
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -41,10 +45,14 @@ import java.time.Duration
  * screen, volumes and Do Not Disturb. The video itself can't play here; the tests report its position
  * the way the page's script does.
  */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class AlarmServiceTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var settings: AlarmSettingsRepository
     // Finds the ring screen's Compose buttons, in whichever activity shows them.
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
     private val audio = app.getSystemService(AudioManager::class.java)
     private val notifications = app.getSystemService(NotificationManager::class.java)
@@ -269,13 +277,13 @@ class AlarmServiceTest {
         assertNull(AlarmService.instance)
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
-        assertEquals(0L, settingsNow(app).snoozedUntil)
+        assertEquals(0L, settings.now().snoozedUntil)
     }
 
     // --- snoozing ---
 
     @Test fun snoozeButtonShowsLengthEndsAlarmAndRingsAgain() {
-        runBlocking { AlarmScheduler.setSnoozeMinutes(app, 3) }
+        runBlocking { settings.setSnoozeMinutes(3) }
         val s = ring()
         val ringScreen = openScreen()
         val before = System.currentTimeMillis()
@@ -287,7 +295,7 @@ class AlarmServiceTest {
         assertTrue(ringScreen.isFinishing)
         val at = app.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock!!.triggerTime
         assertTrue(at in before + 3 * 60_000..after + 3 * 60_000)
-        assertEquals(at, settingsNow(app).snoozedUntil)
+        assertEquals(at, settings.now().snoozedUntil)
     }
 
     @Test fun snoozeLengthDefaultsTo8Minutes() {
@@ -304,14 +312,14 @@ class AlarmServiceTest {
         awaitAppWork() // saving the snooze, then stopping
         assertNull(AlarmService.instance)
         assertTrue(ringScreen.isFinishing)
-        assertTrue(settingsNow(app).snoozedUntil > System.currentTimeMillis() + 7 * 60_000)
+        assertTrue(settings.now().snoozedUntil > System.currentTimeMillis() + 7 * 60_000)
     }
 
     // --- walk to stop ---
 
     @Test fun walkToStopKeepsStopOffUntilStepsWalked() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
-        runBlocking { AlarmScheduler.setWalkSteps(app, 3) }
+        runBlocking { settings.setWalkToStop(true) }
+        runBlocking { settings.setWalkSteps(3) }
         val s = ring()
         openScreen()
         pass(1)
@@ -329,7 +337,7 @@ class AlarmServiceTest {
     }
 
     @Test fun walkToStopHasNoStopInNotification() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
+        runBlocking { settings.setWalkToStop(true) }
         val s = ring()
         assertEquals(listOf("Snooze"), shadowOf(s).lastForegroundNotification!!.actions.map { it.title })
         // A Stop action from an older notification doesn't skip the walk either.
@@ -338,7 +346,7 @@ class AlarmServiceTest {
     }
 
     @Test fun walkToStopStillSnoozes() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
+        runBlocking { settings.setWalkToStop(true) }
         val s = ring()
         openScreen()
         button("Snooze 8 min").performClick()
@@ -348,9 +356,9 @@ class AlarmServiceTest {
     }
 
     @Test fun snoozeNeedingStepsWaitsForThem() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
-        runBlocking { AlarmScheduler.setWalkToSnooze(app, true) }
-        runBlocking { AlarmScheduler.setWalkSteps(app, 2) }
+        runBlocking { settings.setWalkToStop(true) }
+        runBlocking { settings.setWalkToSnooze(true) }
+        runBlocking { settings.setWalkSteps(2) }
         val s = ring()
         assertTrue(shadowOf(s).lastForegroundNotification!!.actions.isNullOrEmpty())
         openScreen()
@@ -358,18 +366,18 @@ class AlarmServiceTest {
         button("Snooze 8 min").assertIsNotEnabled().performClick()
         s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.SNOOZE"), 0, 2)
         assertSame(s, AlarmService.instance)
-        assertEquals(0L, settingsNow(app).snoozedUntil)
+        assertEquals(0L, settings.now().snoozedUntil)
         s.stepTaken()
         s.stepTaken()
         pass(1)
         button("Snooze 8 min").assertIsEnabled().performClick()
         awaitAppWork() // saving the snooze, then stopping
         assertNull(AlarmService.instance)
-        assertTrue(settingsNow(app).snoozedUntil > 0)
+        assertTrue(settings.now().snoozedUntil > 0)
     }
 
     @Test fun snoozeNeedingStepsIgnoredWithoutWalkToStop() {
-        runBlocking { AlarmScheduler.setWalkToSnooze(app, true) }
+        runBlocking { settings.setWalkToSnooze(true) }
         val s = ring()
         assertEquals(listOf("Snooze", "Stop"), shadowOf(s).lastForegroundNotification!!.actions.map { it.title })
         openScreen()
@@ -379,11 +387,11 @@ class AlarmServiceTest {
     }
 
     @Test fun walkToStopUnlocksAfterTenMinutesIfChosen() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
-        runBlocking { AlarmScheduler.setWalkEscape(app, true) }
+        runBlocking { settings.setWalkToStop(true) }
+        runBlocking { settings.setWalkEscape(true) }
         val s = ring()
         openScreen()
-        runBlocking { AlarmScheduler.setWalkToSnooze(app, true) } // read when the alarm began: still off for this one
+        runBlocking { settings.setWalkToSnooze(true) } // read when the alarm began: still off for this one
         pass((Rules.WALK_ESCAPE_MS / 1000).toInt())
         assertEquals(0, s.stepsLeft)
         assertTrue(s.snoozeAllowed)
@@ -391,25 +399,25 @@ class AlarmServiceTest {
     }
 
     @Test fun walkToStopNeverUnlocksByDefault() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
-        runBlocking { AlarmScheduler.setWalkToSnooze(app, true) }
+        runBlocking { settings.setWalkToStop(true) }
+        runBlocking { settings.setWalkToSnooze(true) }
         val s = ring()
         openScreen()
         pass(2 * (Rules.WALK_ESCAPE_MS / 1000).toInt())
-        assertEquals(settingsNow(app).walkSteps, s.stepsLeft)
+        assertEquals(settings.now().walkSteps, s.stepsLeft)
         assertFalse(s.snoozeAllowed)
         button("Walk 6 more steps").assertIsNotEnabled()
     }
 
     @Test fun walkToStopWithoutAnySensorAsksForNoSteps() {
         shadowOf(sensors).removeSensor(accel)
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
+        runBlocking { settings.setWalkToStop(true) }
         val s = ring()
         assertEquals(0, s.stepsLeft)
     }
 
     @Test fun walkToStopCountsAccelerometerSteps() {
-        runBlocking { AlarmScheduler.setWalkToStop(app, true) }
+        runBlocking { settings.setWalkToStop(true) }
         val s = ring()
         val needed = s.stepsLeft
         // Two seconds of walking, 50 readings a second.

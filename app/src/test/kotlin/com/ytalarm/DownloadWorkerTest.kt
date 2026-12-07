@@ -1,5 +1,10 @@
 package com.ytalarm
 
+import org.robolectric.annotation.Config
+import org.junit.Rule
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import android.content.Context
 import androidx.work.Data
@@ -26,8 +31,14 @@ import kotlinx.coroutines.runBlocking
  * of the video, the quality it asks for, and that the updater's channels are tried in order.
  * DownloadsTest covers the saving itself.
  */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class DownloadWorkerTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var downloads: Downloads
     private val app: Application = RuntimeEnvironment.getApplication()
     private val id = "aaaaaaaaaaa"
     private val calls = mutableListOf<String>()
@@ -70,7 +81,7 @@ class DownloadWorkerTest {
             // As Hilt makes it (HiltWorkerFactory), with the fakes in place of what it injects.
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(c: Context, name: String, params: WorkerParameters) =
-                    DownloadWorker(c, params, fake, updates)
+                    DownloadWorker(c, params, fake, updates, downloads, library, settings)
             })
             .setInputData(workDataOf(DownloadWorker.ID to id))
             .setProgressUpdater(ProgressUpdater { _, _, data -> sent += data; Futures.immediateFuture(null) })
@@ -80,10 +91,10 @@ class DownloadWorkerTest {
 
     @Test fun savesAtTheChosenQuality() {
         useFakes()
-        VideoLibrary.add(app, id)
-        runBlocking { AlarmScheduler.setQuality(app, 360) }
+        library.add(id)
+        runBlocking { settings.setQuality(360) }
         assertEquals(ListenableWorker.Result.success(), run())
-        assertEquals(State.SAVED, VideoLibrary.get(app, id)!!.state)
+        assertEquals(State.SAVED, library.get(id)!!.state)
         assertEquals(listOf("info", Downloads.videoFormat(360), Downloads.AUDIO_FORMAT), calls)
         // Sent for the screens (Downloads.progress), with the video's id; the last one may be dropped for
         // a newer value, but none goes backwards.
@@ -96,7 +107,7 @@ class DownloadWorkerTest {
 
     @Test fun alreadySavedDoesNothing() {
         useFakes()
-        VideoLibrary.add(app, id)
+        library.add(id)
         VideoFiles.dir(app, id).mkdirs()
         File(VideoFiles.dir(app, id), VideoFiles.VIDEO).writeBytes(ByteArray(5))
         assertEquals(ListenableWorker.Result.success(), run())
@@ -112,19 +123,19 @@ class DownloadWorkerTest {
     @Test fun failureUpdatesStableThenNightly() {
         useFakes(newer = setOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY))
         failing = 2
-        VideoLibrary.add(app, id)
+        library.add(id)
         assertEquals(ListenableWorker.Result.success(), run())
         assertEquals(listOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY), asked)
-        assertEquals(State.SAVED, VideoLibrary.get(app, id)!!.state)
+        assertEquals(State.SAVED, library.get(id)!!.state)
     }
 
     @Test fun failingEverywhereMarksItFailed() {
         useFakes(newer = setOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY))
         failing = 3
-        VideoLibrary.add(app, id)
+        library.add(id)
         // The job succeeds: it's done, and the video waits for Try again rather than WorkManager's retries.
         assertEquals(ListenableWorker.Result.success(), run())
-        val e = VideoLibrary.get(app, id)!!
+        val e = library.get(id)!!
         assertEquals(State.FAILED, e.state)
         assertEquals("HTTP Error 403: Forbidden", e.error)
     }

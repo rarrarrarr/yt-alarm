@@ -1,5 +1,13 @@
 package com.ytalarm
 
+import dagger.hilt.android.testing.UninstallModules
+import android.content.Context
+import dagger.hilt.android.testing.BindValue
+import org.robolectric.annotation.Config
+import org.junit.Rule
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import android.content.Intent
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -21,14 +29,24 @@ import java.io.File
 import kotlin.random.Random
 
 /** The video list on disk, moving the old setting over, and the settings that choose from it. */
+@HiltAndroidTest
+@UninstallModules(PlayerModule::class)
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class VideoLibraryTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    // Makes the saved video's player, through AlarmService's PlayerMaker: the real one, unless a test sets a fake
+    // (Robolectric can't decode video).
+    private var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
+    @BindValue val players = PlayerMaker { c, files, onError -> makePlayer(c, files, onError) }
+    @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var library: VideoLibrary
     private val app: Application = RuntimeEnvironment.getApplication()
     private val deviceFiles get() = app.createDeviceProtectedStorageContext().filesDir
 
     @After fun cleanUp() {
         AlarmService.instance?.stopAlarm()
-        AlarmService.makePlayer = ::VideoPlayer
         File(deviceFiles, "videos").deleteRecursively()
     }
 
@@ -40,32 +58,32 @@ class VideoLibraryTest {
         if (thumb) File(dir, VideoFiles.THUMB).writeBytes(ByteArray(3))
     }
 
-    private fun ids() = VideoLibrary.all(app).map { it.id }
+    private fun ids() = library.all().map { it.id }
 
     // --- the list ---
 
     @Test fun entriesSurviveARoundTrip() {
-        VideoLibrary.add(app, "aaaaaaaaaaa")
+        library.add("aaaaaaaaaaa")
         val e = VideoLibrary.Entry(
             id = "aaaaaaaaaaa", title = "Morning", channel = "Someone", lengthSeconds = 185,
             quality = 720, state = State.FAILED, error = "HTTP Error 403: Forbidden",
         )
-        VideoLibrary.update(app, e)
-        assertEquals(e, VideoLibrary.get(app, "aaaaaaaaaaa"))
+        library.update(e)
+        assertEquals(e, library.get("aaaaaaaaaaa"))
     }
 
     @Test fun addKeepsOrderAndSkipsDuplicates() {
-        VideoLibrary.add(app, "aaaaaaaaaaa")
-        VideoLibrary.add(app, "bbbbbbbbbbb")
-        VideoLibrary.add(app, "aaaaaaaaaaa")
+        library.add("aaaaaaaaaaa")
+        library.add("bbbbbbbbbbb")
+        library.add("aaaaaaaaaaa")
         assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), ids())
-        assertEquals(State.SAVING, VideoLibrary.get(app, "bbbbbbbbbbb")!!.state)
+        assertEquals(State.SAVING, library.get("bbbbbbbbbbb")!!.state)
     }
 
     @Test fun filesInPlaceCountAsSaved() {
-        VideoLibrary.add(app, "aaaaaaaaaaa")
+        library.add("aaaaaaaaaaa")
         saveFiles("aaaaaaaaaaa", thumb = true)
-        val e = VideoLibrary.get(app, "aaaaaaaaaaa")!!
+        val e = library.get("aaaaaaaaaaa")!!
         assertEquals(State.SAVED, e.state)
         assertEquals(VideoFiles.VIDEO, e.video)
         assertEquals(VideoFiles.AUDIO, e.audio)
@@ -77,72 +95,72 @@ class VideoLibraryTest {
     @Test fun folderCopiedByHandJoinsTheList() {
         saveFiles("ccccccccccc", audio = false)
         File(deviceFiles, "videos/not-a-video").mkdirs()
-        assertEquals(listOf("ccccccccccc"), VideoLibrary.savedIds(app))
-        assertNull(VideoLibrary.get(app, "ccccccccccc")!!.audio)
+        assertEquals(listOf("ccccccccccc"), library.savedIds())
+        assertNull(library.get("ccccccccccc")!!.audio)
     }
 
     @Test fun savedVideoWhoseFilesWentIsFetchedAgain() {
         saveFiles("aaaaaaaaaaa")
-        assertEquals(listOf("aaaaaaaaaaa"), VideoLibrary.savedIds(app))
+        assertEquals(listOf("aaaaaaaaaaa"), library.savedIds())
         VideoFiles.dir(app, "aaaaaaaaaaa").deleteRecursively()
-        assertEquals(State.SAVING, VideoLibrary.get(app, "aaaaaaaaaaa")!!.state)
-        assertEquals(emptyList<String>(), VideoLibrary.savedIds(app))
+        assertEquals(State.SAVING, library.get("aaaaaaaaaaa")!!.state)
+        assertEquals(emptyList<String>(), library.savedIds())
     }
 
     @Test fun unreadableListStillFindsSavedVideos() {
         saveFiles("aaaaaaaaaaa")
-        VideoLibrary.all(app)
+        library.all()
         File(deviceFiles, "videos/library.json").writeText("{ not json")
-        assertEquals(listOf("aaaaaaaaaaa"), VideoLibrary.savedIds(app))
+        assertEquals(listOf("aaaaaaaaaaa"), library.savedIds())
     }
 
     // --- moving the old setting over ---
 
     @Test fun newInstallStartsWithTheDefaultVideo() {
-        assertEquals(AlarmScheduler.DEFAULT_VIDEO, settingsNow(app).wakeVideo)
-        assertEquals(listOf(AlarmScheduler.DEFAULT_VIDEO), ids())
+        assertEquals(AlarmSettings.DEFAULT_VIDEO, settings.now().wakeVideo)
+        assertEquals(listOf(AlarmSettings.DEFAULT_VIDEO), ids())
     }
 
     @Test fun oldVideoSettingBecomesTheFirstEntry() {
         oldAlarmFile(app).edit().putString("video", "abcdefghijk").commit()
-        assertEquals("abcdefghijk", settingsNow(app).wakeVideo)
+        assertEquals("abcdefghijk", settings.now().wakeVideo)
         assertEquals(listOf("abcdefghijk"), ids())
-        assertEquals(State.SAVING, VideoLibrary.get(app, "abcdefghijk")!!.state)
-        assertNull(alarmSettings(app)[stringPreferencesKey("video")])
+        assertEquals(State.SAVING, library.get("abcdefghijk")!!.state)
+        assertNull(settings.saved()[stringPreferencesKey("video")])
     }
 
     @Test fun choosingAVideoAddsIt() {
-        runBlocking { AlarmScheduler.setVideo(app, "bbbbbbbbbbb") }
-        assertEquals("bbbbbbbbbbb", settingsNow(app).wakeVideo)
-        assertEquals(listOf(AlarmScheduler.DEFAULT_VIDEO, "bbbbbbbbbbb"), ids())
+        runBlocking { settings.setVideo("bbbbbbbbbbb") }
+        assertEquals("bbbbbbbbbbb", settings.now().wakeVideo)
+        assertEquals(listOf(AlarmSettings.DEFAULT_VIDEO, "bbbbbbbbbbb"), ids())
     }
 
     // --- choosing and deleting ---
 
     private fun threeSaved() {
-        listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc").forEach { saveFiles(it); runBlocking { AlarmScheduler.setVideo(app, it) } }
-        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
-        runBlocking { AlarmScheduler.deleteVideo(app, AlarmScheduler.DEFAULT_VIDEO) }
+        listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc").forEach { saveFiles(it); runBlocking { settings.setVideo(it) } }
+        runBlocking { settings.setVideo("aaaaaaaaaaa") }
+        runBlocking { settings.deleteVideo(AlarmSettings.DEFAULT_VIDEO) }
     }
 
     @Test fun ringPlaysTheWakeUpVideo() {
         threeSaved()
-        repeat(3) { assertEquals("aaaaaaaaaaa", startRingNow(app)) }
-        assertEquals("aaaaaaaaaaa", settingsNow(app).lastPlayed)
+        repeat(3) { assertEquals("aaaaaaaaaaa", settings.startRingNow()) }
+        assertEquals("aaaaaaaaaaa", settings.now().lastPlayed)
     }
 
     @Test fun ringStreamsTheWakeUpVideoUntilItsSaved() {
-        runBlocking { AlarmScheduler.setVideo(app, "zzzzzzzzzzz") }
-        assertEquals("zzzzzzzzzzz", startRingNow(app))
+        runBlocking { settings.setVideo("zzzzzzzzzzz") }
+        assertEquals("zzzzzzzzzzz", settings.startRingNow())
     }
 
     @Test fun shuffleDoesntRepeatYesterday() {
         threeSaved()
-        runBlocking { AlarmScheduler.setShuffle(app, true) }
+        runBlocking { settings.setShuffle(true) }
         val random = Random(1)
-        var last = startRingNow(app, random)
+        var last = settings.startRingNow(random)
         repeat(30) {
-            val next = startRingNow(app, random)
+            val next = settings.startRingNow(random)
             assertNotEquals(last, next)
             last = next
         }
@@ -150,22 +168,22 @@ class VideoLibraryTest {
 
     @Test fun uncheckedVideosLeaveTheShuffle() {
         threeSaved()
-        runBlocking { AlarmScheduler.setShuffle(app, true) }
-        assertTrue(runBlocking { AlarmScheduler.setInShuffle(app, "aaaaaaaaaaa", false) })
-        assertTrue(runBlocking { AlarmScheduler.setInShuffle(app, "bbbbbbbbbbb", false) })
-        assertFalse("the last one stays in", runBlocking { AlarmScheduler.setInShuffle(app, "ccccccccccc", false) })
-        repeat(5) { assertEquals("ccccccccccc", startRingNow(app)) }
+        runBlocking { settings.setShuffle(true) }
+        assertTrue(runBlocking { settings.setInShuffle("aaaaaaaaaaa", false) })
+        assertTrue(runBlocking { settings.setInShuffle("bbbbbbbbbbb", false) })
+        assertFalse("the last one stays in", runBlocking { settings.setInShuffle("ccccccccccc", false) })
+        repeat(5) { assertEquals("ccccccccccc", settings.startRingNow()) }
         // A newly saved video joins on its own.
         saveFiles("ddddddddddd")
-        runBlocking { AlarmScheduler.setVideo(app, "ddddddddddd") }
-        assertEquals("ddddddddddd", startRingNow(app))
+        runBlocking { settings.setVideo("ddddddddddd") }
+        assertEquals("ddddddddddd", settings.startRingNow())
     }
 
     @Test fun snoozeReplaysTheSameVideo() {
         threeSaved()
-        runBlocking { AlarmScheduler.setShuffle(app, true) }
+        runBlocking { settings.setShuffle(true) }
         // Robolectric can't decode video: a player that does nothing.
-        AlarmService.makePlayer = { _, _, _ ->
+        makePlayer = { _, _, _ ->
             object : VideoPlayback {
                 override val isPlaying = true
                 override val position = 0.0
@@ -178,64 +196,64 @@ class VideoLibraryTest {
         awaitAppWork()
         val ringing = s.ringingVideo!!
         // Snoozing, then the snooze ringing.
-        AlarmService.snooze(app)
+        AlarmService.snooze(app, scheduler)
         awaitAppWork()
-        editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
+        settings.editSaved { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
         val again = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1).get()
         awaitAppWork()
         assertEquals(ringing, again.ringingVideo)
         again.stopAlarm()
         // The next ring shuffles again.
-        assertNotEquals(ringing, startRingNow(app))
+        assertNotEquals(ringing, settings.startRingNow())
     }
 
     @Test fun cancelledSnoozeDoesntReplay() {
         threeSaved()
-        runBlocking { AlarmScheduler.setShuffle(app, true) }
-        startRingNow(app)
-        runBlocking { AlarmScheduler.snooze(app, "aaaaaaaaaaa") }
-        runBlocking { AlarmScheduler.cancelSnooze(app) }
-        startRingNow(app) // whatever it picks, it's a fresh pick
-        val saved = alarmSettings(app)
+        runBlocking { settings.setShuffle(true) }
+        settings.startRingNow()
+        runBlocking { scheduler.snooze("aaaaaaaaaaa") }
+        runBlocking { scheduler.cancelSnooze() }
+        settings.startRingNow() // whatever it picks, it's a fresh pick
+        val saved = settings.saved()
         assertNull(saved[stringPreferencesKey("snooze_video")])
         assertNull(saved[stringPreferencesKey("replay_video")])
     }
 
     @Test fun shuffleOffWakeUpVideoCantBeDeleted() {
         threeSaved()
-        assertFalse(runBlocking { AlarmScheduler.deleteVideo(app, "aaaaaaaaaaa") })
-        assertTrue(runBlocking { AlarmScheduler.deleteVideo(app, "bbbbbbbbbbb") })
+        assertFalse(runBlocking { settings.deleteVideo("aaaaaaaaaaa") })
+        assertTrue(runBlocking { settings.deleteVideo("bbbbbbbbbbb") })
         assertEquals(listOf("aaaaaaaaaaa", "ccccccccccc"), ids())
         assertFalse("its files go too", VideoFiles.dir(app, "bbbbbbbbbbb").exists())
     }
 
     @Test fun shuffleOnDeletingTheWakeUpVideoChoosesAnother() {
         threeSaved()
-        runBlocking { AlarmScheduler.setShuffle(app, true) }
-        runBlocking { AlarmScheduler.setInShuffle(app, "bbbbbbbbbbb", false) }
-        assertTrue(runBlocking { AlarmScheduler.deleteVideo(app, "aaaaaaaaaaa") })
-        assertEquals("bbbbbbbbbbb", settingsNow(app).wakeVideo)
-        assertFalse("the last one in the shuffle", runBlocking { AlarmScheduler.deleteVideo(app, "ccccccccccc") })
-        assertTrue(runBlocking { AlarmScheduler.deleteVideo(app, "bbbbbbbbbbb") })
-        assertEquals("ccccccccccc", settingsNow(app).wakeVideo)
-        assertEquals(emptySet<String>(), settingsNow(app).shuffleExcluded)
+        runBlocking { settings.setShuffle(true) }
+        runBlocking { settings.setInShuffle("bbbbbbbbbbb", false) }
+        assertTrue(runBlocking { settings.deleteVideo("aaaaaaaaaaa") })
+        assertEquals("bbbbbbbbbbb", settings.now().wakeVideo)
+        assertFalse("the last one in the shuffle", runBlocking { settings.deleteVideo("ccccccccccc") })
+        assertTrue(runBlocking { settings.deleteVideo("bbbbbbbbbbb") })
+        assertEquals("ccccccccccc", settings.now().wakeVideo)
+        assertEquals(emptySet<String>(), settings.now().shuffleExcluded)
     }
 
     @Test fun savingOffStreamsTheWakeUpVideoAndIgnoresShuffle() {
         threeSaved()
-        runBlocking { AlarmScheduler.setShuffle(app, true) }
-        runBlocking { AlarmScheduler.setVideo(app, "bbbbbbbbbbb") }
-        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
-        repeat(5) { assertEquals("bbbbbbbbbbb", startRingNow(app)) }
+        runBlocking { settings.setShuffle(true) }
+        runBlocking { settings.setVideo("bbbbbbbbbbb") }
+        runBlocking { settings.setSaveVideos(false) }
+        repeat(5) { assertEquals("bbbbbbbbbbb", settings.startRingNow()) }
         assertTrue("the files stay", VideoFiles.dir(app, "aaaaaaaaaaa").exists())
     }
 
     @Test fun savingOffPlaysNoSavedFile() {
         threeSaved()
-        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
+        runBlocking { settings.setSaveVideos(false) }
         var made = 0
-        AlarmService.makePlayer = { _, _, _ ->
+        makePlayer = { _, _, _ ->
             made++
             object : VideoPlayback {
                 override val isPlaying = true

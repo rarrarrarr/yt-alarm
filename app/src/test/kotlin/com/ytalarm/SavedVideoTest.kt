@@ -1,5 +1,12 @@
 package com.ytalarm
 
+import dagger.hilt.android.testing.UninstallModules
+import dagger.hilt.android.testing.BindValue
+import org.robolectric.annotation.Config
+import org.junit.Rule
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -27,8 +34,17 @@ import java.time.Duration
  * A saved video (VideoFiles) playing in AlarmService. Robolectric can't decode video, so a fake player
  * stands in for ExoPlayer: the tests decide whether it plays, stalls or fails.
  */
+@HiltAndroidTest
+@UninstallModules(PlayerModule::class)
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class SavedVideoTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    // Makes the saved video's player, through AlarmService's PlayerMaker: the real one, unless a test sets a fake
+    // (Robolectric can't decode video).
+    private var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
+    @BindValue val players = PlayerMaker { c, files, onError -> makePlayer(c, files, onError) }
+    @Inject lateinit var settings: AlarmSettingsRepository
     private val app: Application = RuntimeEnvironment.getApplication()
     private val fakes = mutableListOf<FakePlayback>()
 
@@ -56,20 +72,19 @@ class SavedVideoTest {
     }
 
     private fun save(videoBytes: Int = 100): File {
-        val dir = VideoFiles.dir(app, settingsNow(app).wakeVideo).apply { mkdirs() }
+        val dir = VideoFiles.dir(app, settings.now().wakeVideo).apply { mkdirs() }
         return File(dir, VideoFiles.VIDEO).apply { writeBytes(ByteArray(videoBytes)) }
     }
 
     private fun useFakePlayer() {
-        AlarmService.makePlayer = { _: Context, _: VideoFiles.Files, onError: () -> Unit ->
+        makePlayer = { _: Context, _: VideoFiles.Files, onError: () -> Unit ->
             FakePlayback(onError).also { fakes += it }
         }
     }
 
     @After fun cleanUp() {
         AlarmService.instance?.stopAlarm()
-        AlarmService.makePlayer = ::VideoPlayer
-        VideoFiles.dir(app, settingsNow(app).wakeVideo).deleteRecursively()
+        VideoFiles.dir(app, settings.now().wakeVideo).deleteRecursively()
     }
 
     private fun ring(): AlarmService =
@@ -80,14 +95,14 @@ class SavedVideoTest {
     private fun pass(seconds: Int) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds.toLong()))
 
     @Test fun findsSavedFilesOnly() {
-        assertNull(VideoFiles.find(app, settingsNow(app).wakeVideo))
+        assertNull(VideoFiles.find(app, settings.now().wakeVideo))
         save(videoBytes = 0)
-        assertNull("an empty file isn't a video", VideoFiles.find(app, settingsNow(app).wakeVideo))
+        assertNull("an empty file isn't a video", VideoFiles.find(app, settings.now().wakeVideo))
         save()
-        val files = VideoFiles.find(app, settingsNow(app).wakeVideo)!!
+        val files = VideoFiles.find(app, settings.now().wakeVideo)!!
         assertNull("no separate audio file", files.audio)
         File(files.video.parentFile, VideoFiles.AUDIO).writeBytes(ByteArray(10))
-        assertNotNull(VideoFiles.find(app, settingsNow(app).wakeVideo)!!.audio)
+        assertNotNull(VideoFiles.find(app, settings.now().wakeVideo)!!.audio)
     }
 
     @Test fun noSavedVideoNoPlayer() {
@@ -130,7 +145,7 @@ class SavedVideoTest {
 
     @Test fun playerThatCantBeMadeLeavesTheWebView() {
         save()
-        AlarmService.makePlayer = { _: Context, _: VideoFiles.Files, _: () -> Unit -> throw IllegalStateException() }
+        makePlayer = { _: Context, _: VideoFiles.Files, _: () -> Unit -> throw IllegalStateException() }
         val s = ring()
         assertNull(s.videoPlayer)
     }
@@ -199,7 +214,7 @@ class SavedVideoTest {
     @Test fun savingOffStreamsEvenWithAFile() {
         save()
         useFakePlayer()
-        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
+        runBlocking { settings.setSaveVideos(false) }
         val s = ring()
         assertEquals(0, fakes.size)
         assertNull(s.videoPlayer)

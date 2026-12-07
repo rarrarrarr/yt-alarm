@@ -1,0 +1,17 @@
+package com.ytalarm
+
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+
+/**
+ * The app's objects, for code Hilt doesn't make: the device tests (androidTest), which run inside the real app
+ * and set it up through these. Here in the app because only the app's own code goes into its component.
+ */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface AppEntryPoint {
+    fun settings(): AlarmSettingsRepository
+    fun scheduler(): AlarmScheduler
+    fun library(): VideoLibrary
+}

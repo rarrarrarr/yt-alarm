@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import android.os.UserManager
 import android.view.View
 import android.view.WindowManager
@@ -62,6 +63,7 @@ import kotlinx.coroutines.launch
  */
 @AndroidEntryPoint
 class RingActivity : ComponentActivity() {
+    @Inject lateinit var settings: AlarmSettingsRepository
     private var web: WebView? = null
     private var playerView: PlayerView? = null
     // Out of sight since onStop (Back, Home, power button), until onStart.
@@ -93,7 +95,7 @@ class RingActivity : ComponentActivity() {
      */
     private suspend fun videoToShow(): String {
         AlarmService.ring.first { it.ready }
-        return AlarmService.instance?.ringingVideo ?: AlarmScheduler.settings(this).let { it.lastPlayed ?: it.wakeVideo }
+        return AlarmService.instance?.ringingVideo ?: settings.current().let { it.lastPlayed ?: it.wakeVideo }
     }
 
     @SuppressLint("SetJavaScriptEnabled")

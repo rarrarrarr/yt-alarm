@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
@@ -63,6 +64,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var downloads: Downloads
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -87,11 +91,12 @@ class MainActivity : ComponentActivity() {
         }
         // The settings can say "on" with nothing scheduled: after a reinstall (a new app isn't sent the update
         // broadcast until it's first opened) or a force stop (which may cancel the app's alarms). Set it again.
-        // In AppWork, with the Application rather than this screen: it should finish even if the screen is left at once.
-        val app = applicationContext
+        // In AppWork, not this screen's scope: it should finish even if the screen is left at once.
+        val scheduler = scheduler
+        val downloads = downloads
         AppWork.launch {
-            AlarmScheduler.scheduleNext(app)
-            Downloads.queueAll(app)
+            scheduler.scheduleNext()
+            downloads.queueAll()
         }
     }
 }

@@ -43,7 +43,11 @@ class MainViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val clock: WallClock,
     @IoDispatcher io: CoroutineDispatcher,
-) : ScreenViewModel<MainState>(app, io) {
+    settings: AlarmSettingsRepository,
+    private val scheduler: AlarmScheduler,
+    library: VideoLibrary,
+    private val downloads: Downloads,
+) : ScreenViewModel<MainState>(app, io, settings, library, downloads) {
     val progress = downloadProgress()
 
     // Read through StateFlows: read() runs off the main thread, and a SavedStateHandle's own map isn't safe there.
@@ -53,13 +57,13 @@ class MainViewModel @Inject constructor(
     private val savedMessageUntil = saved.getStateFlow(MESSAGE_UNTIL, 0L)
 
     override suspend fun read(): MainState {
-        val s = AlarmScheduler.settings(app)
-        val entries = VideoLibrary.all(app)
+        val s = settings.current()
+        val entries = library.all()
         return MainState(
             hour = savedHour.value ?: s.hour,
             minute = savedMinute.value ?: s.minute,
             alarm = AlarmState.from(s),
-            problem = permissionProblem(app),
+            problem = permissionProblem(app, scheduler),
             message = message(),
             card = CardState.from(s, entries),
             picker = PickerState.from(s, entries),
@@ -91,7 +95,7 @@ class MainViewModel @Inject constructor(
         val hour = savedHour.value ?: state.value.hour
         val minute = savedMinute.value ?: state.value.minute
         viewModelScope.launch {
-            val at = AlarmScheduler.enable(app, hour, minute)
+            val at = scheduler.enable(hour, minute)
             if (at > 0) showMessage("Alarm set for " + DateFormat.format("EEE HH:mm", at), until = at)
             refresh()
         }
@@ -99,14 +103,14 @@ class MainViewModel @Inject constructor(
 
     fun turnOff() {
         viewModelScope.launch {
-            AlarmScheduler.disable(app)
+            scheduler.disable()
             showMessage(null)
             refresh()
         }
     }
 
     fun testIn10s() {
-        AlarmScheduler.testIn(app, TEST_SECONDS)
+        scheduler.testIn(TEST_SECONDS)
         showMessage(
             "Test alarm in $TEST_SECONDS seconds. Lock the screen, or open a video and leave it playing.",
             until = clock.now() + TEST_SECONDS * 1000L,
@@ -117,7 +121,7 @@ class MainViewModel @Inject constructor(
     /** The card's Try again: every video the alarm uses that failed to save. */
     fun retryFailed() {
         val failed = state.value.card.failed
-        viewModelScope.launch { failed.forEach { Downloads.retry(app, it.id) } }
+        viewModelScope.launch { failed.forEach { downloads.retry(it.id) } }
     }
 
     /**
@@ -127,15 +131,15 @@ class MainViewModel @Inject constructor(
     fun addVideo(link: String): Boolean {
         val id = Rules.parseVideoId(link) ?: return false
         viewModelScope.launch {
-            val s = AlarmScheduler.settings(app)
-            if (s.saveVideos && s.shuffle) VideoLibrary.add(app, id) else AlarmScheduler.setVideo(app, id)
-            Downloads.queueAll(app)
+            val s = settings.current()
+            if (s.saveVideos && s.shuffle) library.add(id) else settings.setVideo(id)
+            downloads.queueAll()
         }
         return true
     }
 
     fun setShuffle(on: Boolean) {
-        viewModelScope.launch { AlarmScheduler.setShuffle(app, on) }
+        viewModelScope.launch { settings.setShuffle(on) }
     }
 
     /**
@@ -146,12 +150,12 @@ class MainViewModel @Inject constructor(
         // Decided from what the sheet shows; setInShuffle checks again against the settings as saved.
         val p = state.value.picker
         if (!p.shuffle) {
-            viewModelScope.launch { AlarmScheduler.setVideo(app, id) }
+            viewModelScope.launch { settings.setVideo(id) }
             return true
         }
         val on = id in p.excluded
         if (!on && !Rules.canLeaveShuffle(id, p.savedIds, p.excluded)) return false
-        viewModelScope.launch { AlarmScheduler.setInShuffle(app, id, on) }
+        viewModelScope.launch { settings.setInShuffle(id, on) }
         return true
     }
 
@@ -164,7 +168,7 @@ class MainViewModel @Inject constructor(
     }
 }
 
-/** The alarm as AlarmScheduler has it. */
+/** The alarm as the settings have it. */
 data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val snoozedUntil: Long) {
     companion object {
         fun from(s: AlarmSettings) = AlarmState(s.enabled, s.hour, s.minute, s.snoozedUntil)
@@ -172,7 +176,7 @@ data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val 
 }
 
 /** The one permission problem that would stop the alarm from working, and the settings page that fixes it. */
-internal fun permissionProblem(c: Context): Pair<String, Intent>? {
+internal fun permissionProblem(c: Context, scheduler: AlarmScheduler): Pair<String, Intent>? {
     val nm = c.getSystemService(NotificationManager::class.java)
     val pkg = c.packageName
     return when {
@@ -181,7 +185,7 @@ internal fun permissionProblem(c: Context): Pair<String, Intent>? {
         Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() ->
             "Allow full-screen alerts, or the alarm only shows as a small banner." to
                 Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$pkg".toUri())
-        !AlarmScheduler.canScheduleExact(c) -> "Allow alarms & reminders, or the alarm can't be set." to
+        !scheduler.canScheduleExact() -> "Allow alarms & reminders, or the alarm can't be set." to
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$pkg".toUri())
         !Settings.canDrawOverlays(c) ->
             "Allow display over other apps, or the alarm only rings as a banner while you're using the phone." to

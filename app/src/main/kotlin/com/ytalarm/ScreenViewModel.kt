@@ -1,7 +1,6 @@
 package com.ytalarm
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,11 +17,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 
-/**
- * Sends when what the screens show may have changed: the video list (VideoLibrary.changes) or a setting
- * (AlarmScheduler.changes, from a screen or from the alarm). Settings adds the yt-dlp line (YtDlpUpdater.status).
- */
-fun appChanges(c: Context): Flow<Unit> = merge(VideoLibrary.changes.drop(1).map {}, AlarmScheduler.changes(c))
 
 /**
  * A screen's ViewModel. Its [state] is what [read] makes from the settings, the video list and the yt-dlp
@@ -34,17 +28,26 @@ fun appChanges(c: Context): Flow<Unit> = merge(VideoLibrary.changes.drop(1).map 
  * first frame has its state: the app's one blocking read, a few milliseconds once DataStore has the file in
  * memory. Every later one runs on [io]. Tests pass Dispatchers.Main, so that Compose's idling waits for them,
  * and wait for the settings' reads too (Stores.busy). read() must be safe off the main thread: VideoLibrary is,
- * AlarmScheduler suspends onto IO itself, and a SavedStateHandle is read through a StateFlow's value.
+ * AlarmSettingsRepository suspends onto IO itself, and a SavedStateHandle is read through a StateFlow's value.
  */
-abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDispatcher) : AndroidViewModel(app) {
+abstract class ScreenViewModel<S>(
+    app: Application,
+    private val io: CoroutineDispatcher,
+    protected val settings: AlarmSettingsRepository,
+    protected val library: VideoLibrary,
+    private val downloads: Downloads,
+) : AndroidViewModel(app) {
     /** Hilt makes each subclass (@HiltViewModel) with the app's Application; tests make them by hand. */
     protected val app: Application get() = getApplication()
 
     /** What the screen shows, read in one go. */
     protected abstract suspend fun read(): S
 
-    /** When to read again, besides [refresh]. */
-    protected open fun changes(): Flow<Unit> = appChanges(app)
+    /**
+     * When to read again, besides [refresh]: the video list (VideoLibrary.changes) or a setting changed
+     * (AlarmSettingsRepository.changes, from a screen or from the alarm). Settings adds the yt-dlp line.
+     */
+    protected open fun changes(): Flow<Unit> = merge(library.changes.drop(1).map {}, settings.changes)
 
     private val refreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -64,5 +67,5 @@ abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDis
 
     /** Saving videos' progress (0 to 100) by id, from Downloads.progress, for screens that show downloads. */
     protected fun downloadProgress(): StateFlow<Map<String, Int>> =
-        Downloads.progress(app).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        downloads.progress.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 }

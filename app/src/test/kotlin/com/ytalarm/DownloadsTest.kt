@@ -1,5 +1,12 @@
 package com.ytalarm
 
+import androidx.work.testing.WorkManagerTestInitHelper
+import org.junit.Before
+import org.robolectric.annotation.Config
+import org.junit.Rule
+import javax.inject.Inject
+import dagger.hilt.android.testing.HiltTestApplication
+import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
 import com.ytalarm.Downloads.Outcome
 import com.ytalarm.VideoLibrary.State
@@ -16,10 +23,20 @@ import org.robolectric.RuntimeEnvironment
 import java.io.File
 
 /** Saving a video (Downloads.save) with a fake downloader: the order, the retries and what's left on disk. */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
 class DownloadsTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var downloads: Downloads
     private val app: Application = RuntimeEnvironment.getApplication()
     private val id = "aaaaaaaaaaa"
+
+    // Try again queues a download. HiltTestApplication doesn't start WorkManager on demand as App does.
+    @Before fun startWorkManager() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+    }
 
     @After fun cleanUp() {
         File(app.createDeviceProtectedStorageContext().filesDir, "videos").deleteRecursively()
@@ -60,14 +77,14 @@ class DownloadsTest {
     }
 
     private fun save(d: Downloader, u: YtDlpUpdates = FakeUpdates(), progress: MutableList<Int> = mutableListOf()) =
-        runBlocking { Downloads.save(app, id, d, u, 720, onProgress = { progress += it }) }
+        runBlocking { downloads.save(id, d, u, 720, onProgress = { progress += it }) }
 
-    private fun entry() = VideoLibrary.get(app, id)!!
+    private fun entry() = library.get(id)!!
 
     private fun leftovers() = VideoFiles.dir(app, id).parentFile!!.list()!!.filter { it.startsWith(".tmp") }
 
     @Test fun savesVideoAudioAndThumbnail() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val d = FakeDownloader()
         val progress = mutableListOf<Int>()
         assertEquals(Outcome.SAVED, save(d, progress = progress))
@@ -80,7 +97,7 @@ class DownloadsTest {
         assertEquals(VideoFiles.THUMB, e.thumb)
         assertEquals(2007L, e.bytes)
         assertEquals(listOf(Downloads.videoFormat(720), Downloads.AUDIO_FORMAT), d.formats)
-        assertEquals(listOf(id), VideoLibrary.savedIds(app))
+        assertEquals(listOf(id), library.savedIds())
         assertEquals(listOf(0, 40, 80, 89, 99, 100), progress)
         assertEquals(emptyList<String>(), leftovers())
     }
@@ -90,39 +107,39 @@ class DownloadsTest {
     }
 
     @Test fun missingThumbnailStillSaves() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         assertEquals(Outcome.SAVED, save(FakeDownloader(thumbnail = false)))
         assertNull(entry().thumb)
     }
 
     @Test fun halfFinishedDownloadNeverLooksSaved() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val d = FakeDownloader()
         // The audio fails after the video was saved.
         var calls = 0
         d.onDownload = { if (++calls == 2) d.failures = 1 }
         assertEquals(Outcome.FAILED, save(d))
-        assertEquals(emptyList<String>(), VideoLibrary.savedIds(app))
+        assertEquals(emptyList<String>(), library.savedIds())
         assertFalse(VideoFiles.dir(app, id).exists())
         assertEquals(emptyList<String>(), leftovers())
     }
 
     @Test fun failureUpdatesStableAndTriesAgain() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val u = FakeUpdates(YtDlpChannel.STABLE)
         assertEquals(Outcome.SAVED, save(FakeDownloader(failures = 1), u))
         assertEquals(listOf(YtDlpChannel.STABLE), u.asked)
     }
 
     @Test fun thenNightly() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val u = FakeUpdates(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY)
         assertEquals(Outcome.SAVED, save(FakeDownloader(failures = 2), u))
         assertEquals(listOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY), u.asked)
     }
 
     @Test fun noNewerStableGoesStraightToNightly() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val d = FakeDownloader(failures = 1)
         val u = FakeUpdates(YtDlpChannel.NIGHTLY)
         assertEquals(Outcome.SAVED, save(d, u))
@@ -137,7 +154,7 @@ class DownloadsTest {
      * stable before going on to nightly.
      */
     @Test fun stableInstalledMeanwhileIsTriedBeforeNightly() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val u = object : YtDlpUpdates {
             var version = "2025.11.12" // the bundled one, which fails
             val asked = mutableListOf<YtDlpChannel>()
@@ -161,7 +178,7 @@ class DownloadsTest {
     }
 
     @Test fun stillFailingMarksFailedWithYtDlpsError() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val u = FakeUpdates(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY)
         assertEquals(Outcome.FAILED, save(FakeDownloader(failures = 3), u))
         assertEquals(State.FAILED, entry().state)
@@ -169,7 +186,7 @@ class DownloadsTest {
     }
 
     @Test fun updaterErrorsCountAsNoUpdate() {
-        VideoLibrary.add(app, id)
+        library.add(id)
         val u = object : YtDlpUpdates {
             override suspend fun update(channel: YtDlpChannel): Boolean = throw Exception("offline")
         }
@@ -178,28 +195,28 @@ class DownloadsTest {
     }
 
     @Test fun stoppedIsntFailed() {
-        VideoLibrary.add(app, id)
-        val outcome = runBlocking { Downloads.save(app, id, FakeDownloader(failures = 1), FakeUpdates(), 720, stopped = { true }) }
+        library.add(id)
+        val outcome = runBlocking { downloads.save(id, FakeDownloader(failures = 1), FakeUpdates(), 720, stopped = { true }) }
         assertEquals(Outcome.STOPPED, outcome)
         assertEquals(State.SAVING, entry().state)
         assertEquals(emptyList<String>(), leftovers())
     }
 
     @Test fun deletedWhileDownloadingKeepsNothing() {
-        VideoLibrary.add(app, "bbbbbbbbbbb") // so the list isn't left empty
-        VideoLibrary.add(app, id)
+        library.add("bbbbbbbbbbb") // so the list isn't left empty
+        library.add(id)
         val d = FakeDownloader()
-        d.onDownload = { VideoLibrary.remove(app, id) }
+        d.onDownload = { library.remove(id) }
         assertEquals(Outcome.GONE, save(d))
-        assertNull(VideoLibrary.get(app, id))
+        assertNull(library.get(id))
         assertFalse(VideoFiles.dir(app, id).exists())
         assertEquals(emptyList<String>(), leftovers())
     }
 
     @Test fun retryPutsAFailedVideoBackToSaving() {
-        VideoLibrary.add(app, id)
-        VideoLibrary.update(app, entry().copy(state = State.FAILED, error = "x"))
-        runBlocking { Downloads.retry(app, id) }
+        library.add(id)
+        library.update(entry().copy(state = State.FAILED, error = "x"))
+        runBlocking { downloads.retry(id) }
         assertEquals(State.SAVING, entry().state)
         assertNull(entry().error)
     }

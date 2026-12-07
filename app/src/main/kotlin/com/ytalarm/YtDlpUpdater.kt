@@ -1,6 +1,9 @@
 package com.ytalarm
 
 import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import androidx.hilt.work.HiltWorker
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -69,14 +72,24 @@ data class YtDlpStatus(val version: String, val channel: String, val updatedAt: 
  * Runs only with the phone unlocked: the library's folder is in normal storage. If yt-dlp changes its
  * signing key, updates stop until an app update brings the new key.
  */
-class YtDlpUpdater(
-    context: Context,
-    private val http: Http = Http.Real,
-    private val verify: (sums: ByteArray, sig: ByteArray) -> Boolean = { sums, sig ->
-        context.resources.openRawResource(R.raw.ytdlp_signing_key).use { YtDlpSignature.verify(sums, sig, it) }
-    },
+@Singleton
+class YtDlpUpdater @Inject constructor(
+    @ApplicationContext context: Context,
+    private val http: Http,
+    private val signature: SignatureCheck,
 ) : YtDlpUpdates {
     private val c = context.applicationContext
+
+    /** Whether `SHA2-256SUMS` ([sums]) carries a valid signature ([sig]) by yt-dlp's key; tests fake it. */
+    fun interface SignatureCheck {
+        fun verify(sums: ByteArray, sig: ByteArray): Boolean
+
+        /** The real check, with the key built into the app (YtDlpSignature). */
+        class Real @Inject constructor(@ApplicationContext private val c: Context) : SignatureCheck {
+            override fun verify(sums: ByteArray, sig: ByteArray) =
+                c.resources.openRawResource(R.raw.ytdlp_signing_key).use { YtDlpSignature.verify(sums, sig, it) }
+        }
+    }
 
     /** Fetches what the updater needs; tests fake it. */
     interface Http {
@@ -133,7 +146,7 @@ class YtDlpUpdater(
     /** An update that was found but failed a check. */
     class Unverified(message: String) : Exception(message)
 
-    override suspend fun installed(): String = status(c).first().version
+    override suspend fun installed(): String = status.first().version
 
     // On IO: the checks fetch and read files, and the weekly check calls this from Dispatchers.Default.
     override suspend fun update(channel: YtDlpChannel): Boolean = withContext(Dispatchers.IO) {
@@ -169,7 +182,7 @@ class YtDlpUpdater(
         }
         val sums = http.get(asset(SUMS))
         val sig = http.get(asset("$SUMS.sig"))
-        if (!verify(sums, sig)) throw Unverified("the signature doesn't match yt-dlp's key")
+        if (!signature.verify(sums, sig)) throw Unverified("the signature doesn't match yt-dlp's key")
         val expected = Rules.checksumOf(String(sums), BIN) ?: throw Unverified("no checksum for $BIN")
 
         val dir = libraryDir(c).apply { mkdirs() }
@@ -185,7 +198,7 @@ class YtDlpUpdater(
             tmp.delete()
         }
         // edit returns once the file is written, as commit() did.
-        store(c).edit {
+        store.edit {
             it[VERSION] = name
             it[CHANNEL] = channel.name.lowercase()
             it[UPDATED] = System.currentTimeMillis()
@@ -196,10 +209,66 @@ class YtDlpUpdater(
     }
 
     private suspend fun record(problem: String?) {
-        store(c).edit {
+        store.edit {
             it[CHECKED] = System.currentTimeMillis()
             if (problem == null) it.remove(PROBLEM) else it[PROBLEM] = problem
         }
+    }
+
+    /** One update at a time: the weekly check and the downloads' own updates may run together. */
+    private val updating = Mutex()
+
+    /**
+     * The status's file, in normal storage like the library's folder that it describes. Its first read
+     * copies the old SharedPreferences file in and deletes it.
+     */
+    private val store: DataStore<Preferences> get() = Stores.get(c, NAME) { app ->
+        PreferenceDataStoreFactory.create(
+            // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            migrations = listOf(SharedPreferencesMigration(app, NAME)),
+            produceFile = { app.preferencesDataStoreFile(NAME) },
+        )
+    }
+
+    /** The status now, then again each time it changes: an update, a check, a problem. */
+    val status: Flow<YtDlpStatus> get() = store.data.map {
+        YtDlpStatus(
+            // The bundled one, unless one was installed here.
+            version = it[VERSION] ?: BUNDLED,
+            channel = it[CHANNEL] ?: "stable",
+            updatedAt = it[UPDATED] ?: 0,
+            checkedAt = it[CHECKED] ?: 0,
+            problem = it[PROBLEM],
+        )
+    }.distinctUntilChanged()
+        // On IO, never the collector's thread: see AlarmSettingsRepository.read for why.
+        .flowOn(Dispatchers.IO)
+
+    /**
+     * Before the library starts: an app update may bundle a newer yt-dlp than the one installed here.
+     * Deleting the installed copy makes the library put the bundled one back. The version is read from the
+     * file itself: a copy the library installed from an older app's bundle has no record here.
+     */
+    suspend fun dropIfOlderThanBundled() {
+        val file = File(libraryDir(c), BIN)
+        if (!file.exists()) return
+        val installed = versionInside(file) ?: return // unreadable: leave it to the library
+        if (!Rules.isNewerYtDlp(BUNDLED, installed)) return
+        file.delete()
+        store.edit {
+            it.remove(VERSION)
+            it.remove(CHANNEL)
+            it.remove(UPDATED)
+        }
+    }
+
+    /** Checks weekly for a stable release (YtDlpCheckWorker). Only while unlocked: see Downloads. */
+    fun scheduleWeekly() {
+        val request = PeriodicWorkRequestBuilder<YtDlpCheckWorker>(1, TimeUnit.DAYS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(c).enqueueUniquePeriodicWork(WEEKLY, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     companion object {
@@ -220,70 +289,14 @@ class YtDlpUpdater(
         private const val NAME = "ytdlp"
         private const val WEEKLY = "ytdlp-update"
 
-        /** One update at a time: the weekly check and the downloads' own updates may run together. */
-        private val updating = Mutex()
-
         fun apiUrl(channel: YtDlpChannel) = when (channel) {
             YtDlpChannel.STABLE -> "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
             YtDlpChannel.NIGHTLY -> "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
         }
 
-        /**
-         * The status's file, in normal storage like the library's folder that it describes. Its first read
-         * copies the old SharedPreferences file in and deletes it.
-         */
-        private fun store(c: Context): DataStore<Preferences> = Stores.get(c, NAME) { app ->
-            PreferenceDataStoreFactory.create(
-                // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
-                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                migrations = listOf(SharedPreferencesMigration(app, NAME)),
-                produceFile = { app.preferencesDataStoreFile(NAME) },
-            )
-        }
-
-        /** The status now, then again each time it changes: an update, a check, a problem. */
-        fun status(c: Context): Flow<YtDlpStatus> = store(c).data.map {
-            YtDlpStatus(
-                // The bundled one, unless one was installed here.
-                version = it[VERSION] ?: BUNDLED,
-                channel = it[CHANNEL] ?: "stable",
-                updatedAt = it[UPDATED] ?: 0,
-                checkedAt = it[CHECKED] ?: 0,
-                problem = it[PROBLEM],
-            )
-        }.distinctUntilChanged()
-            // On IO, never the collector's thread: see AlarmScheduler.read for why.
-            .flowOn(Dispatchers.IO)
-
         /** youtubedl-android's yt-dlp folder. Depends on its internals: check it with each library upgrade. */
         fun libraryDir(c: Context) =
             File(c.applicationContext.noBackupFilesDir, "${YoutubeDL.baseName}/${YoutubeDL.ytdlpDirName}")
-
-        /**
-         * Before the library starts: an app update may bundle a newer yt-dlp than the one installed here.
-         * Deleting the installed copy makes the library put the bundled one back. The version is read from the
-         * file itself: a copy the library installed from an older app's bundle has no record here.
-         */
-        suspend fun dropIfOlderThanBundled(c: Context) {
-            val file = File(libraryDir(c), BIN)
-            if (!file.exists()) return
-            val installed = versionInside(file) ?: return // unreadable: leave it to the library
-            if (!Rules.isNewerYtDlp(BUNDLED, installed)) return
-            file.delete()
-            store(c).edit {
-                it.remove(VERSION)
-                it.remove(CHANNEL)
-                it.remove(UPDATED)
-            }
-        }
-
-        /** Checks weekly for a stable release (YtDlpCheckWorker). Only while unlocked: see Downloads. */
-        fun scheduleWeekly(c: Context) {
-            val request = PeriodicWorkRequestBuilder<YtDlpCheckWorker>(1, TimeUnit.DAYS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build()
-            WorkManager.getInstance(c).enqueueUniquePeriodicWork(WEEKLY, ExistingPeriodicWorkPolicy.KEEP, request)
-        }
 
         internal fun sha256(f: File): String = f.inputStream().use { input ->
             val md = MessageDigest.getInstance("SHA-256")
@@ -337,12 +350,11 @@ class YtDlpUpdater(
 class YtDlpCheckWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
-    private val updates: YtDlpUpdates,
+    private val updater: YtDlpUpdater,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val c = applicationContext
-        if (System.currentTimeMillis() - YtDlpUpdater.status(c).first().checkedAt >= YtDlpUpdater.WEEK_MS) {
-            updates.update(YtDlpChannel.STABLE)
+        if (System.currentTimeMillis() - updater.status.first().checkedAt >= YtDlpUpdater.WEEK_MS) {
+            updater.update(YtDlpChannel.STABLE)
         }
         return Result.success()
     }
