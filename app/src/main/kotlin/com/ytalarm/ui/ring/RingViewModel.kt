@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlinx.coroutines.flow.stateIn
-import com.ytalarm.AlarmService
+import com.ytalarm.alarm.AlarmService
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.settings.AlarmSettingsRepository
 

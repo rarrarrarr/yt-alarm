@@ -1,4 +1,4 @@
-package com.ytalarm
+package com.ytalarm.ui.ring
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.YtAlarmTheme
-import com.ytalarm.ui.ring.RingScreen
+import com.ytalarm.alarm.AlarmService
 
 /**
  * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)

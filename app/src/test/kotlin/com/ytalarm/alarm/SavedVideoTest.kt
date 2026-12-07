@@ -1,4 +1,4 @@
-package com.ytalarm
+package com.ytalarm.alarm
 
 import dagger.hilt.android.testing.UninstallModules
 import dagger.hilt.android.testing.BindValue
@@ -34,6 +34,12 @@ import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoPlayback
 import com.ytalarm.videos.VideoPlayer
 import com.ytalarm.videos.PlayerMaker
+import com.ytalarm.PlayerModule
+import com.ytalarm.ui.ring.RingActivity
+import com.ytalarm.hiltFor
+import com.ytalarm.saved
+import com.ytalarm.awaitAppWork
+import com.ytalarm.now
 
 /**
  * A saved video (VideoFiles) playing in AlarmService. Robolectric can't decode video, so a fake player

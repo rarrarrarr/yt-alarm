@@ -14,6 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import com.ytalarm.settings.AlarmSettings
+import com.ytalarm.alarm.AlarmService
+import com.ytalarm.ui.main.MainActivity
 
 /**
  * Shared setup and helpers for the device tests. Before each test: the app's permissions granted,
@@ -137,6 +139,6 @@ abstract class DeviceTest {
 
     /** Opens the app the way its icon does. */
     protected fun openApp() {
-        shell("am start -n $pkg/.MainActivity")
+        shell("am start -n $pkg/${MainActivity::class.java.name}")
     }
 }

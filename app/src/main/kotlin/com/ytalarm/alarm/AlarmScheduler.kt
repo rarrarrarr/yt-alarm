@@ -10,8 +10,7 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
-import com.ytalarm.MainActivity
-import com.ytalarm.AlarmReceiver
+import com.ytalarm.ui.main.MainActivity
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules

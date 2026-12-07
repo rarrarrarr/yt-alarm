@@ -19,6 +19,7 @@ import java.nio.ByteBuffer
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.videos.VideoFiles
+import com.ytalarm.alarm.AlarmService
 
 /**
  * A saved video ringing with no network: the test makes a short clip of changing colours with the

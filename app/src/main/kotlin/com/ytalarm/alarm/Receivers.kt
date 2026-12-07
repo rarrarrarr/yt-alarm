@@ -1,13 +1,13 @@
-package com.ytalarm
+package com.ytalarm.alarm
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.Downloads
+import com.ytalarm.AppWork
 
 @AndroidEntryPoint
 class AlarmReceiver : BroadcastReceiver() {

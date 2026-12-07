@@ -1,11 +1,10 @@
-package com.ytalarm
+package com.ytalarm.ui.settings
 
 import android.os.Bundle
 import dagger.hilt.android.AndroidEntryPoint
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.ytalarm.ui.YtAlarmTheme
-import com.ytalarm.ui.settings.SettingsScreen
 
 /** The app's preferences. Each one is saved as soon as it changes. */
 @AndroidEntryPoint

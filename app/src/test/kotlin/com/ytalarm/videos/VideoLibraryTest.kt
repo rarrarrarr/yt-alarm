@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import kotlin.random.Random
-import com.ytalarm.AlarmService
+import com.ytalarm.alarm.AlarmService
 import com.ytalarm.PlayerModule
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.settings.AlarmSettings

@@ -1,4 +1,4 @@
-package com.ytalarm
+package com.ytalarm.alarm
 
 import org.robolectric.annotation.Config
 import javax.inject.Inject
@@ -39,9 +39,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.android.controller.ServiceController
 import java.time.Duration
-import com.ytalarm.alarm.AlarmRules
-import com.ytalarm.alarm.AccelSteps
 import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.ui.ring.RingActivity
+import com.ytalarm.hiltFor
+import com.ytalarm.awaitAppWork
+import com.ytalarm.now
 
 /**
  * The ringing alarm, run by Robolectric: the service, its watchdog on the (simulated) clock, the ring

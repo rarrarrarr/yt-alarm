@@ -47,11 +47,15 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import com.ytalarm.Stores
-import com.ytalarm.YtDlpCheckWorker
 import com.ytalarm.videos.YtDlpChannel
 import com.ytalarm.videos.YtDlpUpdates
 import com.ytalarm.R
 import com.ytalarm.BuildConfig
+import androidx.hilt.work.HiltWorker
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
 
 /**
  * What Settings shows about yt-dlp: the installed [version] and its [channel], when it was [updatedAt] and
@@ -340,6 +344,24 @@ class YtDlpUpdater @Inject constructor(
         } catch (_: Exception) {
             null
         }
+    }
+}
+
+/**
+ * Runs daily but checks GitHub only once a week: a periodic job's own interval would restart from each
+ * reschedule (an app update), so the last check time decides.
+ */
+@HiltWorker
+class YtDlpCheckWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val updater: YtDlpUpdater,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (System.currentTimeMillis() - updater.status.first().checkedAt >= YtDlpUpdater.WEEK_MS) {
+            updater.update(YtDlpChannel.STABLE)
+        }
+        return Result.success()
     }
 }
 

@@ -1,6 +1,5 @@
 package com.ytalarm.alarm
 
-
 /** A sound the alarm tone can play: a ringtone, or the generated beep. */
 interface Sound {
     fun play()

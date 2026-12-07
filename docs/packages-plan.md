@@ -52,18 +52,20 @@ ViewModels in one place. Behavior doesn't change; only where the code lives.
 
 ```text
 com.ytalarm/
-  App.kt, AppModule.kt, AppEntryPoint.kt, Stores.kt
-  MainActivity.kt, SettingsActivity.kt, RingActivity.kt     activities, without their screens' composables
-  AlarmService.kt, Receivers.kt, Workers.kt                 service, receivers and WorkManager's workers
-  alarm/      AlarmScheduler, AlarmRules, Tone, Steps, DoNotDisturb
+  App.kt, AppModule.kt, AppEntryPoint.kt, Stores.kt          app-wide
+  alarm/      AlarmService, Receivers, AlarmScheduler, AlarmRules, Tone, Steps, DoNotDisturb
   settings/   AlarmSettingsRepository
-  videos/     VideoLibrary, VideoRules, VideoFiles, VideoText, VideoPlayer, Downloads, Downloader
-  ytdlp/      YtDlpUpdater, YtDlpRules
+  videos/     VideoLibrary, VideoRules, VideoFiles, VideoText, VideoPlayer, Downloads (with DownloadWorker),
+              Downloader
+  ytdlp/      YtDlpUpdater (with YtDlpCheckWorker), YtDlpRules
   ui/         ScreenViewModel, Theme, Components            shared by all three screens
-  ui/main/    MainScreen, MainViewModel, VideoCard, VideoPicker
-  ui/settings/ SettingsScreen, SettingsViewModel, OfflineSettings
-  ui/ring/    RingScreen, RingViewModel
+  ui/main/    MainActivity, MainScreen, MainViewModel, VideoCard, VideoPicker
+  ui/settings/ SettingsActivity, SettingsScreen, SettingsViewModel, OfflineSettings
+  ui/ring/    RingActivity, RingScreen, RingViewModel
 ```
+
+As of step 4. Until then, steps 1-3 kept the six manifest classes and both workers (in `Workers.kt`) in the
+root package.
 
 The first sketch had `ui/theme/` for Theme and Components. Components isn't theme, and both are shared by
 every screen, so they sit directly in `ui/` next to `ScreenViewModel`, by the same rule as `Stores.kt`.
@@ -193,4 +195,16 @@ After step 4, also:
   emulator and passed on rerun); `reboot-test.sh --pin`; the release smoke test (its last step, adding a missing
   video, missed its taps and was done by hand: the video failed to save and yt-dlp updated to nightly);
   installing over v1.0.63 kept the alarm for `com.ytalarm/.AlarmReceiver` without opening the app.
-- Step 4 planned 2026-12-07, not started.
+- Step 4 done 2026-12-07, except the phone check. Found on the way: the device tests' `openApp()` started
+  `$pkg/.MainActivity` by name (the earlier grep missed `androidTest`); it now uses `MainActivity::class.java.name`.
+  The smoke test's "Add" tap ran once, right as the keyboard opened, when a UI dump can come back empty; it now
+  retries like the other taps (this was also why its last step failed after step 3). Checks: unit tests (278),
+  lint and the release build, from clean; device tests 14 pass (the Home test's "tone after Home" flake still
+  turns up about one run in three); `reboot-test.sh --pin` (saved video played while locked); the smoke test
+  (one run couldn't read yt-dlp's status in Settings, also a single-attempt step; by hand it showed nightly,
+  signature checked). Installing over v1.0.68 mid-download, without opening the app: the alarm was set again for
+  `.alarm.AlarmReceiver`. The old `.AlarmReceiver` alarm stays in AlarmManager for the same time, but its
+  broadcast reaches no receiver (tried with `am broadcast -n com.ytalarm/.AlarmReceiver`): nothing runs, nothing
+  crashes. The interrupted download failed once (`ClassNotFoundException: com.ytalarm.DownloadWorker`) and ran
+  again as `com.ytalarm.videos.DownloadWorker` when the app opened. The old yt-dlp check entry couldn't be forced
+  early (WorkManager delays a periodic job run before its time), so its fail-and-requeue wasn't seen.

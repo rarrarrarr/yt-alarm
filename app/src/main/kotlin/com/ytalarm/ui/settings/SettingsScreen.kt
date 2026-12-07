@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import com.ytalarm.SettingsActivity
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.ui.TopBar
 import com.ytalarm.ui.SectionDivider

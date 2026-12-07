@@ -35,7 +35,7 @@
         android:theme="@style/AppTheme">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.main.MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -44,7 +44,7 @@
         </activity>
 
         <activity
-            android:name=".SettingsActivity"
+            android:name=".ui.settings.SettingsActivity"
             android:exported="false"
             android:label="Settings" />
 
@@ -54,7 +54,7 @@
              a way back to the alarm after Home. STOP and Snooze remove the card. It has its own taskAffinity
              because Recent apps keeps one card per affinity: sharing the app's would replace the app's card. -->
         <activity
-            android:name=".RingActivity"
+            android:name=".ui.ring.RingActivity"
             android:directBootAware="true"
             android:label="Alarm ringing"
             android:taskAffinity="${applicationId}.ring"
@@ -66,18 +66,18 @@
             android:theme="@style/AppTheme.Ring" />
 
         <service
-            android:name=".AlarmService"
+            android:name=".alarm.AlarmService"
             android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
         <receiver
-            android:name=".AlarmReceiver"
+            android:name=".alarm.AlarmReceiver"
             android:directBootAware="true"
             android:exported="false" />
 
         <receiver
-            android:name=".BootReceiver"
+            android:name=".alarm.BootReceiver"
             android:directBootAware="true"
             android:exported="true">
             <intent-filter>

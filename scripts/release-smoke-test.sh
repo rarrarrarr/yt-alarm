@@ -67,7 +67,7 @@ wait_for() { # seconds, then a command; true once the command succeeds
 worker_done() { has "Worker result .*class=$pkg\\.$1" "$(log -s WM-WorkerWrapper)"; }
 top_activity() { first 'topResumedActivity=[^ ]+ [^ ]+ [^ ]+' "$(sh dumpsys activity activities)"; }
 ringing() { has RingActivity "$(top_activity)"; }
-open_app() { sh am start -n $pkg/.MainActivity >/dev/null 2>&1; }
+open_app() { sh am start -n $pkg/.ui.main.MainActivity >/dev/null 2>&1; }
 
 ytdlp_status() { # Settings' yt-dlp lines, from the main screen; goes back to it
     local text
@@ -112,8 +112,8 @@ sh appops set $pkg SYSTEM_ALERT_WINDOW allow
 open_app
 
 echo "Waiting for the yt-dlp check and the wake-up video's download (up to 5 minutes)..."
-wait_for 300 worker_done YtDlpCheckWorker || fail "the yt-dlp check never finished"
-wait_for 300 worker_done DownloadWorker || fail "the download never finished (no Wi-Fi?)"
+wait_for 300 worker_done ytdlp.YtDlpCheckWorker || fail "the yt-dlp check never finished"
+wait_for 300 worker_done videos.DownloadWorker || fail "the download never finished (no Wi-Fi?)"
 workers=$(log -s WM-WorkerWrapper)
 if has "threw an exception" "$workers"; then
     fail "a worker crashed:"
@@ -180,7 +180,7 @@ couldnt_save() { has 'text="Couldn.t save' "$(screen)" || { sleep 4; false; }; }
 # the first time Compose draws it.
 if wait_for 20 tap Change && wait_for 20 tap "Paste a YouTube link"; then
     sh input text "$missing_video"
-    tap Add || true
+    wait_for 10 tap Add || true
     sleep 1
     sh input keyevent BACK # the keyboard
     sleep 1

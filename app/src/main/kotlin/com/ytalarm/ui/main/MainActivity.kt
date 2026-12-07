@@ -1,4 +1,4 @@
-package com.ytalarm
+package com.ytalarm.ui.main
 
 import android.Manifest
 import android.content.Intent
@@ -11,8 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.ui.YtAlarmTheme
-import com.ytalarm.ui.main.MainScreen
 import com.ytalarm.videos.Downloads
+import com.ytalarm.AppWork
+import com.ytalarm.alarm.AlarmService
+import com.ytalarm.ui.settings.SettingsActivity
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {

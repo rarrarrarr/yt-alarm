@@ -32,11 +32,8 @@ import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.time.ZoneId
 import java.util.TimeZone
-import com.ytalarm.AlarmService
-import com.ytalarm.MainActivity
-import com.ytalarm.AlarmReceiver
-import com.ytalarm.BootReceiver
-import com.ytalarm.RingActivity
+import com.ytalarm.ui.main.MainActivity
+import com.ytalarm.ui.ring.RingActivity
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary

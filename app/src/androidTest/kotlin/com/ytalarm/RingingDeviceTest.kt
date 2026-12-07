@@ -16,6 +16,8 @@ import org.junit.runner.RunWith
 import java.time.ZoneId
 import java.util.regex.Pattern
 import com.ytalarm.alarm.AlarmRules
+import com.ytalarm.ui.main.MainActivity
+import com.ytalarm.ui.ring.RingActivity
 
 /**
  * The alarm on a real device or emulator: a real alarm fires through AlarmManager, the ring screen
