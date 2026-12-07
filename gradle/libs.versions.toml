@@ -2,8 +2,9 @@
 
 [versions]
 agp = "9.5.3"
-# Compose's compiler: the same version as the Kotlin AGP builds with (AGP 9.5.2 has Kotlin 2.2.10 built in).
-kotlin = "2.5.0"
+# Compose's compiler: the same version as the Kotlin AGP builds with (AGP 9.5.3 has Kotlin 2.2.10 built in).
+# A newer one puts that Kotlin on the build instead, and Hilt fails to read its metadata. Dependabot skips it (.github/dependabot.yml).
+kotlin = "2.2.10"
 media3 = "1.11.1"
 # Pinned: YtDlpUpdater (Phase 4) writes into its folder, and R8 needs keep rules for it (app/proguard-rules.pro).
 # Update it on purpose, then check a download in a release build.

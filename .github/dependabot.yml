@@ -12,6 +12,9 @@ updates:
       dependencies:
         patterns: ["*"]
         exclude-patterns: ["io.github.junkfood02.youtubedl-android*"]
+    ignore:
+      # Kept at the Kotlin AGP has built in (gradle/libs.versions.toml): move it by hand when AGP moves.
+      - dependency-name: "org.jetbrains.kotlin.plugin.compose"
   # The actions in .github/workflows, pinned by commit: Dependabot moves the commit and its version comment.
   - package-ecosystem: github-actions
     directory: /
