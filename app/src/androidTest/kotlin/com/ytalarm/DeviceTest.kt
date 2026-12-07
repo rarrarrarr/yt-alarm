@@ -79,11 +79,12 @@ abstract class DeviceTest {
 
     /**
      * Wakes the screen and dismisses a lock screen without a PIN. UiAutomator can't see the ring
-     * screen through a lock screen left showing, so this waits until it's really gone.
+     * screen through a lock screen left showing, so this waits until it's really gone: up to 10 s, as
+     * on a busy emulator its exit animation alone has taken 5.
      */
     protected fun unlock() {
         device.wakeUp()
-        repeat(10) {
+        repeat(20) {
             if (!keyguard.isKeyguardLocked) return
             if (keyguard.isDeviceSecure) fail("the device is locked: unlock it before running the tests")
             shell("wm dismiss-keyguard")

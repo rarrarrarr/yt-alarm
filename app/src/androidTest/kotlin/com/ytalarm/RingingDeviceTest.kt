@@ -71,10 +71,14 @@ class RingingDeviceTest : DeviceTest() {
         assertTrue("ring screen has no Recent apps card", ringCardInRecents())
         device.pressRecentApps()
         device.waitForIdle()
-        Thread.sleep(1000)
-        // Overview centers the task used last: the ring screen's.
-        device.click(device.displayWidth / 2, device.displayHeight / 2)
-        assertTrue("ring screen didn't come back from Recent apps", device.wait(Until.hasObject(By.text("STOP")), 10_000))
+        // Overview centers the task used last: the ring screen's. A tap before Overview's animation ends is
+        // lost (on a busy emulator it can take well over 1 s), so tap again until the ring screen is back.
+        val back = (1..4).any {
+            Thread.sleep(1000)
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+            device.wait(Until.hasObject(By.text("STOP")), 4_000)
+        }
+        assertTrue("ring screen didn't come back from Recent apps", back)
         device.findObject(By.text("STOP")).click()
         waitUntil("alarm stopped", 5_000) { !ringing }
         waitUntil("ring screen's card gone from Recent apps", 5_000) { !ringCardInRecents() }
