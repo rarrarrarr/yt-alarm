@@ -1,9 +1,9 @@
 # The versions of the build's plugins and libraries, in one place. Dependabot updates them here.
 
 [versions]
-agp = "9.5.2"
+agp = "9.5.3"
 # Compose's compiler: the same version as the Kotlin AGP builds with (AGP 9.5.2 has Kotlin 2.2.10 built in).
-kotlin = "2.2.10"
+kotlin = "2.5.0"
 media3 = "1.11.1"
 # Pinned: YtDlpUpdater (Phase 4) writes into its folder, and R8 needs keep rules for it (app/proguard-rules.pro).
 # Update it on purpose, then check a download in a release build.
