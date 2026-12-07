@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Step 1 is built; see "Status".
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1 and 2 are built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -16,7 +16,7 @@ yt-alarm wasn't started that way, but most of it is now in place:
 | R8 on for release | Done (e1aef34) |
 | Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
 | Screen reads off the main thread | Done: step 1 |
-| DataStore instead of SharedPreferences | **To do**: steps 2 and 3 |
+| DataStore instead of SharedPreferences | yt-dlp status done (step 2); alarm settings **to do** (step 3) |
 | Hilt with KSP | **To do**: step 4 |
 
 ## Where we are
@@ -105,6 +105,29 @@ Tests: `YtDlpUpdaterTest` and `YtDlpCheckTest` run in `runTest`. DataStore write
 Robolectric, so the tests need no fake. Each test needs its own file, or a scope that's cancelled at the end
 of the test: DataStore refuses two instances on the same file in one process.
 
+### As built
+
+The build differs from the plan above in these ways:
+- **`appChanges()` doesn't include the status.** Only Settings shows it, so `SettingsViewModel` keeps it in a
+  `StateFlow` (`SharingStarted.Eagerly`, first value read when the ViewModel is made) and adds it to its own
+  `changes()`. `read()` reads the StateFlow's `value`.
+- **`read()` doesn't suspend.** A first try had it call `status.first()`. That waits on DataStore's own
+  thread, and Compose's idling in tests doesn't wait for it, so the screen tests checked the screen before it
+  updated.
+- **One DataStore per Application**, in a map. Robolectric gives each test a new Application, and an earlier
+  test's ViewModels are never cleared, so they keep reading. With one cached store, they opened a second
+  DataStore on their own test's file, and DataStore refused it.
+- **`YtDlpUpdates` is no longer a `fun interface`**: its methods suspend, which a fun interface can't have.
+  `update` holds a `Mutex` instead of `synchronized`, and runs on `Dispatchers.IO`.
+- **`dropIfOlderThanBundled` suspends.** `YtDlpDownloader` calls it with `runBlocking`, once per process, on
+  a download's IO thread.
+- **Tests use `runBlocking`**, not `runTest`, which would have needed kotlinx-coroutines-test.
+- **A corrupt status file is replaced with an empty one**: losing it only costs Settings' yt-dlp line until
+  the next check.
+
+Checked also by installing it over the previous release on the emulator: the nightly yt-dlp recorded there was
+still shown in Settings.
+
 ## 3. Alarm settings to DataStore
 
 The biggest step. Plan it again in detail before building it, and split it if it grows.
@@ -158,6 +181,10 @@ These are what make the step risky. Each one keeps its current timing.
   for the permissions, which nothing announces.
 
 ### Tests
+
+Learned in step 2: a screen's `read()` mustn't suspend on a DataStore, because Compose's test idling doesn't
+wait for DataStore's thread. When `read()` becomes a `combine` of the flows, the screen tests have to wait some
+other way, for example by collecting on a dispatcher Compose waits for, or with `waitUntil`.
 
 `SchedulingTest`, `AlarmServiceTest` and the receiver tests call `onReceive` directly. With `goAsync`, they
 need Robolectric's `PendingResult` support, and to idle the main looper until `finish()`. Tests that set a
@@ -228,4 +255,6 @@ Before installing on the phone: install as an update over the current release, o
 
 - Step 1: built. `gradlew test`, lint, the device tests and the release smoke test pass, and StrictMode
   checked as above.
-- Steps 2 to 4: not started.
+- Step 2: built. `gradlew test`, lint, the device tests and the release smoke test pass, and the status
+  survived an update over the previous release on the emulator.
+- Steps 3 and 4: not started.

@@ -122,7 +122,7 @@ object Downloads {
      * [stopped] says WorkManager stopped the job (the network went, say): it's tried again later, so it
      * isn't marked failed. The thumbnail is optional: without it the video still counts as saved.
      */
-    fun save(
+    suspend fun save(
         c: Context,
         id: String,
         downloader: Downloader,

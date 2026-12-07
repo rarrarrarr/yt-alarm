@@ -49,7 +49,11 @@ class DownloadWorkerTest {
 
     private fun useFakes(newer: Set<YtDlpChannel> = emptySet()) {
         Downloads.makeDownloader = { fake }
-        Downloads.makeUpdates = { YtDlpUpdates { ch -> asked += ch; ch in newer } }
+        Downloads.makeUpdates = {
+            object : YtDlpUpdates {
+                override suspend fun update(channel: YtDlpChannel) = (channel in newer).also { asked += channel }
+            }
+        }
     }
 
     @After fun cleanUp() {

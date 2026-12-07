@@ -1,6 +1,8 @@
 package com.ytalarm
 
 import android.app.Application
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -33,10 +35,14 @@ class YtDlpUpdaterTest {
         const val NEWER = "2999.01.01"
     }
 
+    // The status needs no clearing: each test has a new Application, with its own folders and so its own file.
     @After fun cleanUp() {
         YtDlpUpdater.libraryDir(app).deleteRecursively()
-        app.getSharedPreferences("ytdlp", 0).edit().clear().commit()
     }
+
+    private fun status() = runBlocking { YtDlpUpdater.status(app).first() }
+    private fun YtDlpUpdater.updateNow(channel: YtDlpChannel) = runBlocking { update(channel) }
+    private fun dropIfOlderThanBundled() = runBlocking { YtDlpUpdater.dropIfOlderThanBundled(app) }
 
     /** A yt-dlp as it's published: a line of Python, then a zip with `yt_dlp/version.py`. */
     private fun ytDlp(version: String): ByteArray {
@@ -107,52 +113,52 @@ class YtDlpUpdaterTest {
     @Test fun installsNewerAndRecordsIt() {
         installOld()
         publish(YtDlpChannel.STABLE, NEWER)
-        assertTrue(updater().update(YtDlpChannel.STABLE))
+        assertTrue(updater().updateNow(YtDlpChannel.STABLE))
         assertEquals(NEWER, YtDlpUpdater.versionInside(installed))
-        assertEquals(NEWER, YtDlpUpdater.installedVersion(app))
-        assertEquals("stable", YtDlpUpdater.installedChannel(app))
-        assertTrue(YtDlpUpdater.updatedAt(app) > 0)
-        assertTrue(YtDlpUpdater.checkedAt(app) > 0)
-        assertNull(YtDlpUpdater.problem(app))
+        assertEquals(NEWER, status().version)
+        assertEquals("stable", status().channel)
+        assertTrue(status().updatedAt > 0)
+        assertTrue(status().checkedAt > 0)
+        assertNull(status().problem)
         assertEquals(listOf("yt-dlp"), YtDlpUpdater.libraryDir(app).list()!!.toList())
     }
 
     @Test fun nightly() {
         publish(YtDlpChannel.NIGHTLY, "$NEWER.003813")
-        assertTrue(updater().update(YtDlpChannel.NIGHTLY))
-        assertEquals("nightly", YtDlpUpdater.installedChannel(app))
+        assertTrue(updater().updateNow(YtDlpChannel.NIGHTLY))
+        assertEquals("nightly", status().channel)
         // Stable from the same day is older: it stays on nightly.
         publish(YtDlpChannel.STABLE, NEWER)
-        assertFalse(updater().update(YtDlpChannel.STABLE))
-        assertEquals("$NEWER.003813", YtDlpUpdater.installedVersion(app))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
+        assertEquals("$NEWER.003813", status().version)
     }
 
     @Test fun notNewerDownloadsNothing() {
         installOld()
         publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
-        assertFalse(updater().update(YtDlpChannel.STABLE))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
         assertEquals(listOf(YtDlpUpdater.apiUrl(YtDlpChannel.STABLE)), github.fetched)
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
-        assertTrue("it still counts as checked", YtDlpUpdater.checkedAt(app) > 0)
+        assertTrue("it still counts as checked", status().checkedAt > 0)
     }
 
     @Test fun badSignatureInstallsNothing() {
         installOld()
         publish(YtDlpChannel.STABLE, NEWER)
         signatureGood = false
-        assertFalse(updater().update(YtDlpChannel.STABLE))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
-        assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.installedVersion(app))
-        assertTrue(YtDlpUpdater.problem(app)!!.startsWith("Update couldn't be verified"))
+        assertEquals(YtDlpUpdater.BUNDLED, status().version)
+        assertTrue(status().problem!!.startsWith("Update couldn't be verified"))
         assertFalse("the binary isn't even fetched", github.fetched.any { it.endsWith("/yt-dlp") })
     }
 
     @Test fun wrongChecksumInstallsNothing() {
         installOld()
         publish(YtDlpChannel.STABLE, NEWER, bin = ytDlp(NEWER), listedBin = ytDlp("something else"))
-        assertFalse(updater().update(YtDlpChannel.STABLE))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
-        assertEquals("Update couldn't be verified: the download's checksum is wrong", YtDlpUpdater.problem(app))
+        assertEquals("Update couldn't be verified: the download's checksum is wrong", status().problem)
         assertEquals("no temporary file left", listOf("yt-dlp"), YtDlpUpdater.libraryDir(app).list()!!.toList())
     }
 
@@ -160,44 +166,55 @@ class YtDlpUpdaterTest {
         installOld()
         // Validly signed and listed, but it's really an old version.
         publish(YtDlpChannel.STABLE, NEWER, bin = ytDlp("2025.01.01"))
-        assertFalse(updater().update(YtDlpChannel.STABLE))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
         assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.versionInside(installed))
-        assertEquals("Update couldn't be verified: the download is version 2025.01.01, not $NEWER", YtDlpUpdater.problem(app))
+        assertEquals("Update couldn't be verified: the download is version 2025.01.01, not $NEWER", status().problem)
     }
 
     @Test fun missingFilesInstallNothing() {
         publish(YtDlpChannel.STABLE, NEWER, leaveOut = "SHA2-256SUMS.sig")
-        assertFalse(updater().update(YtDlpChannel.STABLE))
-        assertEquals("Update couldn't be verified: the release has no SHA2-256SUMS.sig", YtDlpUpdater.problem(app))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
+        assertEquals("Update couldn't be verified: the release has no SHA2-256SUMS.sig", status().problem)
         assertFalse(installed.exists())
     }
 
     @Test fun oddReleaseNameRefused() {
         publish(YtDlpChannel.STABLE, "9999.99.99-latest")
-        assertFalse(updater().update(YtDlpChannel.STABLE))
-        assertTrue(YtDlpUpdater.problem(app)!!.startsWith("Update couldn't be verified: unexpected release name"))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
+        assertTrue(status().problem!!.startsWith("Update couldn't be verified: unexpected release name"))
     }
 
     @Test fun offline() {
         github.offline = true
-        assertFalse(updater().update(YtDlpChannel.STABLE))
-        assertTrue(YtDlpUpdater.problem(app)!!.startsWith("Couldn't check for an update"))
+        assertFalse(updater().updateNow(YtDlpChannel.STABLE))
+        assertTrue(status().problem!!.startsWith("Couldn't check for an update"))
         // A later good check clears the problem.
         github.offline = false
         publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
-        updater().update(YtDlpChannel.STABLE)
-        assertNull(YtDlpUpdater.problem(app))
+        updater().updateNow(YtDlpChannel.STABLE)
+        assertNull(status().problem)
+    }
+
+    /** An app update moves the status from its old SharedPreferences file, which then goes. */
+    @Test fun statusMovesFromSharedPreferences() {
+        app.getSharedPreferences("ytdlp", 0).edit()
+            .putString("version", "2026.12.06.003813").putString("channel", "nightly")
+            .putLong("updated", 1000).putLong("checked", 2000).putString("problem", "Couldn't check for an update: x")
+            .commit()
+        assertEquals(YtDlpStatus("2026.12.06.003813", "nightly", 1000, 2000, "Couldn't check for an update: x"), status())
+        assertFalse(File(app.dataDir, "shared_prefs/ytdlp.xml").exists())
     }
 
     @Test fun appUpdateWithNewerBundledDropsTheOldInstall() {
         publish(YtDlpChannel.STABLE, "2025.01.01")
-        // Pretend 2025.01.01 was installed by an update before this app version bundled a newer one.
+        // Pretend 2025.01.01 was installed by an update before this app version bundled a newer one, and
+        // recorded in the old SharedPreferences file (moved in on the first read).
         app.getSharedPreferences("ytdlp", 0).edit().putString("version", "2025.01.01").commit()
         installed.parentFile!!.mkdirs()
         installed.writeBytes(ytDlp("2025.01.01"))
-        YtDlpUpdater.dropIfOlderThanBundled(app)
+        dropIfOlderThanBundled()
         assertFalse(installed.exists())
-        assertEquals(YtDlpUpdater.BUNDLED, YtDlpUpdater.installedVersion(app))
+        assertEquals(YtDlpUpdater.BUNDLED, status().version)
     }
 
     /**
@@ -207,21 +224,21 @@ class YtDlpUpdaterTest {
     @Test fun appUpdateReplacesTheOldBundledCopyToo() {
         installed.parentFile!!.mkdirs()
         installed.writeBytes(ytDlp("2025.11.12")) // youtubedl-android 0.18.1's own
-        YtDlpUpdater.dropIfOlderThanBundled(app)
+        dropIfOlderThanBundled()
         assertFalse(installed.exists())
     }
 
     @Test fun theBundledCopyIsKept() {
         installOld() // the bundled version itself
-        YtDlpUpdater.dropIfOlderThanBundled(app)
+        dropIfOlderThanBundled()
         assertTrue(installed.exists())
     }
 
     @Test fun newerInstallIsKeptAcrossAppUpdates() {
         publish(YtDlpChannel.STABLE, NEWER)
-        updater().update(YtDlpChannel.STABLE)
-        YtDlpUpdater.dropIfOlderThanBundled(app)
+        updater().updateNow(YtDlpChannel.STABLE)
+        dropIfOlderThanBundled()
         assertTrue(installed.exists())
-        assertEquals(NEWER, YtDlpUpdater.installedVersion(app))
+        assertEquals(NEWER, status().version)
     }
 }

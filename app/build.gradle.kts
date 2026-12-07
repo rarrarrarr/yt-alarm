@@ -226,6 +226,8 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     // Each screen's state lives in a ViewModel (ScreenViewModel.kt); viewModel() gets it in Compose.
     implementation(libs.lifecycle.viewmodel.compose)
+    // Settings, saved as files that announce their changes (docs/architecture-plan.md): yt-dlp's status so far.
+    implementation(libs.datastore.preferences)
     // Checks the signature on yt-dlp updates (YtDlpUpdater).
     implementation(libs.bouncycastle.bcpg)
 

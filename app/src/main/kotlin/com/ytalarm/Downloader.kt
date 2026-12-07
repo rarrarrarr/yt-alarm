@@ -3,6 +3,7 @@ package com.ytalarm
 import android.content.Context
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -27,12 +28,12 @@ interface Downloader {
 enum class YtDlpChannel { STABLE, NIGHTLY }
 
 /** Installs a newer yt-dlp: YtDlpUpdater, which checks its signature. */
-fun interface YtDlpUpdates {
+interface YtDlpUpdates {
     /** Installs the newest yt-dlp from [channel] if it's newer than the one installed; returns whether it did. */
-    fun update(channel: YtDlpChannel): Boolean
+    suspend fun update(channel: YtDlpChannel): Boolean
 
     /** The installed yt-dlp's version, or null if unknown. */
-    fun installed(): String? = null
+    suspend fun installed(): String? = null
 }
 
 /**
@@ -46,7 +47,8 @@ class YtDlpDownloader(context: Context) : Downloader {
     private fun ytdl(): YoutubeDL {
         synchronized(YtDlpDownloader) {
             if (!started) {
-                YtDlpUpdater.dropIfOlderThanBundled(c)
+                // Blocking is fine here: this runs once per process, on a download's thread (Downloads.save, on IO).
+                runBlocking { YtDlpUpdater.dropIfOlderThanBundled(c) }
                 YoutubeDL.getInstance().init(c)
                 started = true
             }

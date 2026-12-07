@@ -192,7 +192,7 @@ data class OfflineState(
     val ytDlp: String,
 ) {
     companion object {
-        fun read(c: Context): OfflineState {
+        fun read(c: Context, ytDlp: YtDlpStatus): OfflineState {
             val entries = VideoLibrary.all(c)
             val ids = entries.map { it.id }
             val saved = entries.filter { it.state == State.SAVED }.map { it.id }
@@ -208,21 +208,19 @@ data class OfflineState(
                 shuffle = shuffle,
                 // As AlarmScheduler.canDelete, from the list read once here (it reads the list again for each video).
                 deletable = ids.filter { Rules.canDelete(it, ids, saved, wake, shuffle, excluded) }.toSet(),
-                ytDlp = ytDlpStatus(c),
+                ytDlp = ytDlpText(ytDlp),
             )
         }
     }
 }
 
 /** The yt-dlp that saves videos: its version, when it was updated and checked, and any problem. */
-private fun ytDlpStatus(c: Context): String {
+private fun ytDlpText(s: YtDlpStatus): String {
     fun date(ms: Long) = DateFormat.format("d MMM yyyy", ms)
-    val lines = mutableListOf("yt-dlp ${YtDlpUpdater.installedVersion(c)} (${YtDlpUpdater.installedChannel(c)})")
-    val updated = YtDlpUpdater.updatedAt(c)
-    lines += if (updated > 0) "Updated ${date(updated)}" else "The version that came with the app"
-    val checked = YtDlpUpdater.checkedAt(c)
-    lines += if (checked > 0) "Last checked for updates ${date(checked)}" else "Not checked for updates yet"
-    YtDlpUpdater.problem(c)?.let { lines += it }
+    val lines = mutableListOf("yt-dlp ${s.version} (${s.channel})")
+    lines += if (s.updatedAt > 0) "Updated ${date(s.updatedAt)}" else "The version that came with the app"
+    lines += if (s.checkedAt > 0) "Last checked for updates ${date(s.checkedAt)}" else "Not checked for updates yet"
+    s.problem?.let { lines += it }
     lines += "Updates come from yt-dlp's GitHub releases and are installed only with yt-dlp's signature. " +
         "If yt-dlp changes its signing key, updates stop until the app is updated."
     return lines.joinToString("\n")

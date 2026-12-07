@@ -3,6 +3,7 @@ package com.ytalarm
 import android.app.Application
 import com.ytalarm.Downloads.Outcome
 import com.ytalarm.VideoLibrary.State
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,11 +56,11 @@ class DownloadsTest {
     /** Records which channels were asked for; installs a newer yt-dlp from those in [newer]. */
     private class FakeUpdates(vararg val newer: YtDlpChannel) : YtDlpUpdates {
         val asked = mutableListOf<YtDlpChannel>()
-        override fun update(channel: YtDlpChannel) = channel in newer.also { asked += channel }
+        override suspend fun update(channel: YtDlpChannel) = channel in newer.also { asked += channel }
     }
 
     private fun save(d: Downloader, u: YtDlpUpdates = FakeUpdates(), progress: MutableList<Int> = mutableListOf()) =
-        Downloads.save(app, id, d, u, 720, onProgress = { progress += it })
+        runBlocking { Downloads.save(app, id, d, u, 720, onProgress = { progress += it }) }
 
     private fun entry() = VideoLibrary.get(app, id)!!
 
@@ -140,8 +141,8 @@ class DownloadsTest {
         val u = object : YtDlpUpdates {
             var version = "2025.11.12" // the bundled one, which fails
             val asked = mutableListOf<YtDlpChannel>()
-            override fun installed() = version
-            override fun update(channel: YtDlpChannel): Boolean {
+            override suspend fun installed() = version
+            override suspend fun update(channel: YtDlpChannel): Boolean {
                 asked += channel
                 return channel == YtDlpChannel.NIGHTLY
             }
@@ -169,14 +170,16 @@ class DownloadsTest {
 
     @Test fun updaterErrorsCountAsNoUpdate() {
         VideoLibrary.add(app, id)
-        val u = YtDlpUpdates { throw Exception("offline") }
+        val u = object : YtDlpUpdates {
+            override suspend fun update(channel: YtDlpChannel): Boolean = throw Exception("offline")
+        }
         assertEquals(Outcome.FAILED, save(FakeDownloader(failures = 1), u))
         assertEquals(State.FAILED, entry().state)
     }
 
     @Test fun stoppedIsntFailed() {
         VideoLibrary.add(app, id)
-        val outcome = Downloads.save(app, id, FakeDownloader(failures = 1), FakeUpdates(), 720, stopped = { true })
+        val outcome = runBlocking { Downloads.save(app, id, FakeDownloader(failures = 1), FakeUpdates(), 720, stopped = { true }) }
         assertEquals(Outcome.STOPPED, outcome)
         assertEquals(State.SAVING, entry().state)
         assertEquals(emptyList<String>(), leftovers())

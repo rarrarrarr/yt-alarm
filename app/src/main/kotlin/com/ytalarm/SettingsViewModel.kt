@@ -7,10 +7,19 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.runBlocking
 
 /** What the Settings screen shows: snooze, walk to stop and its settings, the Offline video section, the version. */
 data class SettingsState(
@@ -33,6 +42,17 @@ data class SettingsState(
 class SettingsViewModel(app: Application, io: CoroutineDispatcher = Dispatchers.IO) : ScreenViewModel<SettingsState>(app, io) {
     val progress = downloadProgress()
 
+    /**
+     * The yt-dlp line's status, kept here so that read() needn't wait for DataStore (see ScreenViewModel). The
+     * first value is read when the ViewModel is made, on the main thread, as the rest of the first read.
+     */
+    private val ytDlp: StateFlow<YtDlpStatus> = YtDlpUpdater.status(app).let { status ->
+        status.stateIn(viewModelScope, SharingStarted.Eagerly, runBlocking { status.first() })
+    }
+
+    // A StateFlow's value is set before its collectors hear of it, so the read this starts sees the new status.
+    override fun changes() = merge(appChanges(app), ytDlp.drop(1).map {})
+
     override fun read() = SettingsState(
         snooze = AlarmScheduler.snoozeMinutes(app),
         walk = AlarmScheduler.walkToStop(app),
@@ -40,7 +60,7 @@ class SettingsViewModel(app: Application, io: CoroutineDispatcher = Dispatchers.
         walkSnooze = AlarmScheduler.walkToSnooze(app),
         walkEscape = AlarmScheduler.walkEscape(app),
         how = stepCountingText(app),
-        offline = OfflineState.read(app),
+        offline = OfflineState.read(app, ytDlp.value),
         version = appVersion(app),
     )
 
