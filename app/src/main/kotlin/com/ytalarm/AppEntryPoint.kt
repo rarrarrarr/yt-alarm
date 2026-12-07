@@ -3,6 +3,9 @@ package com.ytalarm
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import com.ytalarm.alarm.AlarmScheduler
+import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.videos.VideoLibrary
 
 /**
  * The app's objects, for code Hilt doesn't make: the device tests (androidTest), which run inside the real app

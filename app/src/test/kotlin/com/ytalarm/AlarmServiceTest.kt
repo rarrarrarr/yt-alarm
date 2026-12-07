@@ -17,9 +17,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
-import com.ytalarm.AlarmRules.PLAYING
-import com.ytalarm.AlarmRules.SCREEN_GRACE_MS
-import com.ytalarm.AlarmRules.STALL_MS
+import com.ytalarm.alarm.AlarmRules.PLAYING
+import com.ytalarm.alarm.AlarmRules.SCREEN_GRACE_MS
+import com.ytalarm.alarm.AlarmRules.STALL_MS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,6 +39,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.android.controller.ServiceController
 import java.time.Duration
+import com.ytalarm.alarm.AlarmRules
+import com.ytalarm.alarm.AccelSteps
+import com.ytalarm.settings.AlarmSettingsRepository
 
 /**
  * The ringing alarm, run by Robolectric: the service, its watchdog on the (simulated) clock, the ring

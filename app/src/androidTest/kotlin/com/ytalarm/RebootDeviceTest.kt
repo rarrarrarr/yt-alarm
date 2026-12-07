@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalTime
 import java.time.ZoneId
+import com.ytalarm.alarm.AlarmRules
 
 /**
  * After a reboot Android has forgotten every alarm; BootReceiver must set the daily one again.

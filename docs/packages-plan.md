@@ -19,6 +19,10 @@ ViewModels in one place. Behavior doesn't change; only where the code lives.
   - Recent apps cards and pending notifications hold the activity and service names too.
   
   They stay thin: each activity keeps its lifecycle code, and its screen's composables move out (step 2).
+- **WorkManager's two workers don't move either** (found during step 3): `DownloadWorker` and `YtDlpCheckWorker`.
+  WorkManager stores each job's class name on the phone. A job queued before an update that renamed its class
+  fails when it runs, and with `KEEP` the weekly yt-dlp check stays queued under the old name until it fails, up
+  to a week later. They left `Downloads.kt` and `YtDlpUpdater.kt` for `Workers.kt` in the root package.
 - **Split `Rules.kt` by feature** (decided 2026-12-07). Its rules cover six unrelated subjects, and its tests
   are already split by subject. Each feature gets a `*Rules.kt` with the same header and no Android imports,
   so "pure decisions live in a `*Rules` file" stays easy to see and enforce.
@@ -37,7 +41,7 @@ ViewModels in one place. Behavior doesn't change; only where the code lives.
 com.ytalarm/
   App.kt, AppModule.kt, AppEntryPoint.kt, Stores.kt
   MainActivity.kt, SettingsActivity.kt, RingActivity.kt     activities, without their screens' composables
-  AlarmService.kt, Receivers.kt                             service and receivers
+  AlarmService.kt, Receivers.kt, Workers.kt                 service, receivers and WorkManager's workers
   alarm/      AlarmScheduler, AlarmRules, Tone, Steps, DoNotDisturb
   settings/   AlarmSettingsRepository
   videos/     VideoLibrary, VideoRules, VideoFiles, VideoText, VideoPlayer, Downloads, Downloader
@@ -133,3 +137,11 @@ After step 3, also:
   used by `VideoText` and `OfflineSettings`, so it moved to `VideoText` with `size` instead of being deleted.
 - Step 2 done 2026-12-07: `MainScreen.kt`, `SettingsScreen.kt` and `RingScreen.kt`. Nothing `private` was shared
   between an activity and its screen. Unit tests (278), lint and the release build pass.
+- Step 3 done 2026-12-07, except the phone check. `DownloadWorker` and `YtDlpCheckWorker` stayed in the root
+  package (`Workers.kt`, see Decisions). The new test order showed that `SchedulingTest`'s boot tests used
+  WorkManager without setting it up; the error had surfaced in no test until `ComponentsTest` ran after them.
+  It now sets up WorkManager before each test. Checks: unit tests (278), lint and the release build, from clean;
+  device tests (14 pass, the 2 reboot ones are for the script; the two Home tests failed once on the busy
+  emulator and passed on rerun); `reboot-test.sh --pin`; the release smoke test (its last step, adding a missing
+  video, missed its taps and was done by hand: the video failed to save and yt-dlp updated to nightly);
+  installing over v1.0.63 kept the alarm for `com.ytalarm/.AlarmReceiver` without opening the app.

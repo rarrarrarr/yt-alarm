@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import com.ytalarm.alarm.AlarmScheduler
+import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.videos.Downloads
 
 @AndroidEntryPoint
 class AlarmReceiver : BroadcastReceiver() {

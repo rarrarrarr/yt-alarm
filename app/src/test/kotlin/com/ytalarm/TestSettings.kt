@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.robolectric.Shadows.shadowOf
 import kotlin.random.Random
+import com.ytalarm.settings.AlarmSettings
+import com.ytalarm.settings.AlarmSettingsRepository
 
 /**
  * Hilt for a Robolectric test (@HiltAndroidTest): its components, then the test's @Inject fields, before any

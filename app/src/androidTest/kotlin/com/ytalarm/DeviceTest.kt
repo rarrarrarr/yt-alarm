@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import com.ytalarm.settings.AlarmSettings
 
 /**
  * Shared setup and helpers for the device tests. Before each test: the app's permissions granted,

@@ -9,6 +9,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.ytalarm.alarm.AlarmScheduler
+import com.ytalarm.ui.YtAlarmTheme
+import com.ytalarm.ui.main.MainScreen
+import com.ytalarm.videos.Downloads
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {

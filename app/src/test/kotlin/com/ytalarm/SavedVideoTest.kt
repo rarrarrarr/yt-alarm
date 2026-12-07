@@ -13,7 +13,7 @@ import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.Player
-import com.ytalarm.AlarmRules.STALL_MS
+import com.ytalarm.alarm.AlarmRules.STALL_MS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,6 +29,11 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 import java.time.Duration
+import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.videos.VideoFiles
+import com.ytalarm.videos.VideoPlayback
+import com.ytalarm.videos.VideoPlayer
+import com.ytalarm.videos.PlayerMaker
 
 /**
  * A saved video (VideoFiles) playing in AlarmService. Robolectric can't decode video, so a fake player

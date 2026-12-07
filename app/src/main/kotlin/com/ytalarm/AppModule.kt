@@ -9,6 +9,12 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import javax.inject.Qualifier
+import com.ytalarm.videos.Downloader
+import com.ytalarm.videos.YtDlpUpdates
+import com.ytalarm.videos.YtDlpDownloader
+import com.ytalarm.videos.VideoPlayer
+import com.ytalarm.ytdlp.YtDlpUpdater
+import com.ytalarm.videos.PlayerMaker
 
 /** The dispatcher for blocking work (files, the network). Injected, so tests can run it on the main thread. */
 @Qualifier

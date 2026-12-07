@@ -16,6 +16,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
+import com.ytalarm.alarm.AlarmRules
+import com.ytalarm.settings.AlarmSettings
+import com.ytalarm.videos.VideoFiles
 
 /**
  * A saved video ringing with no network: the test makes a short clip of changing colours with the
