@@ -1,4 +1,4 @@
-package com.ytalarm.videos
+package com.ytalarm
 
 import org.robolectric.annotation.Config
 import org.junit.Rule
@@ -25,9 +25,13 @@ import org.robolectric.RuntimeEnvironment
 import java.io.File
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.runBlocking
-import com.ytalarm.DownloadWorker
 import com.ytalarm.settings.AlarmSettingsRepository
-import com.ytalarm.hiltFor
+import com.ytalarm.videos.Downloader
+import com.ytalarm.videos.Downloads
+import com.ytalarm.videos.VideoFiles
+import com.ytalarm.videos.VideoLibrary
+import com.ytalarm.videos.YtDlpChannel
+import com.ytalarm.videos.YtDlpUpdates
 
 /**
  * DownloadWorker as WorkManager runs it, with a fake downloader and updater: what it does for each state

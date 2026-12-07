@@ -101,10 +101,11 @@ files: make it `internal`, or move it to the side that uses it.
   imports.
 - Move the unit tests to match their subjects:
   - `alarm/`: SchedulingTest, NextRingTest, RingingRulesTest, StepsTest, ToneTest
-  - `videos/`: VideoLibraryTest, DownloadsTest, DownloadWorkerTest, VideoRulesTest, ParseVideoIdTest, VideoTextTest
+  - `videos/`: VideoLibraryTest, DownloadsTest, VideoRulesTest, ParseVideoIdTest, VideoTextTest
   - `ytdlp/`: YtDlpUpdaterTest, YtDlpCheckTest
   - `ui/main/`: MainScreenTest. `ui/settings/`: SettingsScreenTest. `ui/`: ComponentsTest
-  - Root package, with the classes they test: AlarmServiceTest, SavedVideoTest, TestSettings.kt (shared helpers)
+  - Root package, with the classes they test: AlarmServiceTest, SavedVideoTest, DownloadWorkerTest (`DownloadWorker` stays in
+    the root package, see Decisions), TestSettings.kt (shared helpers)
 - `internal` is visible across the whole module, so the tests can still reach what they use. Only imports change.
 - Hilt needs nothing new: `AppModule` can provide classes from any package, and `@HiltViewModel` works anywhere.
 - Look for full class names outside Kotlin: `grep -rn "com\.ytalarm\.[A-Z]"` over `app/src/main/res`,
