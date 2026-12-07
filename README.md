@@ -134,6 +134,26 @@ SIGNING_KEY_ALIAS=ytalarm
 
 Elsewhere, or in CI, give the password itself as `SIGNING_STORE_PASSWORD` instead (it wins over the file). For a keystore whose key has a password of its own, add `SIGNING_KEY_PASSWORD`. Environment variables of the same names work too. With a key, release builds are signed (`app-arm64-v8a-release.apk` for phones, `app-x86_64-release.apk` for the emulator, installed with `./gradlew installRelease`), and so are debug builds, with the same key, so the two install over each other. A phone with a build signed by another key (such as the SDK's debug key) needs the app uninstalled once first.
 
+## Releases
+
+Pushing a tag that starts with `v` makes GitHub Actions build the release APKs signed with the release key and publish them, with R8's mapping, as a GitHub release (`.github/workflows/release.yml`):
+
+```shell
+git tag v1.0.61 && git push origin v1.0.61
+```
+
+The workflow stops before publishing if an APK isn't signed with the key the phone's app has (`EXPECTED_CERT_SHA256` in the workflow; change it only for a new key). The key lives in the repo's `release` environment, which only `v*` tags may use. Set it up once, in PowerShell with the [GitHub CLI](https://cli.github.com/):
+
+```powershell
+# The environment, open to v* tags only.
+'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' | gh api -X PUT repos/rarrarrarr/yt-alarm/environments/release --input -
+gh api -X POST repos/rarrarrarr/yt-alarm/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+# Its secrets. The password is asked for, not typed on the command line.
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\ytalarm-release.jks")) | gh secret set KEYSTORE_BASE64 --env release
+gh secret set SIGNING_STORE_PASSWORD --env release
+gh secret set SIGNING_KEY_ALIAS --env release --body ytalarm
+```
+
 ## Working on it with Claude Code
 
 The repo turns on Google's [Android CLI plugin](https://github.com/android/android-cli-plugin) (`.claude/settings.json`), which teaches Claude Code to use the [Android CLI](https://developer.android.com/tools/agents/android-cli) (`android`). After you trust the folder in Claude Code, install the plugin once if it isn't there yet:

@@ -1,5 +1,6 @@
 # Runs the tests and lint on every push to main and every pull request, and builds the release APKs to check
 # that R8 still accepts the keep rules. No signing key here: the release APKs come out unsigned.
+# Signed releases come from release.yml, on a v* tag.
 name: CI
 
 on:
