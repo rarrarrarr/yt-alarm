@@ -20,36 +20,47 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.ZoneId
 import kotlin.random.Random
 
-/** The alarm settings, read in one go (AlarmScheduler.settings). Each is described at its getter in AlarmScheduler. */
+/** The alarm settings, read in one go (AlarmScheduler.settings). */
 data class AlarmSettings(
     val enabled: Boolean,
     val hour: Int,
     val minute: Int,
+    /** The chosen wake-up video. With shuffle on it's what streams when no saved video is in the shuffle. */
     val wakeVideo: String,
+    /** Shuffle: a different saved video each time the alarm rings. */
     val shuffle: Boolean,
+    /** The saved videos left out of the shuffle. Exclusions rather than inclusions, so that newly saved videos join it on their own. */
     val shuffleExcluded: Set<String>,
+    /**
+     * Save videos on the phone (on unless turned off). Off, the alarm streams the wake-up video as before,
+     * nothing downloads, and shuffle is off; saved files are kept, not deleted.
+     */
     val saveVideos: Boolean,
+    /** The highest video quality to save, as a height such as 720. Applies to new downloads only. */
     val quality: Int,
+    /** Download videos only on an unmetered network (Wi-Fi). On unless turned off: a video can be tens of MB. */
     val wifiOnly: Boolean,
+    /** The video the alarm played last (or is playing), or null if it hasn't rung since this setting began. */
     val lastPlayed: String?,
     val snoozeMinutes: Int,
+    /** When a snoozed alarm rings again (epoch millis), or 0 if none is waiting. */
     val snoozedUntil: Long,
+    /** Walk to stop: STOP works only after walking [walkSteps] steps. */
     val walkToStop: Boolean,
     val walkSteps: Int,
+    /** With walk to stop on: STOP (and Snooze) work anyway after Rules.WALK_ESCAPE_MS of ringing. Off unless chosen. */
     val walkEscape: Boolean,
+    /** With walk to stop on: Snooze also works only after walking the steps. */
     val walkToSnooze: Boolean,
 )
 
@@ -146,23 +157,19 @@ object AlarmScheduler {
      */
     fun changes(@Suppress("UNUSED_PARAMETER") c: Context): Flow<Unit> = version.drop(1).map {}
 
-    // Always on IO, whoever calls. DataStore runs part of a read in the caller's coroutine: started from the main
-    // thread, its next step would wait for the main thread, and a blocking read there (prefs, below) would wait
-    // for it, for good. Seen in tests: MainActivity.onResume's AppWork against the main screen's first read.
-    private suspend fun read(c: Context): Preferences = withContext(Dispatchers.IO) { store(c).data.first() }
+    // On IO, whoever calls: DataStore runs part of a read in the caller's coroutine, and from the main thread
+    // its next step would wait for the main thread. The screens' first read blocks the main thread
+    // (ScreenViewModel), so that would wait for good. Seen in tests: MainActivity.onResume's AppWork against
+    // the main screen's first read. Counted in Stores.busy, which tests wait on.
+    private suspend fun read(c: Context): Preferences = Stores.onIo(c) { store(c).data.first() }
 
     /** Saves [changes]: edit returns once the file is written, as commit() did. apply() once lost the alarm time when the process ended right after. */
     private suspend fun write(c: Context, changes: (MutablePreferences) -> Unit) {
-        withContext(Dispatchers.IO) { store(c).edit { changes(it) } }
+        Stores.onIo(c) { store(c).edit { changes(it) } }
         version.update { it + 1 }
     }
 
-    // The blocking forms, for the callers that can't suspend yet (docs/architecture-plan.md, step 3c). After
-    // the first read DataStore keeps the settings in memory, so reads are quick.
-    private fun prefs(c: Context): Preferences = runBlocking { read(c) }
-    private fun save(c: Context, changes: (MutablePreferences) -> Unit) = runBlocking { write(c, changes) }
-
-    /** All the settings, read once. */
+    /** All the settings, read once. After the first read DataStore keeps them in memory, so it's quick. */
     suspend fun settings(c: Context): AlarmSettings = read(c).toSettings()
 
     private fun Preferences.toSettings() = AlarmSettings(
@@ -184,77 +191,38 @@ object AlarmScheduler {
         walkToSnooze = this[WALK_TO_SNOOZE] ?: false,
     )
 
-    fun isEnabled(c: Context) = prefs(c).toSettings().enabled
-    fun hour(c: Context) = prefs(c).toSettings().hour
-    fun minute(c: Context) = prefs(c).toSettings().minute
-    /** The chosen wake-up video. With shuffle on it's what streams when no saved video is in the shuffle. */
-    fun wakeVideo(c: Context) = prefs(c).toSettings().wakeVideo
-    /** Shuffle: a different saved video each time the alarm rings. */
-    fun shuffle(c: Context) = prefs(c).toSettings().shuffle
-    /**
-     * The saved videos left out of the shuffle. Exclusions rather than inclusions, so that newly saved
-     * videos join it on their own.
-     */
-    fun shuffleExcluded(c: Context): Set<String> = prefs(c).toSettings().shuffleExcluded
-    /**
-     * Save videos on the phone (on unless turned off). Off, the alarm streams the wake-up video as before,
-     * nothing downloads, and shuffle is off; saved files are kept, not deleted.
-     */
-    fun saveVideos(c: Context) = prefs(c).toSettings().saveVideos
-    /** The highest video quality to save, as a height such as 720. Applies to new downloads only. */
-    fun quality(c: Context) = prefs(c).toSettings().quality
-    /** Download videos only on an unmetered network (Wi-Fi). On unless turned off: a video can be tens of MB. */
-    fun wifiOnly(c: Context) = prefs(c).toSettings().wifiOnly
-    /** The video the alarm played last (or is playing), or null if it hasn't rung since this setting began. */
-    fun lastPlayed(c: Context): String? = prefs(c).toSettings().lastPlayed
-    fun snoozeMinutes(c: Context) = prefs(c).toSettings().snoozeMinutes
-    /** Walk to stop: STOP works only after walking [walkSteps] steps. */
-    fun walkToStop(c: Context) = prefs(c).toSettings().walkToStop
-    fun walkSteps(c: Context) = prefs(c).toSettings().walkSteps
-    /** With walk to stop on: STOP (and Snooze) work anyway after Rules.WALK_ESCAPE_MS of ringing. Off unless chosen. */
-    fun walkEscape(c: Context) = prefs(c).toSettings().walkEscape
-    /** With walk to stop on: Snooze also works only after walking the steps. */
-    fun walkToSnooze(c: Context) = prefs(c).toSettings().walkToSnooze
-    /** When a snoozed alarm rings again (epoch millis), or 0 if none is waiting. */
-    fun snoozedUntil(c: Context) = prefs(c).toSettings().snoozedUntil
-
     /** Makes [id] the wake-up video, adding it to the video list if it isn't there. */
-    fun setVideo(c: Context, id: String) {
-        prefs(c) // the first read may add the default video: before this one, as it always has
+    suspend fun setVideo(c: Context, id: String) {
+        read(c) // the first read may add the default video: before this one, as it always has
         VideoLibrary.add(c, id)
-        save(c) { it[WAKE_VIDEO] = id }
+        write(c) { it[WAKE_VIDEO] = id }
     }
 
-    fun setSaveVideos(c: Context, on: Boolean) {
-        save(c) { it[SAVE_VIDEOS] = on }
-    }
-
-    fun setQuality(c: Context, height: Int) {
-        save(c) { it[QUALITY] = height }
-    }
-
-    fun setWifiOnly(c: Context, on: Boolean) {
-        save(c) { it[WIFI_ONLY] = on }
-    }
-
-    fun setShuffle(c: Context, on: Boolean) {
-        save(c) { it[SHUFFLE] = on }
-    }
+    suspend fun setSaveVideos(c: Context, on: Boolean) = write(c) { it[SAVE_VIDEOS] = on }
+    suspend fun setQuality(c: Context, height: Int) = write(c) { it[QUALITY] = height }
+    suspend fun setWifiOnly(c: Context, on: Boolean) = write(c) { it[WIFI_ONLY] = on }
+    suspend fun setShuffle(c: Context, on: Boolean) = write(c) { it[SHUFFLE] = on }
+    suspend fun setSnoozeMinutes(c: Context, minutes: Int) = write(c) { it[SNOOZE_MINUTES] = minutes }
+    suspend fun setWalkToStop(c: Context, on: Boolean) = write(c) { it[WALK_TO_STOP] = on }
+    suspend fun setWalkEscape(c: Context, on: Boolean) = write(c) { it[WALK_ESCAPE] = on }
+    suspend fun setWalkToSnooze(c: Context, on: Boolean) = write(c) { it[WALK_TO_SNOOZE] = on }
+    suspend fun setWalkSteps(c: Context, steps: Int) = write(c) { it[WALK_STEPS] = steps }
 
     /** Puts saved video [id] in the shuffle or leaves it out; returns false if it's the last one in and can't leave. */
-    fun setInShuffle(c: Context, id: String, on: Boolean): Boolean {
-        val excluded = shuffleExcluded(c)
+    suspend fun setInShuffle(c: Context, id: String, on: Boolean): Boolean {
+        val excluded = settings(c).shuffleExcluded
         if (!on && !Rules.canLeaveShuffle(id, VideoLibrary.savedIds(c), excluded)) return false
-        save(c) { it[SHUFFLE_EXCLUDED] = if (on) excluded - id else excluded + id }
+        write(c) { it[SHUFFLE_EXCLUDED] = if (on) excluded - id else excluded + id }
         return true
     }
 
     /** Whether video [id] can be deleted now: see Rules.canDelete. */
-    fun canDelete(c: Context, id: String): Boolean {
+    suspend fun canDelete(c: Context, id: String): Boolean {
+        val s = settings(c)
         val all = VideoLibrary.all(c)
         return Rules.canDelete(
             id, all.map { it.id }, all.filter { it.state == VideoLibrary.State.SAVED }.map { it.id },
-            wakeVideo(c), shuffle(c), shuffleExcluded(c),
+            s.wakeVideo, s.shuffle, s.shuffleExcluded,
         )
     }
 
@@ -262,18 +230,18 @@ object AlarmScheduler {
      * Deletes video [id] and its files, if [canDelete] allows it; returns whether it did. Deleting the
      * wake-up video (allowed only with shuffle on) makes the first saved video the wake-up video.
      */
-    fun deleteVideo(c: Context, id: String): Boolean {
+    suspend fun deleteVideo(c: Context, id: String): Boolean {
         if (!canDelete(c, id)) return false
         VideoLibrary.remove(c, id)
-        val excluded = shuffleExcluded(c)
-        val next = if (wakeVideo(c) == id) {
+        val s = settings(c)
+        val next = if (s.wakeVideo == id) {
             val rest = VideoLibrary.all(c)
             (rest.firstOrNull { it.state == VideoLibrary.State.SAVED } ?: rest.first()).id
         } else {
             null
         }
-        save(c) {
-            it[SHUFFLE_EXCLUDED] = excluded - id
+        write(c) {
+            it[SHUFFLE_EXCLUDED] = s.shuffleExcluded - id
             if (next != null) it[WAKE_VIDEO] = next
         }
         return true
@@ -283,8 +251,11 @@ object AlarmScheduler {
      * Whether the next ring plays a saved video (with "Save videos" on, Rules.pickVideo has one to pick),
      * rather than streaming the wake-up video, which before the first unlock means the tone.
      */
-    fun savedVideoWillPlay(c: Context): Boolean = saveVideos(c) &&
-        Rules.pickVideo(VideoLibrary.savedIds(c), wakeVideo(c), shuffle(c), shuffleExcluded(c), lastPlayed(c), Random.Default) != null
+    suspend fun savedVideoWillPlay(c: Context): Boolean {
+        val s = settings(c)
+        return s.saveVideos &&
+            Rules.pickVideo(VideoLibrary.savedIds(c), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, Random.Default) != null
+    }
 
     /**
      * The alarm is starting to ring: chooses its video and records it as [lastPlayed]. A snooze ringing
@@ -308,34 +279,14 @@ object AlarmScheduler {
         return id
     }
 
-    fun setSnoozeMinutes(c: Context, minutes: Int) {
-        save(c) { it[SNOOZE_MINUTES] = minutes }
-    }
-
-    fun setWalkToStop(c: Context, on: Boolean) {
-        save(c) { it[WALK_TO_STOP] = on }
-    }
-
-    fun setWalkEscape(c: Context, on: Boolean) {
-        save(c) { it[WALK_ESCAPE] = on }
-    }
-
-    fun setWalkToSnooze(c: Context, on: Boolean) {
-        save(c) { it[WALK_TO_SNOOZE] = on }
-    }
-
-    fun setWalkSteps(c: Context, steps: Int) {
-        save(c) { it[WALK_STEPS] = steps }
-    }
-
     /**
      * Rings again after the snooze length; returns when. The time is saved so that a reboot meanwhile
      * (when Android forgets alarms) sets it again: see [restoreSnooze].
      */
-    fun snooze(c: Context, video: String? = null): Long {
-        val at = System.currentTimeMillis() + snoozeMinutes(c) * 60_000L
+    suspend fun snooze(c: Context, video: String? = null): Long {
+        val at = System.currentTimeMillis() + settings(c).snoozeMinutes * 60_000L
         // The video that was ringing, so the snooze replays it rather than shuffling to another.
-        save(c) {
+        write(c) {
             it[SNOOZE_UNTIL] = at
             if (video != null) it[SNOOZE_VIDEO] = video else it.remove(SNOOZE_VIDEO)
         }
@@ -366,8 +317,8 @@ object AlarmScheduler {
     }
 
     /** Cancels a snoozed alarm that hasn't rung yet. */
-    fun cancelSnooze(c: Context) {
-        save(c, ::clearSnooze)
+    suspend fun cancelSnooze(c: Context) {
+        write(c, ::clearSnooze)
         alarmManager(c).cancel(firePending(c, SNOOZE))
     }
 
@@ -377,26 +328,25 @@ object AlarmScheduler {
     }
 
     /** Saves the daily time and schedules its next occurrence; returns when that is. */
-    fun enable(c: Context, hour: Int, minute: Int): Long {
-        save(c) {
+    suspend fun enable(c: Context, hour: Int, minute: Int): Long {
+        write(c) {
             it[ENABLED] = true
             it[HOUR] = hour
             it[MINUTE] = minute
         }
-        return scheduleNext(c, prefs(c).toSettings())
+        return scheduleNext(c)
     }
 
-    fun disable(c: Context) {
-        save(c) { it[ENABLED] = false }
+    suspend fun disable(c: Context) {
+        write(c) { it[ENABLED] = false }
         alarmManager(c).cancel(firePending(c, DAILY))
         // Turning the alarm off also cancels a snoozed one.
         cancelSnooze(c)
     }
 
     /** Called at enable, after each ring and after a reboot: an alarm fires once, so the next day is set each time. */
-    suspend fun scheduleNext(c: Context): Long = scheduleNext(c, settings(c))
-
-    private fun scheduleNext(c: Context, s: AlarmSettings): Long {
+    suspend fun scheduleNext(c: Context): Long {
+        val s = settings(c)
         if (!s.enabled) return -1
         val next = Rules.nextRing(s.hour, s.minute, System.currentTimeMillis(), ZoneId.systemDefault())
         setAt(c, next, DAILY)

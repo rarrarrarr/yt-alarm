@@ -3,6 +3,7 @@ package com.ytalarm
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -44,9 +45,9 @@ class RebootDeviceTest {
     @Test fun beforeReboot() {
         assumeTrue("run by scripts/reboot-test.sh", phase == "before")
         saved.edit()
-            .putBoolean("enabled", AlarmScheduler.isEnabled(context))
-            .putInt("hour", AlarmScheduler.hour(context))
-            .putInt("minute", AlarmScheduler.minute(context))
+            .putBoolean("enabled", settingsNow(context).enabled)
+            .putInt("hour", settingsNow(context).hour)
+            .putInt("minute", settingsNow(context).minute)
             .commit()
         // A few minutes ahead (rounded up to a whole minute), or 6:30.
         val ahead = InstrumentationRegistry.getArguments().getString("ringInMinutes")?.toLong()
@@ -56,12 +57,12 @@ class RebootDeviceTest {
             LocalTime.now().plusMinutes(ahead + 1).withSecond(0).withNano(0)
         }
         saved.edit().putInt("testHour", at.hour).putInt("testMinute", at.minute).commit()
-        AlarmScheduler.enable(context, at.hour, at.minute)
+        runBlocking { AlarmScheduler.enable(context, at.hour, at.minute) }
         assertTrue("alarm not set before the reboot", expected() in scheduledAlarms())
         // For the script: what should play when it rings before the first unlock. am instrument prints
         // this as "INSTRUMENTATION_STATUS: expect=video".
         instrumentation.sendStatus(0, android.os.Bundle().apply {
-            putString("expect", if (AlarmScheduler.savedVideoWillPlay(context)) "video" else "tone")
+            putString("expect", if (runBlocking { AlarmScheduler.savedVideoWillPlay(context) }) "video" else "tone")
         })
     }
 
@@ -80,11 +81,11 @@ class RebootDeviceTest {
                 val hour = saved.getInt("hour", 7)
                 val minute = saved.getInt("minute", 0)
                 if (saved.getBoolean("enabled", false)) {
-                    AlarmScheduler.enable(context, hour, minute)
+                    runBlocking { AlarmScheduler.enable(context, hour, minute) }
                 } else {
                     // Put back the time too: enable() saved 6:30 over it.
-                    AlarmScheduler.enable(context, hour, minute)
-                    AlarmScheduler.disable(context)
+                    runBlocking { AlarmScheduler.enable(context, hour, minute) }
+                    runBlocking { AlarmScheduler.disable(context) }
                 }
                 saved.edit().clear().commit()
             }

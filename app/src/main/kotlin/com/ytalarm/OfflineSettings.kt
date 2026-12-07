@@ -1,6 +1,5 @@
 package com.ytalarm
 
-import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -192,17 +191,17 @@ data class OfflineState(
     val ytDlp: String,
 ) {
     companion object {
-        fun read(c: Context, ytDlp: YtDlpStatus): OfflineState {
-            val entries = VideoLibrary.all(c)
+        /** From the settings [s], the video list [entries] (VideoLibrary.all) and the yt-dlp status. */
+        fun from(s: AlarmSettings, entries: List<VideoLibrary.Entry>, ytDlp: YtDlpStatus): OfflineState {
             val ids = entries.map { it.id }
             val saved = entries.filter { it.state == State.SAVED }.map { it.id }
-            val wake = AlarmScheduler.wakeVideo(c)
-            val shuffle = AlarmScheduler.shuffle(c)
-            val excluded = AlarmScheduler.shuffleExcluded(c)
+            val wake = s.wakeVideo
+            val shuffle = s.shuffle
+            val excluded = s.shuffleExcluded
             return OfflineState(
-                save = AlarmScheduler.saveVideos(c),
-                quality = AlarmScheduler.quality(c).takeIf { it in qualities } ?: 720,
-                wifiOnly = AlarmScheduler.wifiOnly(c),
+                save = s.saveVideos,
+                quality = s.quality.takeIf { it in qualities } ?: 720,
+                wifiOnly = s.wifiOnly,
                 entries = entries,
                 wake = wake,
                 shuffle = shuffle,

@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2, 3a and 3b are built; see "Status".
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2 and 3 are built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -16,7 +16,7 @@ yt-alarm wasn't started that way, but most of it is now in place:
 | R8 on for release | Done (e1aef34) |
 | Room | Not needed: the app's only list is `VideoLibrary`, a small JSON file. Not planned |
 | Screen reads off the main thread | Done: step 1 |
-| DataStore instead of SharedPreferences | Done for both files (steps 2 and 3a); the alarm settings' callers still block: **to do**, steps 3b and 3c |
+| DataStore instead of SharedPreferences | Done: steps 2 and 3. One blocking read is left, on purpose: a screen's first frame |
 | Hilt with KSP | **To do**: step 4 |
 
 ## Where we are
@@ -137,8 +137,8 @@ The biggest step, so it's split in three, each its own commit:
   This tests the risky part (direct boot, the migrations, an update over the old version) on its own.
 - **3b. The synchronous callers:** the receivers and the ringing service, as in "The synchronous callers"
   below.
-- **3c. The rest:** the typed `Flow<AlarmSettings>`, suspending writes from the screens and `Downloads`, and
-  the ViewModels' `combine`. Then the blocking functions go.
+- **3c. The rest:** suspending writes from the screens and `Downloads`, and the blocking functions go.
+  Built differently from the plan below: see "As built (3c)".
 
 ### The store (3a, as built)
 
@@ -245,16 +245,44 @@ These are what make the step risky. Each one keeps its current timing.
   status, so `ScreenViewModel`'s re-read-on-signal approach gives way to real state flows. `refresh()` stays
   for the permissions, which nothing announces.
 
+### As built (3c)
+
+- **`AlarmScheduler`'s getters are gone.** Everything reads `settings(c)`, one `AlarmSettings`, and every
+  function that writes or reads a setting suspends: the setters, `canDelete`, `deleteVideo`,
+  `savedVideoWillPlay`, `snooze`, `cancelSnooze`, `enable`, `disable`. The blocking `prefs`/`save` are gone.
+  The getters' descriptions moved onto `AlarmSettings`' fields.
+- **No `combine`, no `Flow<AlarmSettings>`.** `ScreenViewModel` keeps re-reading on a signal, with `read()` now
+  a suspend function. A screen's state comes from the settings, the video list, `SavedStateHandle`, the
+  permissions and (Settings) the yt-dlp status, and only some of those are flows; after DataStore's first
+  read the settings are in memory, so reading them again is cheap. `AlarmScheduler.changes` stays the signal.
+- **The one blocking read left:** a screen's first state, `runBlocking { read() }` in `ScreenViewModel`, so
+  the first frame has it (step 1's decision). It's safe because `AlarmScheduler` reads on IO (3b's deadlock).
+- **The state builders take the settings:** `AlarmState.from`, `CardState.from`, `PickerState.from`,
+  `OfflineState.from`, all from the one read.
+- **The screens' buttons** launch in `viewModelScope`. Those that answer at once decide from the state shown:
+  `pick` refuses to leave the last saved video out of the shuffle from the picker's state (`setInShuffle`
+  checks again when it saves), and Set alarm takes the time shown.
+- **`Downloads`**: `queueAll`, `requeue`, `retry` and `delete` suspend, and `queue` is given Wi-Fi only.
+  `DownloadWorker` reads the quality with `settings()`.
+- **`RingViewModel`** takes the snooze length from `AlarmService.ringSettings` (the settings the ring started
+  with, now public), or reads it if there's no ring.
+- **Snooze** (`AlarmService.snooze`) saves in `AppWork`, then stops the ring. Stopping first would be quicker
+  by milliseconds, but the process could end before the snooze was saved.
+- **Tests:** `settingsNow(c)` replaces the getters, and `runBlocking` wraps the suspending setters. Compose
+  doesn't wait for IO, so `Stores.onIo` counts the reads and writes under way, until their callers resume
+  (`Stores.busy`). The screen tests register `settingsIdling(app)` with Compose, and `settingsNow` and
+  `awaitSettings` wait for the count. It's kept per Application: a test that ends mid-read never resumes
+  (Robolectric drops the main thread's messages) and mustn't hold up the next.
+- **Two test traps:**
+  - Robolectric holds `System.currentTimeMillis` still, so a wait loop timed by the clock never times out.
+    The test helpers count their sleeps instead.
+  - A test that leaves `AppWork` running (a snooze not waited for) made every later `awaitAppWork` wait for
+    it. On timing out, the helper now cancels what's left, so only one test fails.
+
 ### Tests
 
 Learned in step 2: a screen's `read()` mustn't suspend on a DataStore, because Compose's test idling doesn't
-wait for DataStore's thread. When `read()` becomes a `combine` of the flows, the screen tests have to wait some
-other way, for example by collecting on a dispatcher Compose waits for, or with `waitUntil`.
-
-`SchedulingTest`, `AlarmServiceTest` and the receiver tests call `onReceive` directly. With `goAsync`, they
-need Robolectric's `PendingResult` support, and to idle the main looper until `finish()`. Tests that set a
-setting and then read it (`AlarmScheduler.enable(app, 6, 45)` then show the screen) use `runBlocking` or
-`runTest` for the write.
+wait for DataStore's thread. (3c: it does suspend now, and the tests wait with `Stores.busy`.)
 
 ### Done when
 
@@ -324,4 +352,6 @@ Before installing on the phone: install as an update over the current release, o
   survived an update over the previous release on the emulator.
 - Step 3a: built and checked (see "The store (3a, as built)").
 - Step 3b: built and checked (see "As built (3b)").
-- Steps 3c and 4: not started.
+- Step 3c: built (see "As built (3c)"). `gradlew test`, lint, the device tests, `reboot-test.sh --pin` and the
+  release smoke test pass. The settings file is unchanged from 3a, so no update test was needed.
+- Step 4: not started.

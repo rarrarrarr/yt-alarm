@@ -73,7 +73,7 @@ class DownloadWorkerTest {
     @Test fun savesAtTheChosenQuality() {
         useFakes()
         VideoLibrary.add(app, id)
-        AlarmScheduler.setQuality(app, 360)
+        runBlocking { AlarmScheduler.setQuality(app, 360) }
         assertEquals(ListenableWorker.Result.success(), run())
         assertEquals(State.SAVED, VideoLibrary.get(app, id)!!.state)
         assertEquals(listOf("info", Downloads.videoFormat(360), Downloads.AUDIO_FORMAT), calls)

@@ -8,7 +8,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 
 /** What the ring screen shows: the service's ring state (AlarmService.ring) and the snooze length. */
@@ -19,12 +21,16 @@ data class RingScreenState(val ring: AlarmService.Companion.RingState = AlarmSer
  * (player view or WebView) stays with RingActivity: a view mustn't outlive its activity, and a ViewModel can.
  */
 class RingViewModel(app: Application) : AndroidViewModel(app) {
-    // Read once: the snooze length can't change while the alarm rings.
-    private val snoozeMinutes = AlarmScheduler.snoozeMinutes(app)
+    // The snooze length the ring started with (AlarmService.ringSettings), or else read here: it can't change while
+    // the alarm rings. 0 until known; the Snooze button is off until the ring is ready anyway.
+    private val snoozeMinutes = MutableStateFlow(AlarmService.instance?.ringSettings?.snoozeMinutes ?: 0)
 
-    val state: StateFlow<RingScreenState> = AlarmService.ring
-        .map { RingScreenState(it, snoozeMinutes) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RingScreenState(AlarmService.ring.value, snoozeMinutes))
+    init {
+        if (snoozeMinutes.value == 0) viewModelScope.launch { snoozeMinutes.value = AlarmScheduler.settings(app).snoozeMinutes }
+    }
+
+    val state: StateFlow<RingScreenState> = combine(AlarmService.ring, snoozeMinutes) { ring, minutes -> RingScreenState(ring, minutes) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RingScreenState(AlarmService.ring.value, snoozeMinutes.value))
 
     /**
      * STOP. False, doing nothing, while steps are left to walk (the button is off then, but a click can still be

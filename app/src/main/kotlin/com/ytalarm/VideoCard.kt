@@ -1,6 +1,5 @@
 package com.ytalarm
 
-import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -173,19 +172,19 @@ data class CardState(
     val saving: List<VideoLibrary.Entry>,
 ) {
     companion object {
-        /** From the settings and [entries], the video list (VideoLibrary.all). */
-        fun from(c: Context, entries: List<VideoLibrary.Entry>): CardState {
-            val save = AlarmScheduler.saveVideos(c)
-            val shuffle = save && AlarmScheduler.shuffle(c)
-            val wakeId = AlarmScheduler.wakeVideo(c)
-            val excluded = AlarmScheduler.shuffleExcluded(c)
+        /** From the settings [s] and [entries], the video list (VideoLibrary.all). */
+        fun from(s: AlarmSettings, entries: List<VideoLibrary.Entry>): CardState {
+            val save = s.saveVideos
+            val shuffle = save && s.shuffle
+            val wakeId = s.wakeVideo
+            val excluded = s.shuffleExcluded
             val saved = entries.filter { it.state == State.SAVED }
             val wake = entries.find { it.id == wakeId } ?: VideoLibrary.Entry(wakeId)
             val watched = if (shuffle) entries.filter { it.id !in excluded } else listOf(wake)
             return CardState(
                 save = save,
                 shuffle = shuffle,
-                wifiOnly = AlarmScheduler.wifiOnly(c),
+                wifiOnly = s.wifiOnly,
                 wake = wake,
                 saved = saved,
                 pool = Rules.shufflePool(saved.map { it.id }, excluded),

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -31,6 +32,8 @@ class SettingsScreenTest {
     @Before fun setUp() {
         // Saving on and off, Try again and Delete queue or cancel downloads.
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        // Compose's idling waits for the settings' reads and writes too, which run on IO.
+        compose.registerIdlingResource(settingsIdling(app))
     }
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
@@ -44,21 +47,21 @@ class SettingsScreenTest {
         compose.onNodeWithText("Steps").assertDoesNotExist()
 
         compose.onNodeWithText("Walk to stop").performClick()
-        assertTrue(AlarmScheduler.walkToStop(app))
-        compose.onNodeWithText("On · ${AlarmScheduler.walkSteps(app)} steps").assertIsDisplayed()
+        assertTrue(settingsNow(app).walkToStop)
+        compose.onNodeWithText("On · ${settingsNow(app).walkSteps} steps").assertIsDisplayed()
         compose.onNodeWithText("Steps").assertIsDisplayed()
         compose.onNodeWithText("Snooze needs walking too").assertExists()
         // Robolectric has no step detector.
         compose.onNodeWithText("This phone has no step sensor", substring = true).assertExists()
 
         compose.onNodeWithText("Walk to stop").performClick()
-        assertFalse(AlarmScheduler.walkToStop(app))
+        assertFalse(settingsNow(app).walkToStop)
         compose.onNodeWithText("Steps").assertDoesNotExist()
     }
 
     @Test fun snoozeLengthOpensTheWheel() {
         show()
-        compose.onNodeWithText("${AlarmScheduler.snoozeMinutes(app)} min").performClick()
+        compose.onNodeWithText("${settingsNow(app).snoozeMinutes} min").performClick()
         compose.onNodeWithText("OK").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("OK").assertDoesNotExist()
@@ -68,7 +71,7 @@ class SettingsScreenTest {
         show()
         compose.onNodeWithText("Quality").assertExists()
         compose.onNodeWithText("Save videos on the phone").performScrollTo().performClick()
-        assertFalse(AlarmScheduler.saveVideos(app))
+        assertFalse(settingsNow(app).saveVideos)
         compose.onNodeWithText("Quality").assertDoesNotExist()
         compose.onNodeWithText("Saved videos").assertDoesNotExist()
     }
@@ -76,11 +79,11 @@ class SettingsScreenTest {
     @Test fun qualityIsSaved() {
         show()
         compose.onNodeWithText("1080p").performScrollTo().performClick()
-        assertEquals(1080, AlarmScheduler.quality(app))
+        assertEquals(1080, settingsNow(app).quality)
     }
 
     @Test fun deletingAVideoAsksFirstAndTheAlarmVideoCantBeDeleted() {
-        AlarmScheduler.setVideo(app, "aaaaaaaaaaa")
+        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
         VideoLibrary.add(app, "bbbbbbbbbbb")
         show()
         compose.onNodeWithText("Alarm").assertExists()
@@ -93,12 +96,13 @@ class SettingsScreenTest {
 
         compose.onNodeWithContentDescription("Delete youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
         compose.onNodeWithText("Delete").performClick()
+        awaitSettings(app)
         assertNull(VideoLibrary.get(app, "bbbbbbbbbbb"))
         compose.onNodeWithText("youtu.be/bbbbbbbbbbb").assertDoesNotExist()
     }
 
     @Test fun failedVideoShowsWhyAndTriesAgain() {
-        AlarmScheduler.setVideo(app, "aaaaaaaaaaa")
+        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
         VideoLibrary.update(app, VideoLibrary.get(app, "aaaaaaaaaaa")!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
         show()
         compose.onNodeWithText("Couldn't save it: Video unavailable").assertExists()

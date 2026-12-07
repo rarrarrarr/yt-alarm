@@ -1,6 +1,5 @@
 package com.ytalarm
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -233,19 +232,19 @@ data class PickerState(
     val wake: String,
 ) {
     companion object {
-        /** From the settings and [entries], the video list (VideoLibrary.all). */
-        fun from(c: Context, entries: List<VideoLibrary.Entry>): PickerState {
-            val save = AlarmScheduler.saveVideos(c)
+        /** From the settings [s] and [entries], the video list (VideoLibrary.all). */
+        fun from(s: AlarmSettings, entries: List<VideoLibrary.Entry>): PickerState {
+            val save = s.saveVideos
             val saved = entries.filter { it.state == VideoLibrary.State.SAVED }.map { it.id }
-            val excluded = AlarmScheduler.shuffleExcluded(c)
+            val excluded = s.shuffleExcluded
             return PickerState(
                 save = save,
-                shuffle = save && AlarmScheduler.shuffle(c),
+                shuffle = save && s.shuffle,
                 entries = entries,
                 savedIds = saved,
                 excluded = excluded,
                 pool = Rules.shufflePool(saved, excluded),
-                wake = AlarmScheduler.wakeVideo(c),
+                wake = s.wakeVideo,
             )
         }
     }

@@ -67,19 +67,23 @@ object Downloads {
     private const val TAG = "download"
 
     /** Queues every video in the list that isn't saved yet and hasn't failed. A video already queued stays as it is. */
-    fun queueAll(c: Context) {
-        if (!unlocked(c) || !AlarmScheduler.saveVideos(c)) return
+    suspend fun queueAll(c: Context) {
+        if (!unlocked(c)) return
+        val s = AlarmScheduler.settings(c)
+        if (!s.saveVideos) return
         YtDlpUpdater.scheduleWeekly(c)
-        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, ExistingWorkPolicy.KEEP) }
+        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
     }
 
     /**
      * "Wi-Fi only" changed: queues the videos waiting to be saved again with the new network rule.
      * One that's downloading starts over.
      */
-    fun requeue(c: Context) {
-        if (!unlocked(c) || !AlarmScheduler.saveVideos(c)) return
-        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, ExistingWorkPolicy.REPLACE) }
+    suspend fun requeue(c: Context) {
+        if (!unlocked(c)) return
+        val s = AlarmScheduler.settings(c)
+        if (!s.saveVideos) return
+        VideoLibrary.all(c).filter { it.state == State.SAVING }.forEach { queue(c, it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
     }
 
     /** "Save videos on the phone" turned off: stops every download. The videos stay in the list, to save later. */
@@ -88,21 +92,23 @@ object Downloads {
     }
 
     /** Try again: a failed video goes back to saving and is queued. */
-    fun retry(c: Context, id: String) {
+    suspend fun retry(c: Context, id: String) {
         val e = VideoLibrary.get(c, id) ?: return
         if (e.state == State.FAILED) VideoLibrary.update(c, e.copy(state = State.SAVING, error = null))
-        if (unlocked(c) && AlarmScheduler.saveVideos(c)) queue(c, id, ExistingWorkPolicy.REPLACE)
+        if (!unlocked(c)) return
+        val s = AlarmScheduler.settings(c)
+        if (s.saveVideos) queue(c, id, s.wifiOnly, ExistingWorkPolicy.REPLACE)
     }
 
     /** Deletes video [id] (if AlarmScheduler.deleteVideo allows it), stopping its download first. */
-    fun delete(c: Context, id: String): Boolean {
+    suspend fun delete(c: Context, id: String): Boolean {
         if (!AlarmScheduler.canDelete(c, id)) return false
         if (unlocked(c)) WorkManager.getInstance(c).cancelUniqueWork(workName(id))
         return AlarmScheduler.deleteVideo(c, id)
     }
 
-    private fun queue(c: Context, id: String, policy: ExistingWorkPolicy) {
-        val network = if (AlarmScheduler.wifiOnly(c)) NetworkType.UNMETERED else NetworkType.CONNECTED
+    private fun queue(c: Context, id: String, wifiOnly: Boolean, policy: ExistingWorkPolicy) {
+        val network = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.ID to id))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
@@ -268,8 +274,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     if (isStopped) downloader.cancel(id)
                 }
             }
+            val quality = AlarmScheduler.settings(c).quality
             val outcome = withContext(Dispatchers.IO) {
-                Downloads.save(c, id, downloader, Downloads.makeUpdates(c), AlarmScheduler.quality(c), ::isStopped) {
+                Downloads.save(c, id, downloader, Downloads.makeUpdates(c), quality, ::isStopped) {
                     percent.value = it
                 }
             }

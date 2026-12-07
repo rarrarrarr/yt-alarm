@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,6 +43,8 @@ class MainScreenTest {
     @Before fun setUp() {
         // Adding a video, Try again and Set alarm queue downloads.
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        // Compose's idling waits for the settings' reads and writes too, which run on IO.
+        compose.registerIdlingResource(settingsIdling(app))
     }
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
@@ -55,11 +58,11 @@ class MainScreenTest {
         compose.onNodeWithText("Alarm off").assertExists()
 
         compose.onNodeWithText("Set alarm (daily)").performScrollTo().performClick()
-        assertTrue(AlarmScheduler.isEnabled(app))
+        assertTrue(settingsNow(app).enabled)
         compose.onNodeWithText("Alarm set for", substring = true).assertExists()
 
         compose.onNodeWithText("Turn off").performScrollTo().performClick()
-        assertFalse(AlarmScheduler.isEnabled(app))
+        assertFalse(settingsNow(app).enabled)
         compose.onNodeWithText("Alarm off").assertExists()
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
@@ -67,7 +70,7 @@ class MainScreenTest {
     }
 
     @Test fun testMessageGoesOnceTheTestAlarmHasRung() {
-        AlarmScheduler.enable(app, 6, 45)
+        runBlocking { AlarmScheduler.enable(app, 6, 45) }
         var clock = System.currentTimeMillis()
         val vm = MainViewModel(app as Application, SavedStateHandle(), now = { clock }, io = Dispatchers.Main)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm) } }
@@ -81,14 +84,14 @@ class MainScreenTest {
     }
 
     @Test fun showsChangesMadeElsewhereAtOnce() {
-        AlarmScheduler.enable(app, 6, 45)
+        runBlocking { AlarmScheduler.enable(app, 6, 45) }
         show()
         compose.onNodeWithText("Alarm on: every day at 06:45").assertExists()
         // As the ring screen's Snooze does, while this screen is open behind it.
-        AlarmScheduler.snooze(app)
+        runBlocking { AlarmScheduler.snooze(app) }
         compose.onNodeWithText("Snoozed until", substring = true).assertExists()
         // A download failing, written from the download's own thread.
-        val id = AlarmScheduler.wakeVideo(app)
+        val id = settingsNow(app).wakeVideo
         Thread {
             VideoLibrary.add(app, id)
             VideoLibrary.update(app, VideoLibrary.get(app, id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
@@ -97,7 +100,7 @@ class MainScreenTest {
     }
 
     @Test fun cardShowsTheThumbnailOnceTheVideoIsSaved() {
-        val id = AlarmScheduler.wakeVideo(app)
+        val id = settingsNow(app).wakeVideo
         VideoLibrary.add(app, id)
         show()
         compose.onNodeWithTag(THUMBNAIL_TAG).assertDoesNotExist()
@@ -112,7 +115,7 @@ class MainScreenTest {
     }
 
     @Test fun clockShowsTheAlarmTimeAndOpensThePicker() {
-        AlarmScheduler.enable(app, 6, 45)
+        runBlocking { AlarmScheduler.enable(app, 6, 45) }
         show()
         // The phone's 12- or 24-hour style: Robolectric's is 12-hour.
         val clock = compose.onNodeWithContentDescription("Alarm time 6:45 AM. Tap to change the time")
@@ -127,13 +130,13 @@ class MainScreenTest {
     }
 
     @Test fun cardSaysWhenSavingIsOff() {
-        AlarmScheduler.setSaveVideos(app, false)
+        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
         show()
         compose.onNodeWithText("Streams from YouTube. Saving videos on the phone is off in Settings.").assertExists()
     }
 
     @Test fun cardShowsAFailedSaveAndTriesAgain() {
-        val id = AlarmScheduler.wakeVideo(app)
+        val id = settingsNow(app).wakeVideo
         VideoLibrary.add(app, id)
         VideoLibrary.update(app, VideoLibrary.get(app, id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
         show()
@@ -157,15 +160,15 @@ class MainScreenTest {
         compose.onNodeWithText("Add").performClick()
         compose.onNodeWithText("That doesn't look like a YouTube link").assertDoesNotExist()
         // Shuffle off: it's the new wake-up video, waiting to be saved, so it can't be picked yet.
-        assertEquals("abcdefghijk", AlarmScheduler.wakeVideo(app))
+        assertEquals("abcdefghijk", settingsNow(app).wakeVideo)
         compose.onNode(hasText("youtu.be/abcdefghijk") and hasText("Waiting to save")).assertIsNotEnabled()
         // The card behind the sheet shows it at once too: it follows the video list, not a timer.
         compose.onAllNodesWithText("youtu.be/abcdefghijk").assertCountEquals(2)
     }
 
     @Test fun pickerChoosesAnyVideoWhenSavingIsOff() {
-        AlarmScheduler.setSaveVideos(app, false)
-        AlarmScheduler.setVideo(app, "aaaaaaaaaaa")
+        runBlocking { AlarmScheduler.setSaveVideos(app, false) }
+        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
         VideoLibrary.add(app, "bbbbbbbbbbb")
         show()
         compose.onNodeWithText("Change").performClick()
@@ -173,14 +176,14 @@ class MainScreenTest {
         compose.onNodeWithText("Shuffle").assertDoesNotExist()
 
         compose.onNodeWithText("youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
-        assertEquals("bbbbbbbbbbb", AlarmScheduler.wakeVideo(app))
+        assertEquals("bbbbbbbbbbb", settingsNow(app).wakeVideo)
         // The picker's row (the card behind the sheet now shows the same title).
         compose.onNode(hasText("youtu.be/bbbbbbbbbbb") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
             .assertIsSelected()
     }
 
     @Test fun pickerWontPickAVideoNotSavedYet() {
-        AlarmScheduler.setVideo(app, "aaaaaaaaaaa")
+        runBlocking { AlarmScheduler.setVideo(app, "aaaaaaaaaaa") }
         VideoLibrary.add(app, "bbbbbbbbbbb")
         show()
         compose.onNodeWithText("Change").performClick()
@@ -192,7 +195,7 @@ class MainScreenTest {
         show()
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("A different saved video each morning").performClick()
-        assertTrue(AlarmScheduler.shuffle(app))
+        assertTrue(settingsNow(app).shuffle)
         compose.onNodeWithText("In the shuffle", substring = true).assertExists()
     }
 }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.runBlocking
 
 /**
  * Sends when what the screens show may have changed: the video list (VideoLibrary.changes) or a setting
@@ -30,11 +31,11 @@ fun appChanges(c: Context): Flow<Unit> = merge(VideoLibrary.changes.drop(1).map 
  * nothing announces (a permission changed in the phone's settings). It's watched only while a screen collects
  * it (collectAsStateWithLifecycle), and read again when one starts to.
  *
- * The first read, when the state is first asked for, runs on the main thread, so the screen's first frame has
- * its state. Every later one runs on [io]. Tests pass Dispatchers.Main, so that Compose's idling waits for them.
- * read() must therefore be safe off the main thread: SharedPreferences and VideoLibrary are, and a
- * SavedStateHandle or a DataStore is read through a StateFlow's value. read() doesn't suspend: a DataStore's
- * first() would wait on DataStore's own thread, which Compose's idling in tests doesn't wait for.
+ * The first read, when the state is first asked for, blocks the main thread (runBlocking), so the screen's
+ * first frame has its state: the app's one blocking read, a few milliseconds once DataStore has the file in
+ * memory. Every later one runs on [io]. Tests pass Dispatchers.Main, so that Compose's idling waits for them,
+ * and wait for the settings' reads too (Stores.busy). read() must be safe off the main thread: VideoLibrary is,
+ * AlarmScheduler suspends onto IO itself, and a SavedStateHandle is read through a StateFlow's value.
  */
 abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDispatcher = Dispatchers.IO) : AndroidViewModel(app) {
     /**
@@ -45,7 +46,7 @@ abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDis
     protected val app: Application get() = getApplication()
 
     /** What the screen shows, read in one go. */
-    protected abstract fun read(): S
+    protected abstract suspend fun read(): S
 
     /** When to read again, besides [refresh]. */
     protected open fun changes(): Flow<Unit> = appChanges(app)
@@ -58,7 +59,7 @@ abstract class ScreenViewModel<S>(app: Application, private val io: CoroutineDis
             .onStart { emit(Unit) }
             .map { read() }
             .flowOn(io)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), read())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runBlocking { read() })
     }
 
     /** Reads the state again. */

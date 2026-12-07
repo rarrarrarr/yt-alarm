@@ -6,6 +6,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,12 +34,12 @@ class SavedVideoDeviceTest : DeviceTest() {
     private var shuffle = false
 
     @Before fun saveClip() {
-        wake = AlarmScheduler.wakeVideo(context)
-        shuffle = AlarmScheduler.shuffle(context)
+        wake = settingsNow(context).wakeVideo
+        shuffle = settingsNow(context).shuffle
         makeClip(File(VideoFiles.dir(context, id).apply { mkdirs() }, VideoFiles.VIDEO))
-        AlarmScheduler.setSaveVideos(context, true)
-        AlarmScheduler.setShuffle(context, false)
-        AlarmScheduler.setVideo(context, id)
+        runBlocking { AlarmScheduler.setSaveVideos(context, true) }
+        runBlocking { AlarmScheduler.setShuffle(context, false) }
+        runBlocking { AlarmScheduler.setVideo(context, id) }
         shell("cmd connectivity airplane-mode enable")
     }
 
@@ -46,8 +47,8 @@ class SavedVideoDeviceTest : DeviceTest() {
     @After fun removeClip() {
         shell("cmd connectivity airplane-mode disable")
         stopAlarm()
-        AlarmScheduler.setVideo(context, wake)
-        AlarmScheduler.setShuffle(context, shuffle)
+        runBlocking { AlarmScheduler.setVideo(context, wake) }
+        runBlocking { AlarmScheduler.setShuffle(context, shuffle) }
         VideoLibrary.remove(context, id)
     }
 

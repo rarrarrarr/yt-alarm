@@ -13,10 +13,12 @@ import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** What the main screen shows: the time, the alarm, any permission problem, the video card and the picker. */
 data class MainState(
@@ -52,19 +54,17 @@ class MainViewModel(
     private val savedMessage = saved.getStateFlow<String?>(MESSAGE, null)
     private val savedMessageUntil = saved.getStateFlow(MESSAGE_UNTIL, 0L)
 
-    private fun hour(): Int = savedHour.value ?: AlarmScheduler.hour(app)
-    private fun minute(): Int = savedMinute.value ?: AlarmScheduler.minute(app)
-
-    override fun read(): MainState {
+    override suspend fun read(): MainState {
+        val s = AlarmScheduler.settings(app)
         val entries = VideoLibrary.all(app)
         return MainState(
-            hour = hour(),
-            minute = minute(),
-            alarm = AlarmState.read(app),
+            hour = savedHour.value ?: s.hour,
+            minute = savedMinute.value ?: s.minute,
+            alarm = AlarmState.from(s),
             problem = permissionProblem(app),
             message = message(),
-            card = CardState.from(app, entries),
-            picker = PickerState.from(app, entries),
+            card = CardState.from(s, entries),
+            picker = PickerState.from(s, entries),
         )
     }
 
@@ -88,16 +88,23 @@ class MainViewModel(
         refresh()
     }
 
+    /** The time picked, or else the alarm's: as the state shows it, without waiting for pickTime's read. */
     fun setAlarm() {
-        val at = AlarmScheduler.enable(app, hour(), minute())
-        if (at > 0) showMessage("Alarm set for " + DateFormat.format("EEE HH:mm", at), until = at)
-        refresh()
+        val hour = savedHour.value ?: state.value.hour
+        val minute = savedMinute.value ?: state.value.minute
+        viewModelScope.launch {
+            val at = AlarmScheduler.enable(app, hour, minute)
+            if (at > 0) showMessage("Alarm set for " + DateFormat.format("EEE HH:mm", at), until = at)
+            refresh()
+        }
     }
 
     fun turnOff() {
-        AlarmScheduler.disable(app)
-        showMessage(null)
-        refresh()
+        viewModelScope.launch {
+            AlarmScheduler.disable(app)
+            showMessage(null)
+            refresh()
+        }
     }
 
     fun testIn10s() {
@@ -111,7 +118,8 @@ class MainViewModel(
 
     /** The card's Try again: every video the alarm uses that failed to save. */
     fun retryFailed() {
-        CardState.from(app, VideoLibrary.all(app)).failed.forEach { Downloads.retry(app, it.id) }
+        val failed = state.value.card.failed
+        viewModelScope.launch { failed.forEach { Downloads.retry(app, it.id) } }
     }
 
     /**
@@ -120,24 +128,33 @@ class MainViewModel(
      */
     fun addVideo(link: String): Boolean {
         val id = Rules.parseVideoId(link) ?: return false
-        if (AlarmScheduler.saveVideos(app) && AlarmScheduler.shuffle(app)) VideoLibrary.add(app, id) else AlarmScheduler.setVideo(app, id)
-        Downloads.queueAll(app)
+        viewModelScope.launch {
+            val s = AlarmScheduler.settings(app)
+            if (s.saveVideos && s.shuffle) VideoLibrary.add(app, id) else AlarmScheduler.setVideo(app, id)
+            Downloads.queueAll(app)
+        }
         return true
     }
 
-    fun setShuffle(on: Boolean) = AlarmScheduler.setShuffle(app, on)
+    fun setShuffle(on: Boolean) {
+        viewModelScope.launch { AlarmScheduler.setShuffle(app, on) }
+    }
 
     /**
      * A video's row tapped in the picker: with shuffle on, in or out of the shuffle; otherwise the wake-up video.
      * False if it was refused: one saved video has to stay in the shuffle.
      */
     fun pick(id: String): Boolean {
-        val p = PickerState.from(app, VideoLibrary.all(app))
+        // Decided from what the sheet shows; setInShuffle checks again against the settings as saved.
+        val p = state.value.picker
         if (!p.shuffle) {
-            AlarmScheduler.setVideo(app, id)
+            viewModelScope.launch { AlarmScheduler.setVideo(app, id) }
             return true
         }
-        return AlarmScheduler.setInShuffle(app, id, id in p.excluded)
+        val on = id in p.excluded
+        if (!on && !Rules.canLeaveShuffle(id, p.savedIds, p.excluded)) return false
+        viewModelScope.launch { AlarmScheduler.setInShuffle(app, id, on) }
+        return true
     }
 
     companion object {
@@ -155,9 +172,7 @@ class MainViewModel(
 /** The alarm as AlarmScheduler has it. */
 data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val snoozedUntil: Long) {
     companion object {
-        fun read(c: Context) = AlarmState(
-            AlarmScheduler.isEnabled(c), AlarmScheduler.hour(c), AlarmScheduler.minute(c), AlarmScheduler.snoozedUntil(c),
-        )
+        fun from(s: AlarmSettings) = AlarmState(s.enabled, s.hour, s.minute, s.snoozedUntil)
     }
 }
 

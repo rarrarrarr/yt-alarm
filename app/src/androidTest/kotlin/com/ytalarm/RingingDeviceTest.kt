@@ -6,6 +6,7 @@ import android.media.AudioManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -95,7 +96,7 @@ class RingingDeviceTest : DeviceTest() {
     // starts the tone, and the screen says why rather than staying black.
     @Test fun missingVideoSaysWhyToneRings() {
         val missing = "Zq9_nOtReAl" // well formed, but no video has it
-        AlarmScheduler.setVideo(context, missing)
+        runBlocking { AlarmScheduler.setVideo(context, missing) }
         try {
             ring()
             assertTrue(
@@ -122,12 +123,12 @@ class RingingDeviceTest : DeviceTest() {
 
     @Test fun snoozeButtonEndsAlarmAndRingsAgainLater() {
         ring()
-        val minutes = AlarmScheduler.snoozeMinutes(context)
+        val minutes = settingsNow(context).snoozeMinutes
         val before = System.currentTimeMillis()
         device.findObject(By.text(Pattern.compile("snooze $minutes min", Pattern.CASE_INSENSITIVE))).click()
         waitUntil("alarm stopped", 5_000) { !ringing }
         assertTrue("ring screen still showing", device.wait(Until.gone(By.text("STOP")), 5_000))
-        val at = AlarmScheduler.snoozedUntil(context)
+        val at = settingsNow(context).snoozedUntil
         assertTrue("snoozed until $at", at >= before + minutes * 60_000L && at < before + minutes * 60_000L + 30_000)
     }
 
@@ -150,12 +151,12 @@ class RingingDeviceTest : DeviceTest() {
     }
 
     @Test fun timeZoneChangeMovesDailyAlarm() {
-        val enabled = AlarmScheduler.isEnabled(context)
-        val hour = AlarmScheduler.hour(context)
-        val minute = AlarmScheduler.minute(context)
+        val enabled = settingsNow(context).enabled
+        val hour = settingsNow(context).hour
+        val minute = settingsNow(context).minute
         originalZone = shell("getprop persist.sys.timezone").trim()
         try {
-            AlarmScheduler.enable(context, 7, 0)
+            runBlocking { AlarmScheduler.enable(context, 7, 0) }
             val alarms = context.getSystemService(AlarmManager::class.java)
             // The next alarm is the phone's, across all apps: another app's earlier alarm hides ours.
             assumeTrue(
@@ -170,7 +171,7 @@ class RingingDeviceTest : DeviceTest() {
                     Rules.nextRing(7, 0, System.currentTimeMillis(), ZoneId.of(zone))
             }
         } finally {
-            if (enabled) AlarmScheduler.enable(context, hour, minute) else AlarmScheduler.disable(context)
+            if (enabled) runBlocking { AlarmScheduler.enable(context, hour, minute) } else runBlocking { AlarmScheduler.disable(context) }
         }
     }
 }

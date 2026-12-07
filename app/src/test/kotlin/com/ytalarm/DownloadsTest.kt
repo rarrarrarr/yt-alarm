@@ -199,7 +199,7 @@ class DownloadsTest {
     @Test fun retryPutsAFailedVideoBackToSaving() {
         VideoLibrary.add(app, id)
         VideoLibrary.update(app, entry().copy(state = State.FAILED, error = "x"))
-        Downloads.retry(app, id)
+        runBlocking { Downloads.retry(app, id) }
         assertEquals(State.SAVING, entry().state)
         assertNull(entry().error)
     }

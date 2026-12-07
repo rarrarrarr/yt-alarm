@@ -74,8 +74,9 @@ class AlarmService : Service() {
      */
     var ready = false
         private set
-    // The settings this ring started with, for the notification; null until [ready].
-    private var settings: AlarmSettings? = null
+    /** The settings this ring started with (the notification's buttons, the ring screen's snooze length); null until [ready]. */
+    var ringSettings: AlarmSettings? = null
+        private set
 
     override fun onBind(intent: Intent?) = null
 
@@ -163,7 +164,7 @@ class AlarmService : Service() {
                 null // the WebView streams it instead
             }
         }
-        settings = s
+        ringSettings = s
         ready = true
         // The notification again, with the buttons the walk settings allow.
         try {
@@ -412,14 +413,14 @@ class AlarmService : Service() {
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("WAKE UP")
-            .setContentText(if (settings?.walkToStop == true) "Tap to open, then walk to stop" else "Tap to open")
+            .setContentText(if (ringSettings?.walkToStop == true) "Tap to open, then walk to stop" else "Tap to open")
             .setCategory(Notification.CATEGORY_ALARM)
             .setFullScreenIntent(ring, true)
             .setContentIntent(ring)
             .setOngoing(true)
         // With walk to stop, STOP (and Snooze, if it needs walking too) is only on the ring screen,
         // where it shows the steps left. Before the settings are read ([ready]) there are no buttons yet.
-        val s = settings ?: return b.build()
+        val s = ringSettings ?: return b.build()
         if (!s.walkToStop || !s.walkToSnooze) {
             b.addAction(Notification.Action.Builder(null as Icon?, "Snooze", snooze).build())
         }
@@ -476,8 +477,12 @@ class AlarmService : Service() {
 
         /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
         fun snooze(c: Context) {
-            AlarmScheduler.snooze(c, instance?.ringingVideo)
-            stop(c)
+            val video = instance?.ringingVideo
+            // Rings on until the snooze is saved (milliseconds): stopping first, the process could end before it was.
+            AppWork.launch {
+                AlarmScheduler.snooze(c, video)
+                stop(c)
+            }
         }
 
         fun ringIntent(c: Context): Intent = Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

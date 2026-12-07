@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /** What the Settings screen shows: snooze, walk to stop and its settings, the Offline video section, the version. */
@@ -53,47 +54,53 @@ class SettingsViewModel(app: Application, io: CoroutineDispatcher = Dispatchers.
     // A StateFlow's value is set before its collectors hear of it, so the read this starts sees the new status.
     override fun changes() = merge(appChanges(app), ytDlp.drop(1).map {})
 
-    override fun read() = SettingsState(
-        snooze = AlarmScheduler.snoozeMinutes(app),
-        walk = AlarmScheduler.walkToStop(app),
-        steps = AlarmScheduler.walkSteps(app),
-        walkSnooze = AlarmScheduler.walkToSnooze(app),
-        walkEscape = AlarmScheduler.walkEscape(app),
-        how = stepCountingText(app),
-        offline = OfflineState.read(app, ytDlp.value),
-        version = appVersion(app),
-    )
+    override suspend fun read(): SettingsState {
+        val s = AlarmScheduler.settings(app)
+        return SettingsState(
+            snooze = s.snoozeMinutes,
+            walk = s.walkToStop,
+            steps = s.walkSteps,
+            walkSnooze = s.walkToSnooze,
+            walkEscape = s.walkEscape,
+            how = stepCountingText(app),
+            offline = OfflineState.from(s, VideoLibrary.all(app), ytDlp.value),
+            version = appVersion(app),
+        )
+    }
 
-    fun setSnoozeMinutes(minutes: Int) = AlarmScheduler.setSnoozeMinutes(app, minutes)
-    fun setWalkSteps(steps: Int) = AlarmScheduler.setWalkSteps(app, steps)
-    fun setWalkToSnooze(on: Boolean) = AlarmScheduler.setWalkToSnooze(app, on)
-    fun setWalkEscape(on: Boolean) = AlarmScheduler.setWalkEscape(app, on)
+    /** Runs a setting's change; the state follows once it's saved (AlarmScheduler.changes). */
+    private fun change(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
+    }
+
+    fun setSnoozeMinutes(minutes: Int) = change { AlarmScheduler.setSnoozeMinutes(app, minutes) }
+    fun setWalkSteps(steps: Int) = change { AlarmScheduler.setWalkSteps(app, steps) }
+    fun setWalkToSnooze(on: Boolean) = change { AlarmScheduler.setWalkToSnooze(app, on) }
+    fun setWalkEscape(on: Boolean) = change { AlarmScheduler.setWalkEscape(app, on) }
 
     /**
      * Walk to stop on or off. True if the screen should ask for "Physical activity": the step detector is more
      * accurate than counting from the accelerometer, but needs it.
      */
     fun setWalkToStop(on: Boolean): Boolean {
-        AlarmScheduler.setWalkToStop(app, on)
+        change { AlarmScheduler.setWalkToStop(app, on) }
         return on && hasStepDetector(app) && !hasStepPermission(app)
     }
 
-    fun setSaveVideos(on: Boolean) {
+    fun setSaveVideos(on: Boolean) = change {
         AlarmScheduler.setSaveVideos(app, on)
         if (on) Downloads.queueAll(app) else Downloads.cancelAll(app)
     }
 
-    fun setQuality(quality: Int) = AlarmScheduler.setQuality(app, quality)
+    fun setQuality(quality: Int) = change { AlarmScheduler.setQuality(app, quality) }
 
-    fun setWifiOnly(on: Boolean) {
+    fun setWifiOnly(on: Boolean) = change {
         AlarmScheduler.setWifiOnly(app, on)
         Downloads.requeue(app)
     }
 
-    fun retry(id: String) = Downloads.retry(app, id)
-    fun delete(id: String) {
-        Downloads.delete(app, id)
-    }
+    fun retry(id: String) = change { Downloads.retry(app, id) }
+    fun delete(id: String) = change { Downloads.delete(app, id) }
 
     companion object {
         /** Makes it with the screen's Application (see ScreenViewModel.app). */
