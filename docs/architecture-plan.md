@@ -417,10 +417,11 @@ Before installing on the phone: install as an update over the current release, o
   pass: Hilt starts before the first unlock, and R8 keeps what it needs (a download ran, so `HiltWorkerFactory`
   made the worker). `timeZoneChangeMovesDailyAlarm` failed once in the full device run (the alarm didn't move
   within 10 s) and passed in three runs after; 4a doesn't touch the receivers. Watch it.
-- Step 4b: built. `gradlew test` (264), lint, `reboot-test.sh --pin` and the release smoke test pass. The
-  device tests didn't pass cleanly: in four full runs, one to four UI tests failed each time, a different mix
-  each run (Recent apps, Home, the lock screen, a screenshot coming back empty), and each passed when run
-  alone. The emulator was short of memory (over 800 MB in swap, the app itself about 94 MB); 4a's code, run
-  the same way, failed a different one of them. Run them again on a freshly started emulator or the phone.
+- Step 4b: built. `gradlew test` (264), lint, `reboot-test.sh --pin`, the release smoke test and the device
+  tests (16) pass. The device tests first failed one to four UI tests per full run (Recent apps, Home, the lock
+  screen, a screenshot coming back empty). The cause wasn't the app: the emulator's virtual battery was set to
+  unplugged, so the lock screen's 10 s timeout slept the screen during the lock screen test's cleanup, and the
+  lock screen it left broke the tests after it. With the emulator on AC power, two waits in the tests were
+  still too short for its slow animations; 5710059 lengthens them.
 - The release smoke test now waits for the picker to open rather than a fixed 2 s, which failed on the slow
   emulator (4a's build too).
