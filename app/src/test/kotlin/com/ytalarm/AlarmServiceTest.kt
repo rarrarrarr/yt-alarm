@@ -71,6 +71,7 @@ class AlarmServiceTest {
     private fun ring(): AlarmService {
         service = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1)
+        awaitAppWork()
         return service.get()
     }
 
@@ -421,6 +422,7 @@ class AlarmServiceTest {
     @Test fun ringingAgainDoesNotRestart() {
         val s = ring()
         service.startCommand(0, 2)
+        awaitAppWork()
         assertSame(s, AlarmService.instance)
     }
 

@@ -27,11 +27,11 @@ class RingViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RingScreenState(AlarmService.ring.value, snoozeMinutes))
 
     /**
-     * STOP. False, doing nothing, while steps are left to walk: the button is off then, but a click can still be
-     * sent (accessibility tools).
+     * STOP. False, doing nothing, while steps are left to walk (the button is off then, but a click can still be
+     * sent: accessibility tools) or the ring hasn't fully started (AlarmService.ready, a few milliseconds).
      */
     fun stop(): Boolean {
-        if ((AlarmService.instance?.stepsLeft ?: 0) != 0) return false
+        if (AlarmService.instance?.stopAllowed == false) return false
         AlarmService.stop(getApplication())
         return true
     }

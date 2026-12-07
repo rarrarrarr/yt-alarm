@@ -20,6 +20,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
@@ -27,9 +28,30 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.ZoneId
 import kotlin.random.Random
+
+/** The alarm settings, read in one go (AlarmScheduler.settings). Each is described at its getter in AlarmScheduler. */
+data class AlarmSettings(
+    val enabled: Boolean,
+    val hour: Int,
+    val minute: Int,
+    val wakeVideo: String,
+    val shuffle: Boolean,
+    val shuffleExcluded: Set<String>,
+    val saveVideos: Boolean,
+    val quality: Int,
+    val wifiOnly: Boolean,
+    val lastPlayed: String?,
+    val snoozeMinutes: Int,
+    val snoozedUntil: Long,
+    val walkToStop: Boolean,
+    val walkSteps: Int,
+    val walkEscape: Boolean,
+    val walkToSnooze: Boolean,
+)
 
 object AlarmScheduler {
     const val DEFAULT_VIDEO = "2N0ShfOOEq4"
@@ -124,49 +146,77 @@ object AlarmScheduler {
      */
     fun changes(@Suppress("UNUSED_PARAMETER") c: Context): Flow<Unit> = version.drop(1).map {}
 
-    // Reads and writes block, as SharedPreferences' did, until the callers can suspend (docs/architecture-plan.md,
-    // step 3). edit returns once the file is written, as commit() did: apply() once lost the alarm time when the
-    // process ended right after. After the first read DataStore keeps the settings in memory, so reads are quick.
-    private fun prefs(c: Context): Preferences = runBlocking { store(c).data.first() }
+    // Always on IO, whoever calls. DataStore runs part of a read in the caller's coroutine: started from the main
+    // thread, its next step would wait for the main thread, and a blocking read there (prefs, below) would wait
+    // for it, for good. Seen in tests: MainActivity.onResume's AppWork against the main screen's first read.
+    private suspend fun read(c: Context): Preferences = withContext(Dispatchers.IO) { store(c).data.first() }
 
-    private fun save(c: Context, changes: (MutablePreferences) -> Unit) {
-        runBlocking { store(c).edit { changes(it) } }
+    /** Saves [changes]: edit returns once the file is written, as commit() did. apply() once lost the alarm time when the process ended right after. */
+    private suspend fun write(c: Context, changes: (MutablePreferences) -> Unit) {
+        withContext(Dispatchers.IO) { store(c).edit { changes(it) } }
         version.update { it + 1 }
     }
 
-    fun isEnabled(c: Context) = prefs(c)[ENABLED] ?: false
-    fun hour(c: Context) = prefs(c)[HOUR] ?: 7
-    fun minute(c: Context) = prefs(c)[MINUTE] ?: 0
+    // The blocking forms, for the callers that can't suspend yet (docs/architecture-plan.md, step 3c). After
+    // the first read DataStore keeps the settings in memory, so reads are quick.
+    private fun prefs(c: Context): Preferences = runBlocking { read(c) }
+    private fun save(c: Context, changes: (MutablePreferences) -> Unit) = runBlocking { write(c, changes) }
+
+    /** All the settings, read once. */
+    suspend fun settings(c: Context): AlarmSettings = read(c).toSettings()
+
+    private fun Preferences.toSettings() = AlarmSettings(
+        enabled = this[ENABLED] ?: false,
+        hour = this[HOUR] ?: 7,
+        minute = this[MINUTE] ?: 0,
+        wakeVideo = this[WAKE_VIDEO] ?: DEFAULT_VIDEO,
+        shuffle = this[SHUFFLE] ?: false,
+        shuffleExcluded = this[SHUFFLE_EXCLUDED] ?: emptySet(),
+        saveVideos = this[SAVE_VIDEOS] ?: true,
+        quality = this[QUALITY] ?: DEFAULT_QUALITY,
+        wifiOnly = this[WIFI_ONLY] ?: true,
+        lastPlayed = this[LAST_PLAYED],
+        snoozeMinutes = this[SNOOZE_MINUTES] ?: DEFAULT_SNOOZE_MINUTES,
+        snoozedUntil = this[SNOOZE_UNTIL] ?: 0L,
+        walkToStop = this[WALK_TO_STOP] ?: false,
+        walkSteps = this[WALK_STEPS] ?: DEFAULT_WALK_STEPS,
+        walkEscape = this[WALK_ESCAPE] ?: false,
+        walkToSnooze = this[WALK_TO_SNOOZE] ?: false,
+    )
+
+    fun isEnabled(c: Context) = prefs(c).toSettings().enabled
+    fun hour(c: Context) = prefs(c).toSettings().hour
+    fun minute(c: Context) = prefs(c).toSettings().minute
     /** The chosen wake-up video. With shuffle on it's what streams when no saved video is in the shuffle. */
-    fun wakeVideo(c: Context) = prefs(c)[WAKE_VIDEO] ?: DEFAULT_VIDEO
+    fun wakeVideo(c: Context) = prefs(c).toSettings().wakeVideo
     /** Shuffle: a different saved video each time the alarm rings. */
-    fun shuffle(c: Context) = prefs(c)[SHUFFLE] ?: false
+    fun shuffle(c: Context) = prefs(c).toSettings().shuffle
     /**
      * The saved videos left out of the shuffle. Exclusions rather than inclusions, so that newly saved
      * videos join it on their own.
      */
-    fun shuffleExcluded(c: Context): Set<String> = prefs(c)[SHUFFLE_EXCLUDED] ?: emptySet()
+    fun shuffleExcluded(c: Context): Set<String> = prefs(c).toSettings().shuffleExcluded
     /**
      * Save videos on the phone (on unless turned off). Off, the alarm streams the wake-up video as before,
      * nothing downloads, and shuffle is off; saved files are kept, not deleted.
      */
-    fun saveVideos(c: Context) = prefs(c)[SAVE_VIDEOS] ?: true
+    fun saveVideos(c: Context) = prefs(c).toSettings().saveVideos
     /** The highest video quality to save, as a height such as 720. Applies to new downloads only. */
-    fun quality(c: Context) = prefs(c)[QUALITY] ?: DEFAULT_QUALITY
+    fun quality(c: Context) = prefs(c).toSettings().quality
     /** Download videos only on an unmetered network (Wi-Fi). On unless turned off: a video can be tens of MB. */
-    fun wifiOnly(c: Context) = prefs(c)[WIFI_ONLY] ?: true
+    fun wifiOnly(c: Context) = prefs(c).toSettings().wifiOnly
     /** The video the alarm played last (or is playing), or null if it hasn't rung since this setting began. */
-    fun lastPlayed(c: Context): String? = prefs(c)[LAST_PLAYED]
-    fun snoozeMinutes(c: Context) = prefs(c)[SNOOZE_MINUTES] ?: DEFAULT_SNOOZE_MINUTES
+    fun lastPlayed(c: Context): String? = prefs(c).toSettings().lastPlayed
+    fun snoozeMinutes(c: Context) = prefs(c).toSettings().snoozeMinutes
     /** Walk to stop: STOP works only after walking [walkSteps] steps. */
-    fun walkToStop(c: Context) = prefs(c)[WALK_TO_STOP] ?: false
-    fun walkSteps(c: Context) = prefs(c)[WALK_STEPS] ?: DEFAULT_WALK_STEPS
+    fun walkToStop(c: Context) = prefs(c).toSettings().walkToStop
+    fun walkSteps(c: Context) = prefs(c).toSettings().walkSteps
     /** With walk to stop on: STOP (and Snooze) work anyway after Rules.WALK_ESCAPE_MS of ringing. Off unless chosen. */
-    fun walkEscape(c: Context) = prefs(c)[WALK_ESCAPE] ?: false
+    fun walkEscape(c: Context) = prefs(c).toSettings().walkEscape
     /** With walk to stop on: Snooze also works only after walking the steps. */
-    fun walkToSnooze(c: Context) = prefs(c)[WALK_TO_SNOOZE] ?: false
+    fun walkToSnooze(c: Context) = prefs(c).toSettings().walkToSnooze
     /** When a snoozed alarm rings again (epoch millis), or 0 if none is waiting. */
-    fun snoozedUntil(c: Context) = prefs(c)[SNOOZE_UNTIL] ?: 0L
+    fun snoozedUntil(c: Context) = prefs(c).toSettings().snoozedUntil
 
     /** Makes [id] the wake-up video, adding it to the video list if it isn't there. */
     fun setVideo(c: Context, id: String) {
@@ -241,15 +291,17 @@ object AlarmScheduler {
      * replays the video that was snoozed; otherwise Rules.pickVideo chooses, and with no saved video to
      * pick the wake-up video streams.
      */
-    fun startRing(c: Context, random: Random = Random.Default): String {
-        val id = prefs(c)[REPLAY_VIDEO]
-            ?: if (saveVideos(c)) {
-                Rules.pickVideo(VideoLibrary.savedIds(c), wakeVideo(c), shuffle(c), shuffleExcluded(c), lastPlayed(c), random)
+    suspend fun startRing(c: Context, random: Random = Random.Default): String {
+        val p = read(c)
+        val s = p.toSettings()
+        val id = p[REPLAY_VIDEO]
+            ?: if (s.saveVideos) {
+                Rules.pickVideo(VideoLibrary.savedIds(c), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
             } else {
                 null
             }
-            ?: wakeVideo(c)
-        save(c) {
+            ?: s.wakeVideo
+        write(c) {
             it.remove(REPLAY_VIDEO)
             it[LAST_PLAYED] = id
         }
@@ -292,38 +344,36 @@ object AlarmScheduler {
     }
 
     /** After a reboot or clock change: sets a snooze that hasn't rung yet again, and forgets one whose time has passed. */
-    fun restoreSnooze(c: Context) {
-        val at = snoozedUntil(c)
+    suspend fun restoreSnooze(c: Context) {
+        val at = settings(c).snoozedUntil
         if (at == 0L) return
-        if (at > System.currentTimeMillis()) setAt(c, at, SNOOZE) else clearSnooze(c)
+        if (at > System.currentTimeMillis()) setAt(c, at, SNOOZE) else write(c, ::clearSnooze)
     }
 
     /**
      * An alarm is ringing: a snooze due by now is the one ringing, so forget it, and have [startRing]
      * replay the snoozed video.
      */
-    fun snoozeRang(c: Context) {
-        val at = snoozedUntil(c)
+    suspend fun snoozeRang(c: Context) {
+        val p = read(c)
+        val at = p[SNOOZE_UNTIL] ?: 0L
         if (at == 0L || at > System.currentTimeMillis() + 1000) return
-        val video = prefs(c)[SNOOZE_VIDEO]
-        save(c) {
-            it.remove(SNOOZE_UNTIL)
-            it.remove(SNOOZE_VIDEO)
+        val video = p[SNOOZE_VIDEO]
+        write(c) {
+            clearSnooze(it)
             if (video != null) it[REPLAY_VIDEO] = video
         }
     }
 
     /** Cancels a snoozed alarm that hasn't rung yet. */
     fun cancelSnooze(c: Context) {
-        clearSnooze(c)
+        save(c, ::clearSnooze)
         alarmManager(c).cancel(firePending(c, SNOOZE))
     }
 
-    private fun clearSnooze(c: Context) {
-        save(c) {
-            it.remove(SNOOZE_UNTIL)
-            it.remove(SNOOZE_VIDEO)
-        }
+    private fun clearSnooze(p: MutablePreferences) {
+        p.remove(SNOOZE_UNTIL)
+        p.remove(SNOOZE_VIDEO)
     }
 
     /** Saves the daily time and schedules its next occurrence; returns when that is. */
@@ -333,7 +383,7 @@ object AlarmScheduler {
             it[HOUR] = hour
             it[MINUTE] = minute
         }
-        return scheduleNext(c)
+        return scheduleNext(c, prefs(c).toSettings())
     }
 
     fun disable(c: Context) {
@@ -344,9 +394,11 @@ object AlarmScheduler {
     }
 
     /** Called at enable, after each ring and after a reboot: an alarm fires once, so the next day is set each time. */
-    fun scheduleNext(c: Context): Long {
-        if (!isEnabled(c)) return -1
-        val next = Rules.nextRing(hour(c), minute(c), System.currentTimeMillis(), ZoneId.systemDefault())
+    suspend fun scheduleNext(c: Context): Long = scheduleNext(c, settings(c))
+
+    private fun scheduleNext(c: Context, s: AlarmSettings): Long {
+        if (!s.enabled) return -1
+        val next = Rules.nextRing(s.hour, s.minute, System.currentTimeMillis(), ZoneId.systemDefault())
         setAt(c, next, DAILY)
         return next
     }

@@ -1,7 +1,13 @@
 package com.ytalarm
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import androidx.work.Configuration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Starts WorkManager on demand, the first time Downloads uses it, rather than with the app (the
@@ -10,4 +16,29 @@ import androidx.work.Configuration
  */
 class App : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
+}
+
+/**
+ * Work that outlives the call that starts it: a receiver's, after onReceive returns, and the start of a ring.
+ * It runs on the main thread, as it did when it ran inside that call, and suspends while the settings are read
+ * or written. Tests wait for it to finish (awaitAppWork).
+ */
+object AppWork {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** For tests: the work still running is this job's children. */
+    internal val job: Job get() = scope.coroutineContext[Job]!!
+
+    /**
+     * Runs [block]. From a receiver, pass its goAsync(): Android then keeps the process alive until [block] ends
+     * (about 10 s at most). It's null when a test calls onReceive directly.
+     */
+    fun launch(pending: BroadcastReceiver.PendingResult? = null, block: suspend CoroutineScope.() -> Unit): Job =
+        scope.launch {
+            try {
+                block()
+            } finally {
+                pending?.finish()
+            }
+        }
 }

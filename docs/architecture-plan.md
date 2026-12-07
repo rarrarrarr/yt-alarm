@@ -1,6 +1,6 @@
 # The rest of the architecture move
 
-Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2 and 3a are built; see "Status".
+Plan written 2026-12-06, after screen state moved into ViewModels (7ff4bfa). Steps 1, 2, 3a and 3b are built; see "Status".
 
 The global guidance for new Android apps asks for: each screen's state in a `ViewModel` as a `StateFlow`,
 collected with `collectAsStateWithLifecycle()`; repositories that expose `Flow`s; DataStore instead of
@@ -200,10 +200,47 @@ These are what make the step risky. Each one keeps its current timing.
 - **`RingActivity.onCreate`** reads the wake-up or last-played video to make the WebView. It gets it from
   `AlarmService.instance?.ringingVideo` as now. For the fallback-banner path it uses a `first()` in
   `lifecycleScope` before loading the page, with the tone covering the gap as it does when the video is late.
+### As built (3b)
+
+- **`AppWork`** (App.kt): one app-wide scope, on the main thread, for work that outlives the call that starts
+  it. The receivers' `goAsync()` work runs in it and `finish()`es when done. So does `MainActivity.onResume`'s
+  `scheduleNext` + `queueAll`, with the application context. Tests wait for it with `awaitAppWork()`
+  (TestSettings.kt), which runs the main looper until it's done. With `goAsync()` returning null when a test
+  calls `onReceive` directly, no `PendingResult` support is needed.
+- **`AlarmReceiver`** starts the service first, then `scheduleNext` in `AppWork`. `snoozeRang` moved into the
+  service, as above. The receiver still does it when the service is refused, and so does the service when it
+  falls back to the banner. A second alarm while one rings is also forgotten there, as before.
+- **`AlarmService.begin()`** does at once what needs no setting (volumes, audio focus, the watchdog). Then, in
+  `AppWork`: `snoozeRang`, `settings()`, `startRing`, and `ready()` sets up walk to stop and the saved video's
+  player, opens the ring screen and sets `ready`. Until `ready`:
+  - STOP and Snooze are refused (`stopAllowed`, `snoozeAllowed`), from the ring screen and the notification.
+  - The first notification has no buttons. `ready()` replaces it (`startForeground` again) with the ones the
+    walk settings allow.
+  - The watchdog plays no tone, unless it takes longer than the screen's grace period (3 s): if the read
+    never ended, the tone would still play.
+- **`RingActivity`** waits for `AlarmService.ring`'s `ready` before choosing between the player and the
+  WebView. The full-screen notification can open it before the service is ready. From the fallback banner
+  (nothing ringing) it reads the last video with `settings()` instead of blocking.
+- **`AlarmSettings`**, the typed data class planned for 3c, exists already: `AlarmScheduler.settings()`
+  returns it, and the service keeps the one its ring started with.
+- **A deadlock, found and fixed:** DataStore runs part of a read in the caller's coroutine. A read started
+  from a main-thread coroutine (`AppWork`) then needs the main thread for its next step. If a blocking read on
+  the main thread (`runBlocking`, as the screens still do) waits for it meanwhile, neither ever continues: the
+  unit tests hung at `openingTheAppWithTheAlarmOffSetsNothing`. `AlarmScheduler` now reads and writes on
+  `Dispatchers.IO` whoever calls, and `YtDlpUpdater.status()` is `flowOn(Dispatchers.IO)`. **Keep that in
+  3c**: while any blocking read is left, no DataStore call may run on the main thread.
+- Checked: `gradlew test`, lint, the device tests, `reboot-test.sh --pin` and the release smoke test. By
+  hand, with walk to stop on: the notification offered only Snooze and said to walk, and the ring screen
+  showed the steps. Snooze worked, and Turn off cancelled it.
+
+### The rest (3c)
+
 - **`Downloads`** (queueAll, requeue, retry) reads quality, Wi-Fi only and the video list, from the main
   thread (screens, `MainActivity.onResume`) and from workers. These become `suspend` functions called from
-  `viewModelScope` or the workers. `MainActivity.onResume`'s `scheduleNext` + `queueAll` run in
-  `lifecycleScope`.
+  `viewModelScope` or the workers. (`MainActivity.onResume`'s `scheduleNext` + `queueAll` already run in
+  `AppWork`, from 3b.)
+- **`RingViewModel`** still reads the snooze length blocking when it's made. It can take it from the service's
+  settings.
 - **The ViewModels:** `read()` becomes a `combine` of the settings flow, the video list and the yt-dlp
   status, so `ScreenViewModel`'s re-read-on-signal approach gives way to real state flows. `refresh()` stays
   for the permissions, which nothing announces.
@@ -286,4 +323,5 @@ Before installing on the phone: install as an update over the current release, o
 - Step 2: built. `gradlew test`, lint, the device tests and the release smoke test pass, and the status
   survived an update over the previous release on the emulator.
 - Step 3a: built and checked (see "The store (3a, as built)").
-- Steps 3b, 3c and 4: not started.
+- Step 3b: built and checked (see "As built (3b)").
+- Steps 3c and 4: not started.

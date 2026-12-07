@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -68,7 +69,7 @@ abstract class DeviceTest {
         // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms
         // (on the emulator's Android 16 they come back, on older versions maybe not): set your
         // daily alarm again so a test run never leaves it off.
-        if (AlarmScheduler.isEnabled(context)) AlarmScheduler.scheduleNext(context)
+        if (AlarmScheduler.isEnabled(context)) runBlocking { AlarmScheduler.scheduleNext(context) }
         device.pressHome()
     }
 
@@ -128,7 +129,8 @@ abstract class DeviceTest {
     protected fun ring(seconds: Int = 2) {
         AlarmScheduler.testIn(context, seconds)
         assertTrue("ring screen didn't appear", device.wait(Until.hasObject(By.text("STOP")), 20_000L + seconds * 1000))
-        waitUntil("alarm service running", 5_000) { ringing }
+        // Started, with its settings read and video chosen (AlarmService.ready): STOP works from then on.
+        waitUntil("alarm service running", 5_000) { onMain { AlarmService.instance?.ready == true } }
     }
 
     /** Opens the app the way its icon does. */

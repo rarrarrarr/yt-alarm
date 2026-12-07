@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -248,6 +249,8 @@ class YtDlpUpdater(
                 problem = it[PROBLEM],
             )
         }.distinctUntilChanged()
+            // On IO, never the collector's thread: see AlarmScheduler.read for why.
+            .flowOn(Dispatchers.IO)
 
         /** youtubedl-android's yt-dlp folder. Depends on its internals: check it with each library upgrade. */
         fun libraryDir(c: Context) =

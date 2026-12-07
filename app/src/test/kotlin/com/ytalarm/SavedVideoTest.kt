@@ -74,6 +74,7 @@ class SavedVideoTest {
     private fun ring(): AlarmService =
         Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1).get()
+            .also { awaitAppWork() }
 
     private fun pass(seconds: Int) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds.toLong()))
 

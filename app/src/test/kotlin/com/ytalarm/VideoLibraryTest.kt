@@ -126,22 +126,22 @@ class VideoLibraryTest {
 
     @Test fun ringPlaysTheWakeUpVideo() {
         threeSaved()
-        repeat(3) { assertEquals("aaaaaaaaaaa", AlarmScheduler.startRing(app)) }
+        repeat(3) { assertEquals("aaaaaaaaaaa", startRingNow(app)) }
         assertEquals("aaaaaaaaaaa", AlarmScheduler.lastPlayed(app))
     }
 
     @Test fun ringStreamsTheWakeUpVideoUntilItsSaved() {
         AlarmScheduler.setVideo(app, "zzzzzzzzzzz")
-        assertEquals("zzzzzzzzzzz", AlarmScheduler.startRing(app))
+        assertEquals("zzzzzzzzzzz", startRingNow(app))
     }
 
     @Test fun shuffleDoesntRepeatYesterday() {
         threeSaved()
         AlarmScheduler.setShuffle(app, true)
         val random = Random(1)
-        var last = AlarmScheduler.startRing(app, random)
+        var last = startRingNow(app, random)
         repeat(30) {
-            val next = AlarmScheduler.startRing(app, random)
+            val next = startRingNow(app, random)
             assertNotEquals(last, next)
             last = next
         }
@@ -153,11 +153,11 @@ class VideoLibraryTest {
         assertTrue(AlarmScheduler.setInShuffle(app, "aaaaaaaaaaa", false))
         assertTrue(AlarmScheduler.setInShuffle(app, "bbbbbbbbbbb", false))
         assertFalse("the last one stays in", AlarmScheduler.setInShuffle(app, "ccccccccccc", false))
-        repeat(5) { assertEquals("ccccccccccc", AlarmScheduler.startRing(app)) }
+        repeat(5) { assertEquals("ccccccccccc", startRingNow(app)) }
         // A newly saved video joins on its own.
         saveFiles("ddddddddddd")
         AlarmScheduler.setVideo(app, "ddddddddddd")
-        assertEquals("ddddddddddd", AlarmScheduler.startRing(app))
+        assertEquals("ddddddddddd", startRingNow(app))
     }
 
     @Test fun snoozeReplaysTheSameVideo() {
@@ -174,23 +174,27 @@ class VideoLibraryTest {
         }
         val s = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1).get()
+        awaitAppWork()
         val ringing = s.ringingVideo!!
         // Snoozing, then the snooze ringing.
         AlarmService.snooze(app)
         editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
-        AlarmReceiver().onReceive(app, Intent())
-        assertEquals(ringing, AlarmScheduler.startRing(app))
+        val again = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
+            .create().startCommand(0, 1).get()
+        awaitAppWork()
+        assertEquals(ringing, again.ringingVideo)
+        again.stopAlarm()
         // The next ring shuffles again.
-        assertNotEquals(ringing, AlarmScheduler.startRing(app))
+        assertNotEquals(ringing, startRingNow(app))
     }
 
     @Test fun cancelledSnoozeDoesntReplay() {
         threeSaved()
         AlarmScheduler.setShuffle(app, true)
-        AlarmScheduler.startRing(app)
+        startRingNow(app)
         AlarmScheduler.snooze(app, "aaaaaaaaaaa")
         AlarmScheduler.cancelSnooze(app)
-        AlarmScheduler.startRing(app) // whatever it picks, it's a fresh pick
+        startRingNow(app) // whatever it picks, it's a fresh pick
         val saved = alarmSettings(app)
         assertNull(saved[stringPreferencesKey("snooze_video")])
         assertNull(saved[stringPreferencesKey("replay_video")])
@@ -221,7 +225,7 @@ class VideoLibraryTest {
         AlarmScheduler.setShuffle(app, true)
         AlarmScheduler.setVideo(app, "bbbbbbbbbbb")
         AlarmScheduler.setSaveVideos(app, false)
-        repeat(5) { assertEquals("bbbbbbbbbbb", AlarmScheduler.startRing(app)) }
+        repeat(5) { assertEquals("bbbbbbbbbbb", startRingNow(app)) }
         assertTrue("the files stay", VideoFiles.dir(app, "aaaaaaaaaaa").exists())
     }
 
@@ -240,6 +244,7 @@ class VideoLibraryTest {
         }
         val s = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1).get()
+        awaitAppWork()
         assertEquals("aaaaaaaaaaa", s.ringingVideo)
         assertNull("it streams in the ring screen", s.videoPlayer)
         assertEquals(0, made)

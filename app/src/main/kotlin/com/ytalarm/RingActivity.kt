@@ -44,9 +44,12 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)
@@ -59,9 +62,9 @@ import androidx.media3.ui.PlayerView
 class RingActivity : ComponentActivity() {
     private var web: WebView? = null
     private var playerView: PlayerView? = null
+    // Out of sight since onStop (Back, Home, power button), until onStart.
+    private var hidden = false
 
-    @SuppressLint("SetJavaScriptEnabled")
-    @OptIn(UnstableApi::class) // PlayerView.setShutterBackgroundColor
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Reopened from Recent apps after the alarm ended (its card outlived the app, e.g. the app was
@@ -74,9 +77,26 @@ class RingActivity : ComponentActivity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         AlarmService.screenCreated(this)
+        // Usually at once, before this returns: the service has chosen its video by the time this opens.
+        lifecycleScope.launch {
+            val id = videoToShow()
+            if (!isFinishing) show(id)
+        }
+    }
 
-        // Opened from the fallback banner, the service hasn't chosen yet: stream the one played last.
-        val videoId = AlarmService.instance?.ringingVideo ?: AlarmScheduler.lastPlayed(this) ?: AlarmScheduler.wakeVideo(this)
+    /**
+     * The video the service chose, waiting for it if the ring hasn't fully started (AlarmService.ready, a few
+     * milliseconds: the full-screen notification can open this first). Opened from the fallback banner, nothing
+     * is ringing yet: the one played last, streamed here.
+     */
+    private suspend fun videoToShow(): String {
+        AlarmService.ring.first { it.ready }
+        return AlarmService.instance?.ringingVideo ?: AlarmScheduler.settings(this).let { it.lastPlayed ?: it.wakeVideo }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @OptIn(UnstableApi::class) // PlayerView.setShutterBackgroundColor
+    private fun show(videoId: String) {
         // A saved video already plays in the service: show its picture. Its sound doesn't depend on this screen.
         playerView = AlarmService.instance?.videoPlayer?.let { p ->
             PlayerView(this).apply {
@@ -111,7 +131,7 @@ class RingActivity : ComponentActivity() {
                 addJavascriptInterface(Bridge(), "Alarm")
                 setBackgroundColor(Color.BLACK)
                 // An https base URL gives the embed an origin/Referer; YouTube refuses embeds without one (error 153).
-                loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId), "text/html", "utf-8", null)
+                loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId, play = !hidden), "text/html", "utf-8", null)
             }
         } catch (_: Exception) {
             AlarmService.videoFailed()
@@ -127,6 +147,7 @@ class RingActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        hidden = false
         AlarmService.screenVisible(this, true)
         web?.evaluateJavascript("window.wantPlay = true; window.player && player.playVideo && player.playVideo()", null)
     }
@@ -146,6 +167,7 @@ class RingActivity : ComponentActivity() {
 
     // Out of sight (Back, Home, power button): the video pauses and the service plays the tone.
     override fun onStop() {
+        hidden = true
         AlarmService.screenVisible(this, false)
         web?.evaluateJavascript("window.wantPlay = false; window.player && player.pauseVideo && player.pauseVideo()", null)
         super.onStop()
@@ -158,7 +180,8 @@ class RingActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun playerHtml(id: String) = """
+    /** The page that streams video [id]; [play]: whether the screen is showing, for window.wantPlay. */
+    private fun playerHtml(id: String, play: Boolean) = """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html,body{margin:0;height:100%;background:#000}#p{width:100%;height:100%}</style>
@@ -166,7 +189,7 @@ class RingActivity : ComponentActivity() {
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
           // Whether the ring screen is showing, so the video should be playing. Set by onStart/onStop.
-          window.wantPlay = true;
+          window.wantPlay = $play;
           function onYouTubeIframeAPIReady() {
             window.player = new YT.Player('p', {
               videoId: '$id',

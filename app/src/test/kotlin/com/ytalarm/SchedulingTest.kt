@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,7 +61,7 @@ class SchedulingTest {
     }
 
     @Test fun scheduleNextWhenDisabledDoesNothing() {
-        assertEquals(-1, AlarmScheduler.scheduleNext(app))
+        assertEquals(-1, runBlocking { AlarmScheduler.scheduleNext(app) })
         assertNull(shadowOf(am).peekNextScheduledAlarm())
     }
 
@@ -79,6 +80,7 @@ class SchedulingTest {
         AlarmScheduler.enable(app, 6, 45)
         shadowOf(am).scheduledAlarms.clear() // it has fired
         AlarmReceiver().onReceive(app, Intent())
+        awaitAppWork()
         assertNotNull(shadowOf(am).peekNextScheduledAlarm())
         assertEquals(AlarmService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
     }
@@ -91,6 +93,7 @@ class SchedulingTest {
             it[intPreferencesKey("minute")] = 30
         }
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
         assertEquals(expected(5, 30), am.nextAlarmClock!!.triggerTime)
     }
 
@@ -98,6 +101,7 @@ class SchedulingTest {
     private fun openApp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         Robolectric.buildActivity(MainActivity::class.java).setup()
+        awaitAppWork()
     }
 
     // As after a reinstall with the settings restored, or a force stop: on in the settings, nothing scheduled.
@@ -126,12 +130,15 @@ class SchedulingTest {
             it[intPreferencesKey("minute")] = 30
         }
         BootReceiver().onReceive(app, Intent())
+        awaitAppWork()
         BootReceiver().onReceive(app, Intent("com.example.SPOOF"))
+        awaitAppWork()
         assertNull(am.nextAlarmClock)
     }
 
     @Test fun bootWhenDisabledSchedulesNothing() {
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
         assertNull(shadowOf(am).peekNextScheduledAlarm())
     }
 
@@ -140,6 +147,7 @@ class SchedulingTest {
         val inNewYork = AlarmScheduler.enable(app, 7, 0)
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
         BootReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+        awaitAppWork()
         val inTokyo = am.nextAlarmClock!!.triggerTime
         assertEquals(expected(7, 0), inTokyo)
         assertTrue(inTokyo != inNewYork)
@@ -247,25 +255,40 @@ class SchedulingTest {
         val at = AlarmScheduler.snooze(app)
         shadowOf(am).scheduledAlarms.clear() // the reboot forgot it
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
         assertEquals(at, am.nextAlarmClock!!.triggerTime)
     }
 
     @Test fun bootForgetsSnoozeWhoseTimePassed() {
         editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() - 60_000 }
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertEquals(0L, AlarmScheduler.snoozedUntil(app))
     }
 
+    /** Rings as the alarm firing does: AlarmReceiver starts the service (which Robolectric only records). */
+    private fun ring() {
+        Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java)).create().startCommand(0, 1)
+        awaitAppWork()
+    }
+
+    @After fun stopRinging() {
+        AlarmService.instance?.stopAlarm()
+    }
+
+    /** The service forgets the snooze that's ringing as it starts, before it chooses the video. */
     @Test fun snoozeRingingForgetsIt() {
         editAlarmSettings(app) { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
-        AlarmReceiver().onReceive(app, Intent())
+        ring()
         assertEquals(0L, AlarmScheduler.snoozedUntil(app))
     }
 
     @Test fun dailyRingingKeepsLaterSnooze() {
         val at = AlarmScheduler.snooze(app)
         AlarmReceiver().onReceive(app, Intent())
+        awaitAppWork()
+        ring()
         assertEquals(at, AlarmScheduler.snoozedUntil(app))
     }
 

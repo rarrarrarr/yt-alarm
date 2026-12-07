@@ -6,14 +6,21 @@ import android.content.Intent
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
-        AlarmScheduler.scheduleNext(c)
-        AlarmScheduler.snoozeRang(c)
-        // An exact alarm firing is one of the moments Android lets an app start a foreground service
-        // from the background. If it refuses anyway, ring with a banner that has its own sound.
-        try {
+        // First, before anything is read: an exact alarm firing is one of the moments Android lets an app start a
+        // foreground service from the background, and only briefly. If it refuses anyway, ring with a banner that
+        // has its own sound.
+        val started = try {
             c.startForegroundService(Intent(c, AlarmService::class.java))
+            true
         } catch (_: Exception) {
             AlarmService.postFallbackNotification(c)
+            false
+        }
+        AppWork.launch(goAsync()) {
+            AlarmScheduler.scheduleNext(c)
+            // A snooze due now is the one ringing: the service forgets it before choosing its video. Without the
+            // service, this does.
+            if (!started) AlarmScheduler.snoozeRang(c)
         }
     }
 }
@@ -27,10 +34,12 @@ class BootReceiver : BroadcastReceiver() {
         // It's exported, so any app can send it an intent naming it directly. These actions only the system can
         // send; anything else is ignored.
         if (intent.action !in ACTIONS) return
-        AlarmScheduler.scheduleNext(c)
-        AlarmScheduler.restoreSnooze(c)
-        // After an app update: the old video setting has just moved into the list, to be saved.
-        Downloads.queueAll(c)
+        AppWork.launch(goAsync()) {
+            AlarmScheduler.scheduleNext(c)
+            AlarmScheduler.restoreSnooze(c)
+            // After an app update: the old video setting has just moved into the list, to be saved.
+            Downloads.queueAll(c)
+        }
     }
 
     companion object {

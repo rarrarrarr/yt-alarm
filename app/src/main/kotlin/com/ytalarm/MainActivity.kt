@@ -85,8 +85,12 @@ class MainActivity : ComponentActivity() {
         }
         // The settings can say "on" with nothing scheduled: after a reinstall (a new app isn't sent the update
         // broadcast until it's first opened) or a force stop (which may cancel the app's alarms). Set it again.
-        AlarmScheduler.scheduleNext(this)
-        Downloads.queueAll(this)
+        // In AppWork, with the Application rather than this screen: it should finish even if the screen is left at once.
+        val app = applicationContext
+        AppWork.launch {
+            AlarmScheduler.scheduleNext(app)
+            Downloads.queueAll(app)
+        }
     }
 }
 

@@ -63,21 +63,31 @@ class AlarmService : Service() {
     private var accelSteps: AccelSteps? = null
     // The saved video, playing from when the alarm begins; null when there's none and the WebView streams it.
     private var player: VideoPlayback? = null
-    /** The video this alarm plays (AlarmScheduler.startRing): saved, or streamed in the ring screen. */
+    /** The video this alarm plays (AlarmScheduler.startRing): saved, or streamed in the ring screen. Set once [ready]. */
     var ringingVideo: String? = null
         private set
     private var playerFailed = false
 
+    /**
+     * Whether the ring has fully started: the settings read and the video chosen (see [begin]). Until then STOP
+     * and Snooze wait (walk to stop may be on), and the ring screen waits to know what to show.
+     */
+    var ready = false
+        private set
+    // The settings this ring started with, for the notification; null until [ready].
+    private var settings: AlarmSettings? = null
+
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // From the notification. Refused while ringing if the steps aren't walked yet: a notification shown before
+        // walk to stop was turned on still has its buttons. Not ringing (an old notification), they just end.
         if (intent?.action == ACTION_STOP) {
-            // From a notification shown before walk to stop was turned on: it still has to be walked.
-            if (stepsLeft == 0) stopAlarm()
+            if (instance !== this || stopAllowed) stopAlarm()
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_SNOOZE) {
-            if (snoozeAllowed) snooze(this)
+            if (instance !== this || snoozeAllowed) snooze(this)
             return START_NOT_STICKY
         }
         // Every startForegroundService must be answered with startForeground, even when already ringing.
@@ -87,28 +97,29 @@ class AlarmService : Service() {
             // Android refused; ring the old way, with a banner that has its own sound.
             if (instance == null) {
                 postFallbackNotification(this)
+                AppWork.launch { AlarmScheduler.snoozeRang(this@AlarmService) } // as AlarmReceiver, without a service
                 stopSelf()
             }
             return START_NOT_STICKY
         }
-        if (instance == null) begin()
+        if (instance == null) {
+            begin()
+        } else {
+            // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
+            AppWork.launch { AlarmScheduler.snoozeRang(this@AlarmService) }
+        }
         return START_NOT_STICKY
     }
 
+    /**
+     * Starts ringing: what needs no setting at once, the rest once the settings are read ([ready]). The watchdog
+     * runs from the start, so that if the reading never ended the tone would still play (see [check]).
+     */
     private fun begin() {
         instance = this
         stopped = false
+        ready = false
         startedAt = SystemClock.elapsedRealtime()
-        if (AlarmScheduler.walkToStop(this)) {
-            stepsNeeded = AlarmScheduler.walkSteps(this)
-            stepsTaken = 0
-            snoozeNeedsSteps = AlarmScheduler.walkToSnooze(this)
-            walkEscape = AlarmScheduler.walkEscape(this)
-            // With no sensor to count them, steps could never be walked: don't ask for any.
-            if (!countSteps()) stepsNeeded = 0
-            // "Unlock without walking": STOP turns on after a while with no step to announce it.
-            if (walkEscape && stepsNeeded > 0) handler.postDelayed(::publish, Rules.WALK_ESCAPE_MS)
-        }
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
         getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
@@ -116,9 +127,32 @@ class AlarmService : Service() {
         raiseVolume(AudioManager.STREAM_ALARM) // the tone: a low alarm volume would make it too quiet to wake you
         takeAudioFocus()
         playerFailed = false
-        val video = AlarmScheduler.startRing(this).also { ringingVideo = it }
+        handler.post(watchdog)
+        publish()
+        AppWork.launch {
+            // A snooze due now is the one ringing: forget it, and have startRing replay its video. Here, just
+            // before startRing, rather than in AlarmReceiver, which would race the service to it.
+            AlarmScheduler.snoozeRang(this@AlarmService)
+            val s = AlarmScheduler.settings(this@AlarmService)
+            val video = AlarmScheduler.startRing(this@AlarmService)
+            if (!stopped) ready(s, video)
+        }
+    }
+
+    private fun ready(s: AlarmSettings, video: String) {
+        if (s.walkToStop) {
+            stepsNeeded = s.walkSteps
+            stepsTaken = 0
+            snoozeNeedsSteps = s.walkToSnooze
+            walkEscape = s.walkEscape
+            // With no sensor to count them, steps could never be walked: don't ask for any.
+            if (!countSteps()) stepsNeeded = 0
+            // "Unlock without walking": STOP turns on after a while with no step to announce it.
+            if (walkEscape && stepsNeeded > 0) handler.postDelayed(::publish, Rules.WALK_ESCAPE_MS)
+        }
+        ringingVideo = video
         // With "Save videos on the phone" off, it streams as it did before saved videos.
-        val files = if (AlarmScheduler.saveVideos(this)) VideoFiles.find(this, video) else null
+        val files = if (s.saveVideos) VideoFiles.find(this, video) else null
         player = files?.let { files ->
             try {
                 makePlayer(this, files) {
@@ -128,6 +162,14 @@ class AlarmService : Service() {
             } catch (_: Exception) {
                 null // the WebView streams it instead
             }
+        }
+        settings = s
+        ready = true
+        // The notification again, with the buttons the walk settings allow.
+        try {
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } catch (_: Exception) {
+            // It's already in the foreground, with the first notification: that one still opens the ring screen.
         }
         // With "Display over other apps" granted, Android lets us open the ring screen from the
         // background even while the phone is unlocked and in use, so it takes over from the video.
@@ -139,7 +181,6 @@ class AlarmService : Service() {
             } catch (_: Exception) {
             }
         }
-        handler.post(watchdog)
         publish()
     }
 
@@ -173,6 +214,11 @@ class AlarmService : Service() {
         // Once stopped, nothing may start the tone again: it would play on with no service to stop it.
         // (Releasing the player can report an error, which calls this, while stopAlarm is still running.)
         if (stopped) return
+        // Not started yet ([begin]): normally a few milliseconds. Should it take longer, the tone plays.
+        if (!ready) {
+            if (SystemClock.elapsedRealtime() - startedAt > Rules.SCREEN_GRACE_MS) startTone()
+            return
+        }
         val p = player
         val needed = if (p != null) {
             videoPosition(if (p.isPlaying) Rules.PLAYING else 0, p.position, false)
@@ -224,8 +270,11 @@ class AlarmService : Service() {
     /** Steps still to walk before STOP works; 0 when walk to stop is off. */
     val stepsLeft get() = Rules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt, walkEscape)
 
-    /** Whether Snooze works yet: always, unless "Snooze needs walking too" is on and steps are left. */
-    val snoozeAllowed get() = !snoozeNeedsSteps || stepsLeft == 0
+    /** Whether STOP works yet: once [ready], with no steps left. */
+    val stopAllowed get() = ready && stepsLeft == 0
+
+    /** Whether Snooze works yet: once [ready], unless "Snooze needs walking too" is on and steps are left. */
+    val snoozeAllowed get() = ready && (!snoozeNeedsSteps || stepsLeft == 0)
 
     /**
      * Counts steps while ringing, here rather than on the ring screen so that walking with the screen
@@ -363,18 +412,18 @@ class AlarmService : Service() {
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("WAKE UP")
-            .setContentText(if (AlarmScheduler.walkToStop(this)) "Tap to open, then walk to stop" else "Tap to open")
+            .setContentText(if (settings?.walkToStop == true) "Tap to open, then walk to stop" else "Tap to open")
             .setCategory(Notification.CATEGORY_ALARM)
             .setFullScreenIntent(ring, true)
             .setContentIntent(ring)
             .setOngoing(true)
         // With walk to stop, STOP (and Snooze, if it needs walking too) is only on the ring screen,
-        // where it shows the steps left.
-        val walk = AlarmScheduler.walkToStop(this)
-        if (!walk || !AlarmScheduler.walkToSnooze(this)) {
+        // where it shows the steps left. Before the settings are read ([ready]) there are no buttons yet.
+        val s = settings ?: return b.build()
+        if (!s.walkToStop || !s.walkToSnooze) {
             b.addAction(Notification.Action.Builder(null as Icon?, "Snooze", snooze).build())
         }
-        if (!walk) {
+        if (!s.walkToStop) {
             b.addAction(Notification.Action.Builder(null as Icon?, "Stop", stop).build())
         }
         return b.build()
@@ -473,7 +522,13 @@ class AlarmService : Service() {
         val videoNotPlaying get() = instance?.tonePlaying == true && (videoFailed || !videoStarted)
 
         /** What the ring screen shows, from the service's state. Not ringing: no steps, Snooze works, no message. */
-        data class RingState(val stepsLeft: Int = 0, val snoozeAllowed: Boolean = true, val videoNotPlaying: Boolean = false)
+        /** [ready]: see AlarmService.ready; true when nothing is ringing, as there's nothing to wait for. */
+        data class RingState(
+            val stepsLeft: Int = 0,
+            val snoozeAllowed: Boolean = true,
+            val videoNotPlaying: Boolean = false,
+            val ready: Boolean = true,
+        )
 
         private val ringState = MutableStateFlow(RingState())
 
@@ -485,7 +540,7 @@ class AlarmService : Service() {
         val ring: StateFlow<RingState> = ringState.asStateFlow()
 
         private fun publish() {
-            ringState.value = instance?.let { RingState(it.stepsLeft, it.snoozeAllowed, videoNotPlaying) } ?: RingState()
+            ringState.value = instance?.let { RingState(it.stepsLeft, it.snoozeAllowed, videoNotPlaying, it.ready) } ?: RingState()
         }
 
         /** For device tests: the video position the ring screen last reported, in seconds. */
