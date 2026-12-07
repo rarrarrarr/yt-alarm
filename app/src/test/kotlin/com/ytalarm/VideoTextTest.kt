@@ -31,4 +31,17 @@ class VideoTextTest {
         assertEquals("Saving… 40%", VideoText.state(Entry("abc"), saving = true, progress = 40))
         assertEquals("Waiting to save", VideoText.state(Entry("abc"), saving = true, progress = null))
     }
+
+    @Test fun durations() {
+        assertEquals("0:05", VideoText.duration(5))
+        assertEquals("3:42", VideoText.duration(222))
+        assertEquals("1:02:03", VideoText.duration(3723))
+    }
+
+    @Test fun sizes() {
+        assertEquals("1 MB", VideoText.size(1))
+        assertEquals("48 MB", VideoText.size(48_400_000))
+        assertEquals("33 MB", VideoText.size(33_152_106))
+        assertEquals("1.2 GB", VideoText.size(1_200_000_000))
+    }
 }

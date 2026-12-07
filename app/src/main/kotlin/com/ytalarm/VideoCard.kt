@@ -114,12 +114,12 @@ private fun CardStatus(s: CardState, progress: Map<String, Int>, onRetry: () -> 
         s.shuffle -> StatusLine(
             R.drawable.ic_check_circle,
             if (s.pool.isEmpty()) "No saved videos in the shuffle"
-            else "All ${s.pool.size} saved for offline · ${Rules.size(s.saved.filter { it.id in s.pool }.sumOf { it.bytes })}",
+            else "All ${s.pool.size} saved for offline · ${VideoText.size(s.saved.filter { it.id in s.pool }.sumOf { it.bytes })}",
             Palette.Ok,
         )
         else -> StatusLine(
             R.drawable.ic_check_circle,
-            listOfNotNull("Saved for offline", s.wake.quality?.let { "${it}p" }, Rules.size(s.wake.bytes)).joinToString(" · "),
+            listOfNotNull("Saved for offline", s.wake.quality?.let { "${it}p" }, VideoText.size(s.wake.bytes)).joinToString(" · "),
             Palette.Ok,
         )
     }
@@ -187,7 +187,7 @@ data class CardState(
                 wifiOnly = s.wifiOnly,
                 wake = wake,
                 saved = saved,
-                pool = Rules.shufflePool(saved.map { it.id }, excluded),
+                pool = VideoRules.shufflePool(saved.map { it.id }, excluded),
                 failed = watched.filter { it.state == State.FAILED },
                 saving = watched.filter { it.state == State.SAVING },
             )

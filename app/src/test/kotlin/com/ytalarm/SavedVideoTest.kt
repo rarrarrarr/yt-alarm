@@ -13,7 +13,7 @@ import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.Player
-import com.ytalarm.Rules.STALL_MS
+import com.ytalarm.AlarmRules.STALL_MS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals

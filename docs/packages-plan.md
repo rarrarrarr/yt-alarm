@@ -1,6 +1,6 @@
 # Packages by feature
 
-Plan written 2026-12-07, after the architecture plan was finished (docs/architecture-plan.md). Not started.
+Plan written 2026-12-07, after the architecture plan was finished (docs/architecture-plan.md).
 
 All 31 Kotlin files in `app/src/main` are in one package, `com.ytalarm`, and the tests are too. This plan
 groups them by feature: each feature's classes, ViewModel and composables together, rather than all
@@ -64,8 +64,7 @@ Each rule goes where it's used:
 | `resumeRing`, `nextRing`, `toneNeeded`, `isProgress`, `stepsLeft`, `raisedVolume` | `alarm/AlarmRules` | AlarmService, AlarmScheduler, AlarmSettingsRepository |
 | `pickVideo`, `shufflePool`, `canDelete`, `canLeaveShuffle`, `parseVideoId` | `videos/VideoRules` | AlarmScheduler, AlarmSettingsRepository, VideoLibrary, MainViewModel, VideoCard, VideoPicker, OfflineSettings |
 | `ytDlpVersion`, `isNewerYtDlp`, `checksumOf` | `ytdlp/YtDlpRules` | YtDlpUpdater |
-| `size` | `videos/VideoText` (display text, next to what uses it) | VideoText, VideoCard, OfflineSettings |
-| `duration` | delete, with its test | nothing but `VideoRulesTest` |
+| `size`, `duration` | `videos/VideoText` (display text, next to what uses it), with their tests | VideoText, VideoCard, OfflineSettings |
 
 Keep them as `object`s, so a call reads `AlarmRules.nextRing(...)` as it did `Rules.nextRing(...)`.
 
@@ -77,7 +76,7 @@ smaller to review when the one before it has already landed.
 ### 1. Split Rules.kt, in the root package
 
 Make `AlarmRules.kt`, `VideoRules.kt` and `YtDlpRules.kt` in `com.ytalarm` and move the rules as in the table.
-Delete `duration` and its test. Point the call sites at the new objects. No package changes yet, so the diff
+Move `size` and `duration` into `VideoText`, and their tests into `VideoTextTest`. Point the call sites at the new objects. No package changes yet, so the diff
 is only the split. README's "Tests" section says the decisions are in `Rules.kt`: name the three new files.
 
 ### 2. Move the screens' composables out of the activity files, in the root package
@@ -114,7 +113,7 @@ files: make it `internal`, or move it to the side that uses it.
 
 For every step:
 
-- `gradlew test` (264 before this plan, 263 after step 1 deletes `duration`'s test) and `gradlew lint`.
+- `gradlew test` (278) and `gradlew lint`.
 - `gradlew assembleRelease`: R8 must still build. `app/proguard-rules.pro` names no `com.ytalarm` class, so
   nothing there should need to change.
 
@@ -130,4 +129,5 @@ After step 3, also:
 
 ## Status
 
-Not started.
+- Step 1 done 2026-12-07: unit tests (278), lint and the release build pass. `duration` turned out to be
+  used by `VideoText` and `OfflineSettings`, so it moved to `VideoText` with `size` instead of being deleted.

@@ -129,7 +129,7 @@ class MainViewModel @Inject constructor(
      * wake-up video. False if [link] isn't a YouTube link.
      */
     fun addVideo(link: String): Boolean {
-        val id = Rules.parseVideoId(link) ?: return false
+        val id = VideoRules.parseVideoId(link) ?: return false
         viewModelScope.launch {
             val s = settings.current()
             if (s.saveVideos && s.shuffle) library.add(id) else settings.setVideo(id)
@@ -154,7 +154,7 @@ class MainViewModel @Inject constructor(
             return true
         }
         val on = id in p.excluded
-        if (!on && !Rules.canLeaveShuffle(id, p.savedIds, p.excluded)) return false
+        if (!on && !VideoRules.canLeaveShuffle(id, p.savedIds, p.excluded)) return false
         viewModelScope.launch { settings.setInShuffle(id, on) }
         return true
     }

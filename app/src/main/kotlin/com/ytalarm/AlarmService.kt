@@ -184,7 +184,7 @@ class AlarmService : Service() {
             // With no sensor to count them, steps could never be walked: don't ask for any.
             if (!countSteps()) stepsNeeded = 0
             // "Unlock without walking": STOP turns on after a while with no step to announce it.
-            if (walkEscape && stepsNeeded > 0) handler.postDelayed(::publish, Rules.WALK_ESCAPE_MS)
+            if (walkEscape && stepsNeeded > 0) handler.postDelayed(::publish, AlarmRules.WALK_ESCAPE_MS)
         }
         ringingVideo = video
         // With "Save videos on the phone" off, it streams as it did before saved videos.
@@ -252,17 +252,17 @@ class AlarmService : Service() {
         if (stopped) return
         // Not started yet ([begin]): normally a few milliseconds. Should it take longer, the tone plays.
         if (!ready) {
-            if (SystemClock.elapsedRealtime() - startedAt > Rules.SCREEN_GRACE_MS) startTone()
+            if (SystemClock.elapsedRealtime() - startedAt > AlarmRules.SCREEN_GRACE_MS) startTone()
             return
         }
         val p = player
         val needed = if (p != null) {
-            videoPosition(if (p.isPlaying) Rules.PLAYING else 0, p.position, false)
+            videoPosition(if (p.isPlaying) AlarmRules.PLAYING else 0, p.position, false)
             // The screen isn't needed: the sound plays here.
-            Rules.toneNeeded(SystemClock.elapsedRealtime(), startedAt, lastProgressAt, true, playerFailed, false, toneSince)
+            AlarmRules.toneNeeded(SystemClock.elapsedRealtime(), startedAt, lastProgressAt, true, playerFailed, false, toneSince)
         } else {
             val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
-            Rules.toneNeeded(
+            AlarmRules.toneNeeded(
                 SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced, toneSince,
             )
         }
@@ -307,7 +307,7 @@ class AlarmService : Service() {
     }
 
     /** Steps still to walk before STOP works; 0 when walk to stop is off. */
-    val stepsLeft get() = Rules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt, walkEscape)
+    val stepsLeft get() = AlarmRules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt, walkEscape)
 
     /** Whether STOP works yet: once [ready], with no steps left. */
     val stopAllowed get() = ready && stepsLeft == 0
@@ -364,7 +364,7 @@ class AlarmService : Service() {
     private fun raiseVolume(stream: Int) {
         val am = getSystemService(AudioManager::class.java)
         val now = am.getStreamVolume(stream)
-        val target = Rules.raisedVolume(now, am.getStreamMaxVolume(stream))
+        val target = AlarmRules.raisedVolume(now, am.getStreamMaxVolume(stream))
         if (target != null) {
             try {
                 am.setStreamVolume(stream, target, 0)
@@ -546,7 +546,7 @@ class AlarmService : Service() {
 
         fun videoPosition(state: Int, time: Double, muted: Boolean) {
             videoMuted = muted
-            if (Rules.isProgress(state, time, lastVideoTime)) {
+            if (AlarmRules.isProgress(state, time, lastVideoTime)) {
                 lastProgressAt = SystemClock.elapsedRealtime()
                 videoStarted = true
             }

@@ -82,7 +82,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 SwitchRow("Snooze needs walking too", null, s.walkSnooze, onChange = vm::setWalkToSnooze)
                 SwitchRow(
                     "Unlock without walking",
-                    "After ${Rules.WALK_ESCAPE_MS / 60_000} minutes of ringing, STOP works without the steps.",
+                    "After ${AlarmRules.WALK_ESCAPE_MS / 60_000} minutes of ringing, STOP works without the steps.",
                     s.walkEscape,
                     onChange = vm::setWalkEscape,
                 )

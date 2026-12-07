@@ -6,9 +6,9 @@ import android.app.NotificationManager.INTERRUPTION_FILTER_NONE
 import android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
 import android.app.NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
 import android.app.NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA
-import com.ytalarm.Rules.PLAYING
-import com.ytalarm.Rules.SCREEN_GRACE_MS
-import com.ytalarm.Rules.STALL_MS
+import com.ytalarm.AlarmRules.PLAYING
+import com.ytalarm.AlarmRules.SCREEN_GRACE_MS
+import com.ytalarm.AlarmRules.STALL_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,7 +26,7 @@ class ToneNeededTest {
         videoFailed: Boolean = false,
         silenced: Boolean = false,
         toneSince: Long? = null,
-    ) = Rules.toneNeeded(now, start, lastProgressAt, screenVisible, videoFailed, silenced, toneSince)
+    ) = AlarmRules.toneNeeded(now, start, lastProgressAt, screenVisible, videoFailed, silenced, toneSince)
 
     @Test fun videoPlayingNoTone() = assertFalse(tone())
 
@@ -65,25 +65,25 @@ class ToneNeededTest {
 }
 
 class VideoProgressTest {
-    @Test fun playingAndMoved() = assertTrue(Rules.isProgress(PLAYING, 12.5, 11.5))
-    @Test fun playingButStuck() = assertFalse(Rules.isProgress(PLAYING, 12.5, 12.5))
-    @Test fun firstReport() = assertTrue(Rules.isProgress(PLAYING, 0.0, -1.0))
-    @Test fun pausedButMoved() = assertFalse(Rules.isProgress(2, 12.5, 11.5)) // YT.PlayerState.PAUSED
-    @Test fun buffering() = assertFalse(Rules.isProgress(3, 12.5, 11.5)) // YT.PlayerState.BUFFERING
+    @Test fun playingAndMoved() = assertTrue(AlarmRules.isProgress(PLAYING, 12.5, 11.5))
+    @Test fun playingButStuck() = assertFalse(AlarmRules.isProgress(PLAYING, 12.5, 12.5))
+    @Test fun firstReport() = assertTrue(AlarmRules.isProgress(PLAYING, 0.0, -1.0))
+    @Test fun pausedButMoved() = assertFalse(AlarmRules.isProgress(2, 12.5, 11.5)) // YT.PlayerState.PAUSED
+    @Test fun buffering() = assertFalse(AlarmRules.isProgress(3, 12.5, 11.5)) // YT.PlayerState.BUFFERING
 }
 
 class RaisedVolumeTest {
-    @Test fun lowIsRaisedTo80Percent() = assertEquals(12, Rules.raisedVolume(1, 15))
-    @Test fun atTargetLeftAlone() = assertNull(Rules.raisedVolume(12, 15))
-    @Test fun louderLeftAlone() = assertNull(Rules.raisedVolume(15, 15))
-    @Test fun zeroIsRaised() = assertEquals(12, Rules.raisedVolume(0, 15))
+    @Test fun lowIsRaisedTo80Percent() = assertEquals(12, AlarmRules.raisedVolume(1, 15))
+    @Test fun atTargetLeftAlone() = assertNull(AlarmRules.raisedVolume(12, 15))
+    @Test fun louderLeftAlone() = assertNull(AlarmRules.raisedVolume(15, 15))
+    @Test fun zeroIsRaised() = assertEquals(12, AlarmRules.raisedVolume(0, 15))
 
     // 80% of 7 is 5.6: rounding down gave 5 (71%), so it rounds up to 6.
-    @Test fun roundsUp() = assertEquals(6, Rules.raisedVolume(5, 7))
+    @Test fun roundsUp() = assertEquals(6, AlarmRules.raisedVolume(5, 7))
 
     @Test fun neverBelow80Percent() {
         for (max in 1..100) {
-            val target = Rules.raisedVolume(0, max)!!
+            val target = AlarmRules.raisedVolume(0, max)!!
             assertTrue("max $max → $target", target * 5 >= max * 4 && target <= max)
         }
     }
@@ -109,23 +109,23 @@ class DoNotDisturbTest {
 }
 
 class StepsLeftTest {
-    @Test fun offNeedsNone() = assertEquals(0, Rules.stepsLeft(0, 0, 0, false))
-    @Test fun countsDown() = assertEquals(4, Rules.stepsLeft(6, 2, 60_000, false))
-    @Test fun doneAtNeeded() = assertEquals(0, Rules.stepsLeft(6, 6, 60_000, false))
-    @Test fun extraStepsAreZeroNotNegative() = assertEquals(0, Rules.stepsLeft(6, 9, 60_000, false))
-    @Test fun escapeAfterTenMinutes() = assertEquals(0, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS, true))
-    @Test fun noEscapeJustBefore() = assertEquals(6, Rules.stepsLeft(6, 0, Rules.WALK_ESCAPE_MS - 1, true))
-    @Test fun noEscapeWhenOff() = assertEquals(6, Rules.stepsLeft(6, 0, 10 * Rules.WALK_ESCAPE_MS, false))
+    @Test fun offNeedsNone() = assertEquals(0, AlarmRules.stepsLeft(0, 0, 0, false))
+    @Test fun countsDown() = assertEquals(4, AlarmRules.stepsLeft(6, 2, 60_000, false))
+    @Test fun doneAtNeeded() = assertEquals(0, AlarmRules.stepsLeft(6, 6, 60_000, false))
+    @Test fun extraStepsAreZeroNotNegative() = assertEquals(0, AlarmRules.stepsLeft(6, 9, 60_000, false))
+    @Test fun escapeAfterTenMinutes() = assertEquals(0, AlarmRules.stepsLeft(6, 0, AlarmRules.WALK_ESCAPE_MS, true))
+    @Test fun noEscapeJustBefore() = assertEquals(6, AlarmRules.stepsLeft(6, 0, AlarmRules.WALK_ESCAPE_MS - 1, true))
+    @Test fun noEscapeWhenOff() = assertEquals(6, AlarmRules.stepsLeft(6, 0, 10 * AlarmRules.WALK_ESCAPE_MS, false))
 }
 
 class ResumeRingTest {
     private val now = 1_000_000_000L
 
-    @Test fun justCutOffResumes() = assertTrue(Rules.resumeRing(now - 1_000, now))
-    @Test fun atOnceResumes() = assertTrue(Rules.resumeRing(now, now))
-    @Test fun justUnderAnHourResumes() = assertTrue(Rules.resumeRing(now - Rules.RESUME_MS + 1, now))
-    @Test fun anHourOldDoesNot() = assertFalse(Rules.resumeRing(now - Rules.RESUME_MS, now))
-    @Test fun noRingDoesNot() = assertFalse(Rules.resumeRing(0, now))
+    @Test fun justCutOffResumes() = assertTrue(AlarmRules.resumeRing(now - 1_000, now))
+    @Test fun atOnceResumes() = assertTrue(AlarmRules.resumeRing(now, now))
+    @Test fun justUnderAnHourResumes() = assertTrue(AlarmRules.resumeRing(now - AlarmRules.RESUME_MS + 1, now))
+    @Test fun anHourOldDoesNot() = assertFalse(AlarmRules.resumeRing(now - AlarmRules.RESUME_MS, now))
+    @Test fun noRingDoesNot() = assertFalse(AlarmRules.resumeRing(0, now))
     // The clock was put back since: when it began can't be trusted.
-    @Test fun startInTheFutureDoesNot() = assertFalse(Rules.resumeRing(now + 60_000, now))
+    @Test fun startInTheFutureDoesNot() = assertFalse(AlarmRules.resumeRing(now + 60_000, now))
 }

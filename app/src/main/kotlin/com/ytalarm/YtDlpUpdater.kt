@@ -170,20 +170,20 @@ class YtDlpUpdater @Inject constructor(
     private suspend fun install(channel: YtDlpChannel): Boolean {
         val release = JSONObject(String(http.get(apiUrl(channel))))
         val name = release.getString("tag_name")
-        if (Rules.ytDlpVersion(name) == null) throw Unverified("unexpected release name \"$name\"")
+        if (YtDlpRules.ytDlpVersion(name) == null) throw Unverified("unexpected release name \"$name\"")
         val assets = release.getJSONArray("assets").let { a ->
             (0 until a.length()).associate { a.getJSONObject(it).let { o -> o.getString("name") to o.getString("browser_download_url") } }
         }
         fun asset(n: String) = assets[n] ?: throw Unverified("the release has no $n")
 
-        if (!Rules.isNewerYtDlp(name, installed())) {
+        if (!YtDlpRules.isNewerYtDlp(name, installed())) {
             record(problem = null)
             return false
         }
         val sums = http.get(asset(SUMS))
         val sig = http.get(asset("$SUMS.sig"))
         if (!signature.verify(sums, sig)) throw Unverified("the signature doesn't match yt-dlp's key")
-        val expected = Rules.checksumOf(String(sums), BIN) ?: throw Unverified("no checksum for $BIN")
+        val expected = YtDlpRules.checksumOf(String(sums), BIN) ?: throw Unverified("no checksum for $BIN")
 
         val dir = libraryDir(c).apply { mkdirs() }
         val tmp = File(dir, "$BIN.download")
@@ -254,7 +254,7 @@ class YtDlpUpdater @Inject constructor(
         val file = File(libraryDir(c), BIN)
         if (!file.exists()) return
         val installed = versionInside(file) ?: return // unreadable: leave it to the library
-        if (!Rules.isNewerYtDlp(BUNDLED, installed)) return
+        if (!YtDlpRules.isNewerYtDlp(BUNDLED, installed)) return
         file.delete()
         store.edit {
             it.remove(VERSION)

@@ -24,13 +24,13 @@ class AlarmScheduler @Inject constructor(
     private val c = context.applicationContext
 
     /**
-     * Whether the next ring plays a saved video (with "Save videos" on, Rules.pickVideo has one to pick),
+     * Whether the next ring plays a saved video (with "Save videos" on, VideoRules.pickVideo has one to pick),
      * rather than streaming the wake-up video, which before the first unlock means the tone.
      */
     suspend fun savedVideoWillPlay(): Boolean {
         val s = settings.current()
         return s.saveVideos &&
-            Rules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, Random.Default) != null
+            VideoRules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, Random.Default) != null
     }
 
     /**
@@ -86,7 +86,7 @@ class AlarmScheduler @Inject constructor(
     suspend fun scheduleNext(): Long {
         val s = settings.current()
         if (!s.enabled) return -1
-        val next = Rules.nextRing(s.hour, s.minute, System.currentTimeMillis(), ZoneId.systemDefault())
+        val next = AlarmRules.nextRing(s.hour, s.minute, System.currentTimeMillis(), ZoneId.systemDefault())
         setAt(next, DAILY)
         return next
     }

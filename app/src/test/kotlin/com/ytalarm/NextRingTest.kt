@@ -15,7 +15,7 @@ class NextRingTest {
 
     /** The ring time as wall-clock time in [zone], with the UTC offset so a clock change shows. */
     private fun ring(hour: Int, minute: Int, now: Long, zone: ZoneId = ny): String =
-        ZonedDateTime.ofInstant(Instant.ofEpochMilli(Rules.nextRing(hour, minute, now, zone)), zone).toOffsetDateTime().toString()
+        ZonedDateTime.ofInstant(Instant.ofEpochMilli(AlarmRules.nextRing(hour, minute, now, zone)), zone).toOffsetDateTime().toString()
 
     @Test fun laterToday() = assertEquals("2026-06-10T07:00-04:00", ring(7, 0, millis("2026-06-10T06:00")))
 

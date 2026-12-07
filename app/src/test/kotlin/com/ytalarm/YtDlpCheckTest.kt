@@ -20,45 +20,45 @@ class YtDlpCheckTest {
     // --- release names ---
 
     @Test fun releaseNames() {
-        assertEquals(listOf(2026L, 12L, 6L), Rules.ytDlpVersion("2026.12.06"))
-        assertEquals(listOf(2026L, 12L, 6L, 3813L), Rules.ytDlpVersion("2026.12.06.003813"))
-        assertNull(Rules.ytDlpVersion("v2026.12.06"))
-        assertNull(Rules.ytDlpVersion("2026.12"))
-        assertNull(Rules.ytDlpVersion("latest"))
-        assertNull(Rules.ytDlpVersion(""))
+        assertEquals(listOf(2026L, 12L, 6L), YtDlpRules.ytDlpVersion("2026.12.06"))
+        assertEquals(listOf(2026L, 12L, 6L, 3813L), YtDlpRules.ytDlpVersion("2026.12.06.003813"))
+        assertNull(YtDlpRules.ytDlpVersion("v2026.12.06"))
+        assertNull(YtDlpRules.ytDlpVersion("2026.12"))
+        assertNull(YtDlpRules.ytDlpVersion("latest"))
+        assertNull(YtDlpRules.ytDlpVersion(""))
     }
 
     @Test fun neverBackwards() {
-        assertTrue(Rules.isNewerYtDlp("2026.12.06", "2025.11.12"))
-        assertFalse(Rules.isNewerYtDlp("2025.11.12", "2026.12.06"))
-        assertFalse("the same", Rules.isNewerYtDlp("2026.12.06", "2026.12.06"))
-        assertTrue("dates compare as numbers", Rules.isNewerYtDlp("2026.12.06", "2026.9.30"))
-        assertTrue("a fix to a stable release", Rules.isNewerYtDlp("2026.12.06.1", "2026.12.06"))
+        assertTrue(YtDlpRules.isNewerYtDlp("2026.12.06", "2025.11.12"))
+        assertFalse(YtDlpRules.isNewerYtDlp("2025.11.12", "2026.12.06"))
+        assertFalse("the same", YtDlpRules.isNewerYtDlp("2026.12.06", "2026.12.06"))
+        assertTrue("dates compare as numbers", YtDlpRules.isNewerYtDlp("2026.12.06", "2026.9.30"))
+        assertTrue("a fix to a stable release", YtDlpRules.isNewerYtDlp("2026.12.06.1", "2026.12.06"))
     }
 
     @Test fun nightlyAndStable() {
-        assertTrue("nightly from the same day", Rules.isNewerYtDlp("2026.12.06.003813", "2026.12.06"))
-        assertFalse("stable doesn't replace a same-day nightly", Rules.isNewerYtDlp("2026.12.06", "2026.12.06.003813"))
-        assertTrue("stable from a later day does", Rules.isNewerYtDlp("2026.12.20", "2026.12.06.003813"))
+        assertTrue("nightly from the same day", YtDlpRules.isNewerYtDlp("2026.12.06.003813", "2026.12.06"))
+        assertFalse("stable doesn't replace a same-day nightly", YtDlpRules.isNewerYtDlp("2026.12.06", "2026.12.06.003813"))
+        assertTrue("stable from a later day does", YtDlpRules.isNewerYtDlp("2026.12.20", "2026.12.06.003813"))
     }
 
     @Test fun notAVersionIsNeverNewer() {
-        assertFalse(Rules.isNewerYtDlp("9999.99.99-evil", "2025.11.12"))
-        assertFalse(Rules.isNewerYtDlp("2026.12.06", "unknown"))
+        assertFalse(YtDlpRules.isNewerYtDlp("9999.99.99-evil", "2025.11.12"))
+        assertFalse(YtDlpRules.isNewerYtDlp("2026.12.06", "unknown"))
     }
 
     // --- the checksum file ---
 
     @Test fun checksumOfRealFile() {
-        assertEquals("72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d", Rules.checksumOf(String(sums), "yt-dlp"))
-        assertNull("only the exact name", Rules.checksumOf(String(sums), "yt-dl"))
+        assertEquals("72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d", YtDlpRules.checksumOf(String(sums), "yt-dlp"))
+        assertNull("only the exact name", YtDlpRules.checksumOf(String(sums), "yt-dl"))
     }
 
     @Test fun checksumFormats() {
         val h = "AB".repeat(32)
-        assertEquals(h.lowercase(), Rules.checksumOf("$h *yt-dlp\r\n", "yt-dlp"))
-        assertNull(Rules.checksumOf("abc  yt-dlp", "yt-dlp"))
-        assertNull(Rules.checksumOf("", "yt-dlp"))
+        assertEquals(h.lowercase(), YtDlpRules.checksumOf("$h *yt-dlp\r\n", "yt-dlp"))
+        assertNull(YtDlpRules.checksumOf("abc  yt-dlp", "yt-dlp"))
+        assertNull(YtDlpRules.checksumOf("", "yt-dlp"))
     }
 
     // --- the signature ---

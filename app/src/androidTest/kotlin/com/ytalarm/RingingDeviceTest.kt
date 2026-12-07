@@ -105,7 +105,7 @@ class RingingDeviceTest : DeviceTest() {
             ring()
             assertTrue(
                 "no message on the ring screen",
-                device.wait(Until.hasObject(By.textContains("alarm tone is playing")), Rules.STALL_MS + 15_000),
+                device.wait(Until.hasObject(By.textContains("alarm tone is playing")), AlarmRules.STALL_MS + 15_000),
             )
             assertTrue("tone not playing", tonePlaying)
         } finally {
@@ -172,7 +172,7 @@ class RingingDeviceTest : DeviceTest() {
             // BootReceiver gets TIMEZONE_CHANGED and sets the alarm for 7:00 in the new zone.
             waitUntil("alarm moved to 7:00 in $zone", 10_000) {
                 alarms.nextAlarmClock?.triggerTime ==
-                    Rules.nextRing(7, 0, System.currentTimeMillis(), ZoneId.of(zone))
+                    AlarmRules.nextRing(7, 0, System.currentTimeMillis(), ZoneId.of(zone))
             }
         } finally {
             if (enabled) runBlocking { scheduler.enable(hour, minute) } else runBlocking { scheduler.disable() }

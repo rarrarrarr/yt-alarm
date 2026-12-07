@@ -17,9 +17,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
-import com.ytalarm.Rules.PLAYING
-import com.ytalarm.Rules.SCREEN_GRACE_MS
-import com.ytalarm.Rules.STALL_MS
+import com.ytalarm.AlarmRules.PLAYING
+import com.ytalarm.AlarmRules.SCREEN_GRACE_MS
+import com.ytalarm.AlarmRules.STALL_MS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -393,7 +393,7 @@ class AlarmServiceTest {
         val s = ring()
         openScreen()
         runBlocking { settings.setWalkToSnooze(true) } // read when the alarm began: still off for this one
-        pass((Rules.WALK_ESCAPE_MS / 1000).toInt())
+        pass((AlarmRules.WALK_ESCAPE_MS / 1000).toInt())
         assertEquals(0, s.stepsLeft)
         assertTrue(s.snoozeAllowed)
         button("STOP").assertIsEnabled()
@@ -404,7 +404,7 @@ class AlarmServiceTest {
         runBlocking { settings.setWalkToSnooze(true) }
         val s = ring()
         openScreen()
-        pass(2 * (Rules.WALK_ESCAPE_MS / 1000).toInt())
+        pass(2 * (AlarmRules.WALK_ESCAPE_MS / 1000).toInt())
         assertEquals(settings.now().walkSteps, s.stepsLeft)
         assertFalse(s.snoozeAllowed)
         button("Walk 6 more steps").assertIsNotEnabled()

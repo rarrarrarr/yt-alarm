@@ -80,7 +80,7 @@ class SavedVideoDeviceTest : DeviceTest() {
         ringSaved()
         device.pressHome()
         // Past the time the ring screen gets before the tone would take over a streamed video.
-        Thread.sleep(Rules.SCREEN_GRACE_MS + 2_000)
+        Thread.sleep(AlarmRules.SCREEN_GRACE_MS + 2_000)
         val before = playerPosition
         Thread.sleep(2_000)
         assertTrue("the saved video stopped after Home", playerPosition != before)

@@ -40,7 +40,7 @@ private val qualities = listOf(360, 720, 1080)
 
 /**
  * Settings' Offline video section, as in the mockups: save videos on the phone, quality, Wi-Fi only,
- * the saved videos with their delete buttons (Rules.canDelete decides which), and the yt-dlp line.
+ * the saved videos with their delete buttons (VideoRules.canDelete decides which), and the yt-dlp line.
  * With saving off, the rest is hidden; the files stay. [s] and [progress] come from SettingsViewModel.
  */
 @Composable
@@ -72,7 +72,7 @@ fun OfflineSettings(
                 Text("Saved videos", Modifier.weight(1f), fontSize = 16.sp)
                 val saved = s.entries.filter { it.state == State.SAVED }
                 Text(
-                    "${saved.size} ${if (saved.size == 1) "video" else "videos"} · ${Rules.size(saved.sumOf { it.bytes })}",
+                    "${saved.size} ${if (saved.size == 1) "video" else "videos"} · ${VideoText.size(saved.sumOf { it.bytes })}",
                     color = Palette.TextDim, fontSize = 13.sp,
                 )
             }
@@ -151,7 +151,7 @@ private fun SavedVideoRow(
     onDelete: () -> Unit,
 ) {
     val sub = when (e.state) {
-        State.SAVED -> listOfNotNull(e.lengthSeconds?.let(Rules::duration), Rules.size(e.bytes), DateFormat.format("d MMM", e.savedAt))
+        State.SAVED -> listOfNotNull(e.lengthSeconds?.let(VideoText::duration), VideoText.size(e.bytes), DateFormat.format("d MMM", e.savedAt))
             .joinToString(" · ")
         State.FAILED -> "Couldn't save it: ${e.error ?: "the download failed"}"
         State.SAVING -> VideoText.state(e, saving = true, progress = progress)
@@ -206,7 +206,7 @@ data class OfflineState(
                 wake = wake,
                 shuffle = shuffle,
                 // As AlarmSettingsRepository.canDelete, from the list read once here (it reads the list again for each video).
-                deletable = ids.filter { Rules.canDelete(it, ids, saved, wake, shuffle, excluded) }.toSet(),
+                deletable = ids.filter { VideoRules.canDelete(it, ids, saved, wake, shuffle, excluded) }.toSet(),
                 ytDlp = ytDlpText(ytDlp),
             )
         }

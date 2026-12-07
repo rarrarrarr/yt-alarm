@@ -56,7 +56,7 @@ data class AlarmSettings(
     /** Walk to stop: STOP works only after walking [walkSteps] steps. */
     val walkToStop: Boolean,
     val walkSteps: Int,
-    /** With walk to stop on: STOP (and Snooze) work anyway after Rules.WALK_ESCAPE_MS of ringing. Off unless chosen. */
+    /** With walk to stop on: STOP (and Snooze) work anyway after AlarmRules.WALK_ESCAPE_MS of ringing. Off unless chosen. */
     val walkEscape: Boolean,
     /** With walk to stop on: Snooze also works only after walking the steps. */
     val walkToSnooze: Boolean,
@@ -199,16 +199,16 @@ class AlarmSettingsRepository @Inject constructor(
     /** Puts saved video [id] in the shuffle or leaves it out; returns false if it's the last one in and can't leave. */
     suspend fun setInShuffle(id: String, on: Boolean): Boolean {
         val excluded = current().shuffleExcluded
-        if (!on && !Rules.canLeaveShuffle(id, library.savedIds(), excluded)) return false
+        if (!on && !VideoRules.canLeaveShuffle(id, library.savedIds(), excluded)) return false
         write { it[SHUFFLE_EXCLUDED] = if (on) excluded - id else excluded + id }
         return true
     }
 
-    /** Whether video [id] can be deleted now: see Rules.canDelete. */
+    /** Whether video [id] can be deleted now: see VideoRules.canDelete. */
     suspend fun canDelete(id: String): Boolean {
         val s = current()
         val all = library.all()
-        return Rules.canDelete(
+        return VideoRules.canDelete(
             id, all.map { it.id }, all.filter { it.state == VideoLibrary.State.SAVED }.map { it.id },
             s.wakeVideo, s.shuffle, s.shuffleExcluded,
         )
@@ -237,7 +237,7 @@ class AlarmSettingsRepository @Inject constructor(
 
     /**
      * The alarm is starting to ring: chooses its video and records it as [AlarmSettings.lastPlayed]. A snooze
-     * ringing replays the video that was snoozed; otherwise Rules.pickVideo chooses, and with no saved video to
+     * ringing replays the video that was snoozed; otherwise VideoRules.pickVideo chooses, and with no saved video to
      * pick the wake-up video streams.
      */
     suspend fun startRing(random: Random = Random.Default): String {
@@ -245,11 +245,11 @@ class AlarmSettingsRepository @Inject constructor(
         val s = p.toSettings()
         val now = System.currentTimeMillis()
         // A ring cut off by the process ending (see interruptedRing) plays on with its own video and start time.
-        val resumed = p[RINGING_VIDEO]?.takeIf { Rules.resumeRing(p[RINGING_SINCE] ?: 0L, now) }
+        val resumed = p[RINGING_VIDEO]?.takeIf { AlarmRules.resumeRing(p[RINGING_SINCE] ?: 0L, now) }
         val id = resumed
             ?: p[REPLAY_VIDEO]
             ?: if (s.saveVideos) {
-                Rules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
+                VideoRules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
             } else {
                 null
             }
@@ -272,11 +272,11 @@ class AlarmSettingsRepository @Inject constructor(
 
     /**
      * Whether a ring was cut off by the process ending (an app update, low memory, a reboot) recently enough to
-     * ring again (Rules.resumeRing). One too old is forgotten.
+     * ring again (AlarmRules.resumeRing). One too old is forgotten.
      */
     suspend fun interruptedRing(): Boolean {
         val since = read()[RINGING_SINCE] ?: return false
-        if (Rules.resumeRing(since, System.currentTimeMillis())) return true
+        if (AlarmRules.resumeRing(since, System.currentTimeMillis())) return true
         ringEnded()
         return false
     }

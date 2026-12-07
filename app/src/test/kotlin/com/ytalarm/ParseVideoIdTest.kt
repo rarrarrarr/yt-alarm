@@ -7,11 +7,11 @@ import org.junit.Test
 class ParseVideoIdTest {
     private val id = "2N0ShfOOEq4"
 
-    private fun parses(input: String) = assertEquals(input, id, Rules.parseVideoId(input))
+    private fun parses(input: String) = assertEquals(input, id, VideoRules.parseVideoId(input))
 
     @Test fun bareId() = parses(id)
     @Test fun bareIdWithSpaces() = parses("  $id \n")
-    @Test fun idWithDashAndUnderscore() = assertEquals("a-b_c-d_e-f", Rules.parseVideoId("a-b_c-d_e-f"))
+    @Test fun idWithDashAndUnderscore() = assertEquals("a-b_c-d_e-f", VideoRules.parseVideoId("a-b_c-d_e-f"))
 
     @Test fun watchLink() = parses("https://www.youtube.com/watch?v=$id")
     @Test fun watchLinkMobile() = parses("https://m.youtube.com/watch?v=$id")
@@ -25,9 +25,9 @@ class ParseVideoIdTest {
     @Test fun musicLink() = parses("https://music.youtube.com/watch?v=$id&feature=share")
     @Test fun sharedWithText() = parses("Check this out: https://youtu.be/$id")
 
-    @Test fun empty() = assertNull(Rules.parseVideoId(""))
-    @Test fun tooShort() = assertNull(Rules.parseVideoId("2N0ShfOOEq"))
-    @Test fun tooLong() = assertNull(Rules.parseVideoId("2N0ShfOOEq45"))
-    @Test fun channelLink() = assertNull(Rules.parseVideoId("https://www.youtube.com/@somechannel"))
-    @Test fun otherSite() = assertNull(Rules.parseVideoId("https://example.com/page"))
+    @Test fun empty() = assertNull(VideoRules.parseVideoId(""))
+    @Test fun tooShort() = assertNull(VideoRules.parseVideoId("2N0ShfOOEq"))
+    @Test fun tooLong() = assertNull(VideoRules.parseVideoId("2N0ShfOOEq45"))
+    @Test fun channelLink() = assertNull(VideoRules.parseVideoId("https://www.youtube.com/@somechannel"))
+    @Test fun otherSite() = assertNull(VideoRules.parseVideoId("https://example.com/page"))
 }

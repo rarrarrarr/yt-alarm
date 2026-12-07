@@ -243,7 +243,7 @@ data class PickerState(
                 entries = entries,
                 savedIds = saved,
                 excluded = excluded,
-                pool = Rules.shufflePool(saved, excluded),
+                pool = VideoRules.shufflePool(saved, excluded),
                 wake = s.wakeVideo,
             )
         }

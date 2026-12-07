@@ -61,7 +61,7 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         // Folders with a video in them that the list doesn't know.
         val known = checked.map { it.id }.toSet()
         File(c.createDeviceProtectedStorageContext().filesDir, "videos").listFiles()
-            ?.filter { it.isDirectory && it.name !in known && Rules.parseVideoId(it.name) == it.name }
+            ?.filter { it.isDirectory && it.name !in known && VideoRules.parseVideoId(it.name) == it.name }
             ?.sortedBy { it.lastModified() }
             ?.forEach { dir -> VideoFiles.find(c, dir.name)?.let { checked += checkFiles(Entry(dir.name)) } }
         if (checked != listed) write(checked)
@@ -87,7 +87,7 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         write(all().map { if (it.id == entry.id) entry else it })
     }
 
-    /** Takes video [id] out of the list and deletes its files. Callers check Rules.canDelete first. */
+    /** Takes video [id] out of the list and deletes its files. Callers check VideoRules.canDelete first. */
     @Synchronized
     fun remove(id: String) {
         write(read().filter { it.id != id })

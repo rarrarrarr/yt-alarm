@@ -37,7 +37,7 @@ class RebootDeviceTest {
         Regex("""origWhen (\d+) whenElapsed -?\d+ ${Regex.escape(context.packageName)}\}""")
             .findAll(shell("dumpsys alarm")).map { it.groupValues[1].toLong() }.toSet()
 
-    private fun expected() = Rules.nextRing(
+    private fun expected() = AlarmRules.nextRing(
         saved.getInt("testHour", HOUR), saved.getInt("testMinute", MINUTE),
         System.currentTimeMillis(), ZoneId.systemDefault(),
     )

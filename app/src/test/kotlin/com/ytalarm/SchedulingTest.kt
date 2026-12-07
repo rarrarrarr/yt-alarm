@@ -48,7 +48,7 @@ class SchedulingTest {
     @After fun restoreZone() = TimeZone.setDefault(zone)
 
     private fun expected(hour: Int, minute: Int) =
-        Rules.nextRing(hour, minute, System.currentTimeMillis(), ZoneId.systemDefault())
+        AlarmRules.nextRing(hour, minute, System.currentTimeMillis(), ZoneId.systemDefault())
 
     /** The receiver the scheduled alarm will fire. */
     @Suppress("DEPRECATION") // the operation field has no getter replacement in Robolectric 4.18
@@ -371,7 +371,7 @@ class SchedulingTest {
     }
 
     @Test fun ringCutOffLongAgoIsForgotten() {
-        cutOffRing(ago = Rules.RESUME_MS)
+        cutOffRing(ago = AlarmRules.RESUME_MS)
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         awaitAppWork()
         assertNull(shadowOf(am).peekNextScheduledAlarm())
