@@ -1,0 +1,159 @@
+package com.ytalarm
+
+import android.annotation.SuppressLint
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.format.DateFormat
+import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+
+/** What the main screen shows: the time, the alarm, any permission problem, the video card and the picker. */
+data class MainState(
+    /** The time shown, which Set alarm uses: the alarm's own until another is picked. */
+    val hour: Int,
+    val minute: Int,
+    val alarm: AlarmState,
+    val problem: Pair<String, Intent>?,
+    /** What the last button did ("Alarm set for…", "Test alarm in 10 seconds…"); else the line says what's set. */
+    val message: String?,
+    val card: CardState,
+    val picker: PickerState,
+)
+
+/**
+ * The main screen's state and what its buttons, the video card and the picker do. The time picked and the
+ * last button's message are kept in [saved], so they outlast the app being closed in the background.
+ */
+class MainViewModel(app: Application, private val saved: SavedStateHandle) : ScreenViewModel<MainState>(app) {
+    val progress = downloadProgress()
+
+    private fun hour(): Int = saved[HOUR] ?: AlarmScheduler.hour(app)
+    private fun minute(): Int = saved[MINUTE] ?: AlarmScheduler.minute(app)
+
+    override fun read(): MainState {
+        val entries = VideoLibrary.all(app)
+        return MainState(
+            hour = hour(),
+            minute = minute(),
+            alarm = AlarmState.read(app),
+            problem = permissionProblem(app),
+            message = saved[MESSAGE],
+            card = CardState.from(app, entries),
+            picker = PickerState.from(app, entries),
+        )
+    }
+
+    /** Back on the screen (from the phone's settings, after Fix, say): read the permissions again. */
+    fun onResume() {
+        if (!AlarmScheduler.isEnabled(app)) saved[MESSAGE] = null
+        refresh()
+    }
+
+    fun pickTime(hour: Int, minute: Int) {
+        saved[HOUR] = hour
+        saved[MINUTE] = minute
+        refresh()
+    }
+
+    fun setAlarm() {
+        val at = AlarmScheduler.enable(app, hour(), minute())
+        if (at > 0) saved[MESSAGE] = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
+        refresh()
+    }
+
+    fun turnOff() {
+        AlarmScheduler.disable(app)
+        saved[MESSAGE] = null
+        refresh()
+    }
+
+    fun testIn10s() {
+        AlarmScheduler.testIn(app, 10)
+        saved[MESSAGE] = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
+        refresh()
+    }
+
+    /** The card's Try again: every video the alarm uses that failed to save. */
+    fun retryFailed() {
+        CardState.from(app, VideoLibrary.all(app)).failed.forEach { Downloads.retry(app, it.id) }
+    }
+
+    /**
+     * Adds the video [link] points to: with shuffle on it joins the shuffle once saved; otherwise it's the new
+     * wake-up video. False if [link] isn't a YouTube link.
+     */
+    fun addVideo(link: String): Boolean {
+        val id = Rules.parseVideoId(link) ?: return false
+        if (AlarmScheduler.saveVideos(app) && AlarmScheduler.shuffle(app)) VideoLibrary.add(app, id) else AlarmScheduler.setVideo(app, id)
+        Downloads.queueAll(app)
+        return true
+    }
+
+    fun setShuffle(on: Boolean) = AlarmScheduler.setShuffle(app, on)
+
+    /**
+     * A video's row tapped in the picker: with shuffle on, in or out of the shuffle; otherwise the wake-up video.
+     * False if it was refused: one saved video has to stay in the shuffle.
+     */
+    fun pick(id: String): Boolean {
+        val p = PickerState.from(app, VideoLibrary.all(app))
+        if (!p.shuffle) {
+            AlarmScheduler.setVideo(app, id)
+            return true
+        }
+        return AlarmScheduler.setInShuffle(app, id, id in p.excluded)
+    }
+
+    companion object {
+        private const val HOUR = "hour"
+        private const val MINUTE = "minute"
+        private const val MESSAGE = "message"
+
+        /** Makes it with the screen's Application (see ScreenViewModel.app) and its saved state. */
+        val Factory = viewModelFactory { initializer { MainViewModel(this[APPLICATION_KEY]!!, createSavedStateHandle()) } }
+    }
+}
+
+/** The alarm as AlarmScheduler has it. */
+data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val snoozedUntil: Long) {
+    companion object {
+        fun read(c: Context) = AlarmState(
+            AlarmScheduler.isEnabled(c), AlarmScheduler.hour(c), AlarmScheduler.minute(c), AlarmScheduler.snoozedUntil(c),
+        )
+    }
+}
+
+/** The one permission problem that would stop the alarm from working, and the settings page that fixes it. */
+internal fun permissionProblem(c: Context): Pair<String, Intent>? {
+    val nm = c.getSystemService(NotificationManager::class.java)
+    val pkg = c.packageName
+    return when {
+        !nm.areNotificationsEnabled() -> "Notifications are off: the alarm can't show." to
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+        Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() ->
+            "Allow full-screen alerts, or the alarm only shows as a small banner." to
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$pkg".toUri())
+        !AlarmScheduler.canScheduleExact(c) -> "Allow alarms & reminders, or the alarm can't be set." to
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$pkg".toUri())
+        !Settings.canDrawOverlays(c) ->
+            "Allow display over other apps, or the alarm only rings as a banner while you're using the phone." to
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$pkg".toUri())
+        !c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg) ->
+            "Set battery use to unrestricted, or the phone may put the app to sleep and skip the alarm." to
+                @SuppressLint("BatteryLife")
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$pkg".toUri())
+        DoNotDisturb.blocksAlarms(c) ->
+            "Do Not Disturb is set to block alarms, so it would silence this one too. Let alarms through." to
+                Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
+        else -> null
+    }
+}

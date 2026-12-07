@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 
@@ -53,7 +54,7 @@ import androidx.media3.ui.PlayerView
  * a streamed one pauses and the tone plays instead.
  *
  * The activity makes the player view or WebView and runs its lifecycle; RingScreen (Compose) only lays it
- * out with the buttons.
+ * out with the buttons, whose state and clicks are RingViewModel's.
  */
 class RingActivity : ComponentActivity() {
     private var web: WebView? = null
@@ -117,27 +118,9 @@ class RingActivity : ComponentActivity() {
             null
         }
         val content: View? = playerView ?: web
-        val snoozeMinutes = AlarmScheduler.snoozeMinutes(this)
         setContent {
             YtAlarmTheme {
-                RingScreen(
-                    content = content,
-                    snoozeMinutes = snoozeMinutes,
-                    onStop = {
-                        // Disabled until the steps are walked, but a click can still be sent (accessibility tools).
-                        if ((AlarmService.instance?.stepsLeft ?: 0) == 0) {
-                            AlarmService.stop(this)
-                            finishAndRemoveTask()
-                        }
-                    },
-                    onSnooze = {
-                        // Disabled until the steps are walked (if it needs them), but a click can still be sent.
-                        if (AlarmService.instance?.snoozeAllowed != false) {
-                            AlarmService.snooze(this)
-                            finishAndRemoveTask()
-                        }
-                    },
-                )
+                RingScreen(content, onDone = ::finishAndRemoveTask)
             }
         }
     }
@@ -215,14 +198,28 @@ class RingActivity : ComponentActivity() {
 }
 
 /**
- * The ring screen on black: the video ([content], the activity's player view or WebView), and Snooze and STOP
- * below it. With no video (null), or one that never started, it says why the tone plays instead. STOP's words
- * and whether each button works come from AlarmService.ring, which changes with each step (walk to stop).
+ * The ring screen, from RingViewModel: the video ([content], the activity's player view or WebView), and Snooze
+ * and STOP. [onDone] closes the screen once one of them has ended the alarm.
  */
 @Composable
-fun RingScreen(content: View?, snoozeMinutes: Int, onStop: () -> Unit, onSnooze: () -> Unit) {
+fun RingScreen(content: View?, onDone: () -> Unit, vm: RingViewModel = viewModel(factory = RingViewModel.Factory)) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    RingScreen(
+        content, s,
+        onStop = { if (vm.stop()) onDone() },
+        onSnooze = { if (vm.snooze()) onDone() },
+    )
+}
+
+/**
+ * The ring screen on black: the video ([content]), and Snooze and STOP below it. With no video (null), or one
+ * that never started, it says why the tone plays instead. STOP's words and whether each button works come from
+ * the service's ring state, which changes with each step (walk to stop).
+ */
+@Composable
+fun RingScreen(content: View?, s: RingScreenState, onStop: () -> Unit, onSnooze: () -> Unit) {
     // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work, as RingState's default.
-    val ring by AlarmService.ring.collectAsStateWithLifecycle()
+    val ring = s.ring
     val left = ring.stepsLeft
     val snoozeAllowed = ring.snoozeAllowed
     Column(Modifier.fillMaxSize().background(ComposeColor.Black).safeDrawingPadding()) {
@@ -245,7 +242,7 @@ fun RingScreen(content: View?, snoozeMinutes: Int, onStop: () -> Unit, onSnooze:
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RingButton(
-                "Snooze $snoozeMinutes min", filled = false, enabled = snoozeAllowed, onClick = onSnooze,
+                "Snooze ${s.snoozeMinutes} min", filled = false, enabled = snoozeAllowed, onClick = onSnooze,
                 fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
             )
             RingButton(
@@ -301,4 +298,4 @@ private fun RingButton(
 
 @Preview(widthDp = 411, heightDp = 891)
 @Composable
-private fun RingScreenPreview() = YtAlarmTheme { RingScreen(null, 8, {}, {}) }
+private fun RingScreenPreview() = YtAlarmTheme { RingScreen(null, RingScreenState(snoozeMinutes = 8), {}, {}) }

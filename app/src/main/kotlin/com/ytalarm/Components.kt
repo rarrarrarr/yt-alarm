@@ -33,7 +33,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -62,47 +61,13 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /*
  * The pieces every Compose screen builds from, in the mockups' look (docs/compose-plan.md).
  */
-
-/**
- * A count that goes up when what the screens show may have changed: the video list (VideoLibrary.changes),
- * a setting (AlarmScheduler.changes, from here or from the alarm), the yt-dlp line (YtDlpUpdater.changes),
- * and each time the screen comes back, for what nothing announces (permissions changed in the phone's
- * settings). Read it as a key, to read them again. Nothing is watched while the screen is in the background.
- */
-@Composable
-fun changes(): Int {
-    val c = LocalContext.current
-    var count by remember { mutableIntStateOf(0) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            count++
-            merge(VideoLibrary.changes.drop(1), AlarmScheduler.changes(c), YtDlpUpdater.changes(c)).collect { count++ }
-        }
-    }
-    return count
-}
-
-/** Saving videos' progress (0 to 100) by id, from Downloads.progress, while the screen shows. */
-@Composable
-fun downloadProgress(): Map<String, Int> {
-    val c = LocalContext.current
-    val flow = remember(c) { Downloads.progress(c) }
-    return flow.collectAsStateWithLifecycle(emptyMap()).value
-}
 
 /** A screen's title bar, 64 dp: the title, after a back arrow calling [onBack] if given. */
 @Composable

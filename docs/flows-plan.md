@@ -136,3 +136,7 @@ elsewhere show at once, the worker's progress), lint, all device tests, `scripts
 
 Not seen yet: a download's percentage moving on screen (on the emulator downloads finish too fast to
 watch), walk to stop on the phone with real steps, anything on the phone.
+
+Later (2026-12-06): `changes()` became `appChanges()` in `ScreenViewModel.kt`, a Flow each screen's ViewModel
+(MainViewModel, SettingsViewModel; RingViewModel follows `AlarmService.ring`) reads its state again on. The
+screens call `refresh()` on resume, and Settings after the "Physical activity" prompt, in place of the counters.

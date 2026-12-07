@@ -16,16 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -35,24 +29,18 @@ import com.ytalarm.VideoLibrary.State
 
 /**
  * The main screen's wake-up video card, as in the mockups: the video (or Shuffle), whether it's saved
- * on the phone, saving with a percentage, or failed with **Try again**, and **Change**, which opens the
- * picker. Read again whenever the video list or a setting changes (changes()).
+ * on the phone, saving with a percentage, or failed with **Try again** ([onRetry]), and **Change**
+ * ([onChange]), which opens the picker. [s] and [progress] come from MainViewModel.
  */
 @Composable
-fun VideoCard(modifier: Modifier = Modifier) {
-    val c = LocalContext.current
-    var picking by rememberSaveable { mutableStateOf(false) }
-    val version = changes()
-    val s = remember(version) { CardState.read(c) }
-    val progress = downloadProgress()
-
+fun VideoCard(s: CardState, progress: Map<String, Int>, onChange: () -> Unit, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth().background(Palette.Surface, RoundedCornerShape(16.dp))
             .padding(start = 14.dp, top = 2.dp, end = 14.dp, bottom = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Wake-up video", Modifier.weight(1f), color = Palette.TextDim, fontSize = 13.sp)
-            AccentTextButton("Change", onClick = { picking = true }, iconAfter = R.drawable.ic_chevron)
+            AccentTextButton("Change", onClick = onChange, iconAfter = R.drawable.ic_chevron)
         }
         if (s.shuffle) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -78,13 +66,7 @@ fun VideoCard(modifier: Modifier = Modifier) {
                 }
             }
         }
-        Column(Modifier.padding(top = 10.dp)) { CardStatus(s, progress, onRetry = {
-            s.failed.forEach { Downloads.retry(c, it.id) }
-        }) }
-    }
-
-    if (picking) {
-        VideoPicker(onClose = { picking = false })
+        Column(Modifier.padding(top = 10.dp)) { CardStatus(s, progress, onRetry) }
     }
 }
 
@@ -175,7 +157,7 @@ private fun StackCard(x: Dp, y: Dp, color: Color, content: @Composable () -> Uni
 }
 
 /** What the card shows, read in one go. */
-private data class CardState(
+data class CardState(
     val save: Boolean,
     val shuffle: Boolean,
     val wifiOnly: Boolean,
@@ -191,10 +173,10 @@ private data class CardState(
     val saving: List<VideoLibrary.Entry>,
 ) {
     companion object {
-        fun read(c: Context): CardState {
+        /** From the settings and [entries], the video list (VideoLibrary.all). */
+        fun from(c: Context, entries: List<VideoLibrary.Entry>): CardState {
             val save = AlarmScheduler.saveVideos(c)
             val shuffle = save && AlarmScheduler.shuffle(c)
-            val entries = VideoLibrary.all(c)
             val wakeId = AlarmScheduler.wakeVideo(c)
             val excluded = AlarmScheduler.shuffleExcluded(c)
             val saved = entries.filter { it.state == State.SAVED }

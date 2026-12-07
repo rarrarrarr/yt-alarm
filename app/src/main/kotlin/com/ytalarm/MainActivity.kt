@@ -1,15 +1,11 @@
 package com.ytalarm
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.app.NotificationManager
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
@@ -42,9 +38,7 @@ import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,8 +56,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,66 +94,54 @@ class MainActivity : ComponentActivity() {
  * The time (tap it to change it), the one permission problem that would stop the alarm working, the wake-up
  * video card, Set alarm, Turn off, Test in 10 s, Settings, and a line saying what the alarm will do.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(openSettings: () -> Unit) {
-    val c = LocalContext.current
-    // The time shown, which Set alarm uses: the alarm's own until another is picked.
-    var hour by rememberSaveable { mutableIntStateOf(AlarmScheduler.hour(c)) }
-    var minute by rememberSaveable { mutableIntStateOf(AlarmScheduler.minute(c)) }
-    var pickingTime by rememberSaveable { mutableStateOf(false) }
-    // What the last button did ("Alarm set for…", "Test alarm in 10 seconds…"); else the line says what's set.
-    var message by rememberSaveable { mutableStateOf<String?>(null) }
-    // The alarm is read again when a setting changes (the buttons here, a snooze, the alarm moving to the next
-    // day), and permissions each time the screen comes back (from the phone's settings, after Fix).
-    val version = changes()
-    LifecycleResumeEffect(Unit) {
-        if (!AlarmScheduler.isEnabled(c)) message = null
+fun MainScreen(openSettings: () -> Unit, vm: MainViewModel = viewModel(factory = MainViewModel.Factory)) {
+    // Read again when a setting changes (the buttons here, a snooze, the alarm moving to the next day), and
+    // the permissions each time the screen comes back (from the phone's settings, after Fix).
+    val s by vm.state.collectAsStateWithLifecycle()
+    val progress by vm.progress.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(vm) {
+        vm.onResume()
         onPauseOrDispose {}
     }
-    val problem = remember(version) { permissionProblem(c) }
-    val alarm = remember(version) { AlarmState.read(c) }
+    // Which dialog or sheet is open is the screen's own business, not the ViewModel's.
+    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    var pickingVideo by rememberSaveable { mutableStateOf(false) }
+    val alarm = s.alarm
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing)) {
         TopBar("YT Alarm")
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-            Clock(hour, minute, pending = alarm.enabled && (hour != alarm.hour || minute != alarm.minute), onClick = { pickingTime = true })
-            if (problem != null) Problem(problem.first, problem.second, Modifier.padding(top = 16.dp))
-            VideoCard(Modifier.padding(top = 16.dp))
+            Clock(s.hour, s.minute, pending = alarm.enabled && (s.hour != alarm.hour || s.minute != alarm.minute), onClick = { pickingTime = true })
+            s.problem?.let { (text, fix) -> Problem(text, fix, Modifier.padding(top = 16.dp)) }
+            VideoCard(s.card, progress, onChange = { pickingVideo = true }, onRetry = vm::retryFailed, Modifier.padding(top = 16.dp))
             Pill(
-                "Set alarm (daily)", filled = true,
-                onClick = {
-                    val at = AlarmScheduler.enable(c, hour, minute)
-                    if (at > 0) message = "Alarm set for " + DateFormat.format("EEE HH:mm", at)
-                },
+                "Set alarm (daily)", filled = true, onClick = vm::setAlarm,
                 Modifier.fillMaxWidth().padding(top = 16.dp), height = 52.dp, fontSize = 16.sp,
             )
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill("Turn off", filled = false, onClick = {
-                    AlarmScheduler.disable(c)
-                    message = null
-                }, Modifier.weight(1f), height = 48.dp)
-                Pill("Test in 10 s", filled = false, onClick = {
-                    AlarmScheduler.testIn(c, 10)
-                    message = "Test alarm in 10 seconds. Lock the screen, or open a video and leave it playing."
-                }, Modifier.weight(1f), height = 48.dp)
+                Pill("Turn off", filled = false, onClick = vm::turnOff, Modifier.weight(1f), height = 48.dp)
+                Pill("Test in 10 s", filled = false, onClick = vm::testIn10s, Modifier.weight(1f), height = 48.dp)
             }
             AccentTextButton(
                 "Settings", onClick = openSettings,
                 Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp), fontSize = 15.sp,
             )
             Text(
-                statusLine(alarm, message), Modifier.fillMaxWidth().padding(top = 6.dp),
+                statusLine(alarm, s.message), Modifier.fillMaxWidth().padding(top = 6.dp),
                 fontSize = 16.sp, textAlign = TextAlign.Center,
             )
         }
     }
 
     if (pickingTime) {
-        AlarmTimeDialog(hour, minute, onSet = { h, m ->
-            hour = h
-            minute = m
-        }, onDismiss = { pickingTime = false })
+        AlarmTimeDialog(s.hour, s.minute, onSet = vm::pickTime, onDismiss = { pickingTime = false })
+    }
+    if (pickingVideo) {
+        VideoPicker(
+            s.picker, progress, onAdd = vm::addVideo, onShuffle = vm::setShuffle, onPick = vm::pick,
+            onClose = { pickingVideo = false },
+        )
     }
 }
 
@@ -245,45 +228,10 @@ private fun Problem(text: String, fix: Intent, modifier: Modifier = Modifier) {
     }
 }
 
-/** The alarm as AlarmScheduler has it. */
-private data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val snoozedUntil: Long) {
-    companion object {
-        fun read(c: Context) = AlarmState(
-            AlarmScheduler.isEnabled(c), AlarmScheduler.hour(c), AlarmScheduler.minute(c), AlarmScheduler.snoozedUntil(c),
-        )
-    }
-}
-
 /** Snoozed until when, else what the last button did, else whether the alarm is on and when. */
 private fun statusLine(a: AlarmState, message: String?): String = when {
     a.snoozedUntil > System.currentTimeMillis() -> "Snoozed until " + DateFormat.format("HH:mm", a.snoozedUntil)
     message != null -> message
     a.enabled -> "Alarm on: every day at %02d:%02d".format(a.hour, a.minute)
     else -> "Alarm off"
-}
-
-/** The one permission problem that would stop the alarm from working, and the settings page that fixes it. */
-private fun permissionProblem(c: Context): Pair<String, Intent>? {
-    val nm = c.getSystemService(NotificationManager::class.java)
-    val pkg = c.packageName
-    return when {
-        !nm.areNotificationsEnabled() -> "Notifications are off: the alarm can't show." to
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
-        Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() ->
-            "Allow full-screen alerts, or the alarm only shows as a small banner." to
-                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$pkg".toUri())
-        !AlarmScheduler.canScheduleExact(c) -> "Allow alarms & reminders, or the alarm can't be set." to
-            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$pkg".toUri())
-        !Settings.canDrawOverlays(c) ->
-            "Allow display over other apps, or the alarm only rings as a banner while you're using the phone." to
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$pkg".toUri())
-        !c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg) ->
-            "Set battery use to unrestricted, or the phone may put the app to sleep and skip the alarm." to
-                @SuppressLint("BatteryLife")
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$pkg".toUri())
-        DoNotDisturb.blocksAlarms(c) ->
-            "Do Not Disturb is set to block alarms, so it would silence this one too. Let alarms through." to
-                Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
-        else -> null
-    }
 }

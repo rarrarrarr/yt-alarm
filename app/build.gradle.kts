@@ -224,6 +224,8 @@ dependencies {
     implementation(libs.core.ktx)
     // Runs a screen's refresh only while it's showing.
     implementation(libs.lifecycle.runtime.compose)
+    // Each screen's state lives in a ViewModel (ScreenViewModel.kt); viewModel() gets it in Compose.
+    implementation(libs.lifecycle.viewmodel.compose)
     // Checks the signature on yt-dlp updates (YtDlpUpdater).
     implementation(libs.bouncycastle.bcpg)
 

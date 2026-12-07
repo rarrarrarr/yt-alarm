@@ -31,7 +31,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,28 +55,26 @@ import androidx.compose.ui.unit.sp
  * the Shuffle switch, and the saved videos, with radio buttons (shuffle off: which one wakes you) or
  * checkboxes (shuffle on: which ones it picks from). Videos not saved yet show but can't be picked.
  * With "Save videos on the phone" off there's no shuffle, and any video can be picked: it streams.
- * Read again whenever the video list or a setting changes (changes()).
+ * [s] and [progress] come from MainViewModel. [onAdd] adds the video a link points to, false if it isn't a
+ * YouTube link; [onPick] picks a video or puts it in or out of the shuffle, false if that was refused.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoPicker(onClose: () -> Unit) {
+fun VideoPicker(
+    s: PickerState,
+    progress: Map<String, Int>,
+    onAdd: (String) -> Boolean,
+    onShuffle: (Boolean) -> Unit,
+    onPick: (String) -> Boolean,
+    onClose: () -> Unit,
+) {
     val c = LocalContext.current
-    val version = changes()
-    val s = remember(version) { PickerState.read(c) }
-    val progress = downloadProgress()
+    // What's being typed stays here: it's the text field's, and goes when the sheet closes.
     var link by rememberSaveable { mutableStateOf("") }
     var linkError by rememberSaveable { mutableStateOf(false) }
 
     fun add() {
-        val id = Rules.parseVideoId(link)
-        if (id == null) {
-            linkError = true
-            return
-        }
-        // With shuffle on it joins the shuffle once saved; otherwise it's the new wake-up video.
-        if (s.shuffle) VideoLibrary.add(c, id) else AlarmScheduler.setVideo(c, id)
-        Downloads.queueAll(c)
-        link = ""
+        if (onAdd(link)) link = "" else linkError = true
     }
 
     // Open all the way, not half: the list is at the bottom. Swiping down closes it.
@@ -106,7 +103,7 @@ fun VideoPicker(onClose: () -> Unit) {
                 Modifier.padding(top = 6.dp), color = Palette.TextDim, fontSize = 12.sp,
             )
             if (s.save) {
-                ShuffleRow(s.shuffle, onChange = { AlarmScheduler.setShuffle(c, it) }, Modifier.padding(top = 14.dp))
+                ShuffleRow(s.shuffle, onChange = onShuffle, Modifier.padding(top = 14.dp))
             }
             Text(
                 when {
@@ -123,12 +120,8 @@ fun VideoPicker(onClose: () -> Unit) {
                         e, VideoText.state(e, s.save, progress[e.id]), pickable, s.shuffle,
                         checked = if (s.shuffle) pickable && e.id !in s.excluded else e.id == s.wake,
                         onPick = {
-                            if (s.shuffle) {
-                                if (!AlarmScheduler.setInShuffle(c, e.id, e.id in s.excluded)) {
-                                    Toast.makeText(c, "One saved video has to stay in the shuffle.", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                AlarmScheduler.setVideo(c, e.id)
+                            if (!onPick(e.id)) {
+                                Toast.makeText(c, "One saved video has to stay in the shuffle.", Toast.LENGTH_SHORT).show()
                             }
                         },
                     )
@@ -230,7 +223,7 @@ private fun PickerRow(
 }
 
 /** What the sheet shows, read in one go. */
-private data class PickerState(
+data class PickerState(
     val save: Boolean,
     val shuffle: Boolean,
     val entries: List<VideoLibrary.Entry>,
@@ -240,9 +233,9 @@ private data class PickerState(
     val wake: String,
 ) {
     companion object {
-        fun read(c: Context): PickerState {
+        /** From the settings and [entries], the video list (VideoLibrary.all). */
+        fun from(c: Context, entries: List<VideoLibrary.Entry>): PickerState {
             val save = AlarmScheduler.saveVideos(c)
-            val entries = VideoLibrary.all(c)
             val saved = entries.filter { it.state == VideoLibrary.State.SAVED }.map { it.id }
             val excluded = AlarmScheduler.shuffleExcluded(c)
             return PickerState(

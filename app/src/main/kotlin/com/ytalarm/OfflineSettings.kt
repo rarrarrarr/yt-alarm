@@ -23,12 +23,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,15 +42,18 @@ private val qualities = listOf(360, 720, 1080)
 /**
  * Settings' Offline video section, as in the mockups: save videos on the phone, quality, Wi-Fi only,
  * the saved videos with their delete buttons (Rules.canDelete decides which), and the yt-dlp line.
- * With saving off, the rest is hidden; the files stay. Read again whenever the video list, a setting or
- * the yt-dlp line changes (changes()).
+ * With saving off, the rest is hidden; the files stay. [s] and [progress] come from SettingsViewModel.
  */
 @Composable
-fun OfflineSettings() {
-    val c = LocalContext.current
-    val version = changes()
-    val s = remember(version) { OfflineState.read(c) }
-    val progress = downloadProgress()
+fun OfflineSettings(
+    s: OfflineState,
+    progress: Map<String, Int>,
+    onSave: (Boolean) -> Unit,
+    onQuality: (Int) -> Unit,
+    onWifiOnly: (Boolean) -> Unit,
+    onRetry: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column {
@@ -61,19 +62,13 @@ fun OfflineSettings() {
             "Save videos on the phone",
             "No internet needed at ring time, no ads, and they play right after a restart.",
             s.save,
-            onChange = { on ->
-                AlarmScheduler.setSaveVideos(c, on)
-                if (on) Downloads.queueAll(c) else Downloads.cancelAll(c)
-            },
+            onChange = onSave,
             Modifier.padding(top = 8.dp),
         )
         if (s.save) {
-            QualityRow(s.quality, onPick = { AlarmScheduler.setQuality(c, it) }, Modifier.padding(top = 10.dp))
+            QualityRow(s.quality, onPick = onQuality, Modifier.padding(top = 10.dp))
             Text("Quality applies to videos saved from now on.", Modifier.padding(top = 4.dp), color = Palette.TextDim, fontSize = 12.sp)
-            SwitchRow("Download on Wi-Fi only", null, s.wifiOnly, onChange = {
-                AlarmScheduler.setWifiOnly(c, it)
-                Downloads.requeue(c)
-            }, Modifier.padding(top = 8.dp))
+            SwitchRow("Download on Wi-Fi only", null, s.wifiOnly, onChange = onWifiOnly, Modifier.padding(top = 8.dp))
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Saved videos", Modifier.weight(1f), fontSize = 16.sp)
                 val saved = s.entries.filter { it.state == State.SAVED }
@@ -94,7 +89,7 @@ fun OfflineSettings() {
                             progress = progress[e.id],
                             isAlarm = !s.shuffle && e.id == s.wake,
                             canDelete = e.id in s.deletable,
-                            onRetry = { Downloads.retry(c, e.id) },
+                            onRetry = { onRetry(e.id) },
                             onDelete = { deleting = e.id },
                         )
                     }
@@ -112,7 +107,7 @@ fun OfflineSettings() {
             text = { Text("${VideoText.title(toDelete)}\n\nIts files are removed from the phone. You can add it again later.") },
             confirmButton = {
                 TextButton({
-                    Downloads.delete(c, toDelete.id)
+                    onDelete(toDelete.id)
                     deleting = null
                 }) { Text("Delete") }
             },
@@ -186,7 +181,7 @@ private fun SavedVideoRow(
 }
 
 /** What the section shows, read from the settings, the video list and the downloads in one go. */
-private data class OfflineState(
+data class OfflineState(
     val save: Boolean,
     val quality: Int,
     val wifiOnly: Boolean,
