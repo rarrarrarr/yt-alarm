@@ -42,17 +42,30 @@ fail() { echo "  FAIL: $*"; failed=1; }
 ok() { echo "  ok: $*"; }
 
 screen() { # the screen's UI as XML
-    sh uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || true
-    sh cat /data/local/tmp/smoke.xml
+    # A dump taken while the screen changes (the keyboard opening) can come back empty: try again.
+    local xml
+    for _ in 1 2 3; do
+        sh uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || true
+        xml=$(sh cat /data/local/tmp/smoke.xml 2>/dev/null || true)
+        has '<node' "$xml" && break
+        sleep 1
+    done
+    echo "$xml"
 }
 
-tap() { # taps the first element whose text matches the regex; fails if there's none
-    local el b
-    el=$(first "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" "$(screen)")
-    b=$(first '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$el" | tr '[],' '   ')
-    [ -n "$b" ] || return 1
-    set -- $b
-    sh input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+tap() { # taps the first element whose text matches the regex; fails if there's none, after 3 tries
+    local el b try
+    for try in 1 2 3; do
+        el=$(first "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" "$(screen)")
+        b=$(first '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$el" | tr '[],' '   ')
+        if [ -n "$b" ]; then
+            set -- $b
+            sh input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+            return 0
+        fi
+        [ "$try" = 3 ] || sleep 1
+    done
+    return 1
 }
 
 wait_for() { # seconds, then a command; true once the command succeeds
@@ -70,7 +83,21 @@ top_activity() { first 'topResumedActivity=[^ ]+ [^ ]+ [^ ]+' "$(sh dumpsys acti
 ringing() { has RingActivity "$(top_activity)"; }
 open_app() { sh am start -n $pkg/.ui.main.MainActivity >/dev/null 2>&1; }
 
-ytdlp_status() { # Settings' yt-dlp lines, from the main screen; goes back to it
+ytdlp_status() { # Settings' yt-dlp lines, from the main screen; goes back to it. Up to 3 tries.
+    local text
+    for _ in 1 2 3; do
+        text=$(ytdlp_status_once || true)
+        if [ -n "$text" ]; then
+            echo "$text"
+            return 0
+        fi
+        open_app # back to the main screen, wherever the try left off
+        sleep 2
+    done
+    return 1
+}
+
+ytdlp_status_once() {
     local text
     tap Settings || return 1
     sleep 2

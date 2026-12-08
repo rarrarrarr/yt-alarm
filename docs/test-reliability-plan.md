@@ -133,3 +133,18 @@ reports kept saying playing (state 1) with its time advancing, as the page pause
 alarm is never silent after Home; on the emulator `onStop` simply came later than the 5 s the test allowed (the
 launcher's idle report, up to the ~10 s timeout). The test now waits 12 s, with a comment saying why. The
 temporary logs are removed. Not rerun on the emulator.
+
+**Step 2 done 2026-12-08.** `screen()` dumps again (up to 3 tries) until the XML has a `<node`; `tap` tries 3 times
+with a fresh `screen()`, so every caller gets it; `ytdlp_status` repeats the whole read (as `ytdlp_status_once`) up
+to 3 times, reopening the main screen between tries. The picker step already waited for each element
+(`wait_for 20 tap ...`), so it was left alone. The script also runs on a phone now, with `--wipe` (it clears the
+app's data). Run 3 times in a row on the OnePlus (1.0.99-44fafad plus the script change): all passed, every check
+ok, including the signed nightly update. The output doesn't say whether any retry was needed in those runs.
+
+**Step 3 done 2026-12-08**, changed for the emulator being out: `scripts/device-checks.sh [--wipe]`. `--wipe`
+marks a test device (an emulator counts as one without it): it then also runs `reboot-test.sh --pin` and
+`release-smoke-test.sh --wipe`, and clears the app at the end so nothing the checks set rings later. Without it,
+only the device tests. The device is `ANDROID_SERIAL` or the only one connected (two: it refuses); if adb lists
+nothing it restarts the adb server once, then stops with a message (checked with a serial that isn't connected).
+README describes it. Run on the OnePlus with `--wipe`: all passed (device tests 16, 2 skipped: the reboot pair the
+script runs; the locked reboot test; the smoke test), the PIN removed and no app alarms left after.

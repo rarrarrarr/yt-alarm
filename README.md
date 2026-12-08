@@ -93,15 +93,24 @@ The reboot test checks that the daily alarm is set again after a restart. It reb
 bash scripts/reboot-test.sh
 ```
 
-With `--pin` (emulator only) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone, and with the ring screen showing its buttons. It removes the PIN afterwards.
+With `--pin` (a device without a lock of its own: the emulator or a test phone) it sets a PIN and leaves the device locked after the reboot, as a phone is after an overnight update, and checks the alarm still gets set and rings before the first unlock: with the saved video if the alarm has one to play, otherwise with the tone, and with the ring screen showing its buttons. It removes the PIN afterwards.
 
-The tests above run debug builds, which R8 doesn't shrink. R8 can break code that libraries reach by reflection, which shows only in the release build, so check that build itself before putting it on the phone, and after updating youtubedl-android, media3, WorkManager or Bouncy Castle. It clears the app's data, so it runs on the emulator only, and needs the signing key:
+The tests above run debug builds, which R8 doesn't shrink. R8 can break code that libraries reach by reflection, which shows only in the release build, so check that build itself before putting it on the phone, and after updating youtubedl-android, media3, WorkManager or Bouncy Castle. It clears the app's data, so it runs on an emulator, or on a test phone with `--wipe`, and needs the signing key:
 
 ```shell
 bash scripts/release-smoke-test.sh
 ```
 
 It installs the release APK, then checks a video downloads (unpacking Python, reading the video's details), "Test in 10 s" plays the saved video, yt-dlp updates with its signature checked, and nothing crashed. For the update it adds a video that doesn't exist: its download fails, so the app updates to the nightly yt-dlp (the bundled one is already the latest stable). When it fails on a missing class or constructor, add a keep rule to `app/proguard-rules.pro`; `mappings/` has the build's mapping file to read the stack trace.
+
+To run all of the device checks above in one go, with a summary at the end (each check's output in `build/device-checks/`):
+
+```shell
+bash scripts/device-checks.sh          # any device: the device tests only
+bash scripts/device-checks.sh --wipe   # a test phone or emulator: also the locked reboot test and the smoke test
+```
+
+`--wipe` lets it clear the app's data, set a PIN and reboot, so never use it on the phone you rely on. It stops at once if the device isn't connected, and clears the app at the end so nothing the checks set rings later.
 
 ## Signing
 
