@@ -27,6 +27,13 @@ sh() { "$adb" shell "$@" | tr -d '\r'; }
 # Output is searched in a variable, never as "command | grep -q": with pipefail, grep -q stopping at its first match
 # makes the command fail on the closed pipe, and a match would count as none.
 has() { grep -qE "$1" <<<"$2"; }
+# When this app's alarms are due (epoch millis), comma-separated, from dumpsys alarm; "none" if there are none.
+# Read here, before an instrumented run force-stops the app: on Android 13 that cancels its alarms.
+app_alarms() {
+    local found
+    found=$(grep -oE 'origWhen [0-9]+ whenElapsed -?[0-9]+ com\.ytalarm\}' <<<"$(sh dumpsys alarm)" | awk '{print $2}' | paste -sd, - || true)
+    echo "${found:-none}"
+}
 
 instrument() { # phase, then extra "-e name value" arguments
     local phase=$1 out
@@ -147,7 +154,25 @@ if [ -n "$pin" ]; then
             echo "  The ring screen did NOT show its buttons."
             failed=1
         fi
-        sh am force-stop com.ytalarm # STOP: can't tap it from here
+        # STOP, tapped on the ring screen. Not a force stop: on Android 13 that also cancels tomorrow's alarm,
+        # which the ring has just set.
+        # The STOP button's bounds, "[x1,y1][x2,y2]": the last four numbers of its node.
+        stop=$(grep -oE 'text="STOP"[^>]*bounds="[^"]*"' <<<"$(sh cat /data/local/tmp/ring.xml)" \
+            | grep -oE '[0-9]+' | tail -4 | paste -sd' ' - || true)
+        if [ -n "$stop" ]; then
+            read -r x1 y1 x2 y2 <<<"$stop"
+            sh input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+            for _ in $(seq 10); do
+                has 'ServiceRecord.*AlarmService' "$(sh dumpsys activity services com.ytalarm)" || break
+                sleep 1
+            done
+        fi
+        if has 'ServiceRecord.*AlarmService' "$(sh dumpsys activity services com.ytalarm)"; then
+            echo "  Couldn't tap STOP: force-stopping it (on Android 13 that also cancels tomorrow's alarm)."
+            sh am force-stop com.ytalarm
+        else
+            echo "  Stopped with STOP."
+        fi
     else
         echo "  did NOT ring before the first unlock."
         failed=1
@@ -156,7 +181,7 @@ if [ -n "$pin" ]; then
 fi
 
 echo "Checking the alarm was set again..."
-if ! instrument after; then
+if ! instrument after -e scheduled "$(app_alarms)"; then
     failed=1
 fi
 if [ -n "$failed" ]; then

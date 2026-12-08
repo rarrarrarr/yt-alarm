@@ -265,7 +265,14 @@ page (signed out there) with `return_to` the new-issue link. The filled-in issue
 - The script's last check (`RebootDeviceTest.afterReboot`) failed: "daily alarm not set again (scheduled: [])".
   Not the app: `am instrument` force-stops the app before the test runs, and on Android 13 a force stop cancels
   its alarms (on the emulator's Android 16 they come back, so it passed there). The log's `SET` line at the ring
-  shows the right time was set. To fix in the script: check `dumpsys alarm` from the shell before instrumenting
-  `afterReboot`.
+  shows the right time was set.
+- Fixed in the script, **not yet run to the end**: it reads the app's alarms with `dumpsys alarm` before
+  instrumenting `afterReboot` and passes them in (`-e scheduled`), which the test counts too; and it stops the
+  ring by tapping its STOP button (bounds from the uiautomator dump) rather than `am force-stop`, which on
+  Android 13 also cancelled the alarm the ring had just set for tomorrow (force stop is now only the fallback).
+  The rerun was cut short: adb's server died mid-run, the script couldn't STOP, and the alarm rang 2+ minutes on
+  the locked OnePlus until recovered by hand (adb server restart, force stop, PIN removed, app data cleared).
+  **Next session: rerun `ANDROID_SERIAL=d158807a bash scripts/reboot-test.sh --pin` and watch it**; then a few
+  real mornings on the main phone, reading Recent alarms after.
 
 Remaining open questions: 500 lines or by age; downloads.

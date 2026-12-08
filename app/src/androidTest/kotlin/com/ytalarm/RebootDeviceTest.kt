@@ -71,11 +71,15 @@ class RebootDeviceTest {
         assumeTrue("run by scripts/reboot-test.sh", phase == "after")
         try {
             // BOOT_COMPLETED can arrive a little after boot finishes.
+            // What the script read from `dumpsys alarm` before starting this run, which force-stopped the app: on
+            // Android 13 (the OnePlus) a force stop cancels the app's alarms, so they may be gone by now.
+            val before = InstrumentationRegistry.getArguments().getString("scheduled").orEmpty()
+                .split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
             val end = System.currentTimeMillis() + 60_000
-            while (expected() !in scheduledAlarms() && System.currentTimeMillis() < end) Thread.sleep(1000)
+            while (expected() !in scheduledAlarms() + before && System.currentTimeMillis() < end) Thread.sleep(1000)
             assertTrue(
-                "daily alarm not set again after the reboot (scheduled: ${scheduledAlarms()}, expected ${expected()})",
-                expected() in scheduledAlarms(),
+                "daily alarm not set again after the reboot (scheduled: ${scheduledAlarms()}, before this run: $before, expected ${expected()})",
+                expected() in scheduledAlarms() + before,
             )
         } finally {
             if (saved.contains("enabled")) {
