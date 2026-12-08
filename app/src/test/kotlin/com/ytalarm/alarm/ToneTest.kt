@@ -159,4 +159,17 @@ class ToneTest {
         t.run(1)
         assertEquals(2, loads)
     }
+
+    /** Which sound plays, for the log's SOUND line. */
+    @Test fun playingSaysWhichSound() {
+        val t = tone({ null }, { ringtone })
+        assertEquals(Tone.NONE, t.playing)
+        t.run(1)
+        assertEquals(1, t.playing)
+        t.stop()
+        assertEquals(Tone.NONE, t.playing)
+        val none = tone({ null })
+        none.run(1)
+        assertEquals(Tone.BEEP, none.playing)
+    }
 }

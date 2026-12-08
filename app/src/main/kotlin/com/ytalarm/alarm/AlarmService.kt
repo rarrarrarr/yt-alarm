@@ -143,9 +143,9 @@ class AlarmService : Service(), RingControl {
         ready = false
         startedAt = SystemClock.elapsedRealtime()
         ringing.began(this, startedAt)
-        tone.reset()
+        tone.reset(ring)
         notifications.cancelFallback()
-        audio.start()
+        audio.start(ring)
         playerFailed = false
         handler.post(watchdog)
         ringing.publish()
@@ -238,21 +238,21 @@ class AlarmService : Service(), RingControl {
         if (stopped) return
         // Not started yet ([begin]): normally a few milliseconds. Should it take longer, the tone plays.
         if (!ready) {
-            if (SystemClock.elapsedRealtime() - startedAt > AlarmRules.SCREEN_GRACE_MS) startTone()
+            if (SystemClock.elapsedRealtime() - startedAt > AlarmRules.SCREEN_GRACE_MS) startTone("not started")
             return
         }
         val p = player
-        val needed = if (p != null) {
+        val why = if (p != null) {
             ringing.videoPosition(if (p.isPlaying) AlarmRules.PLAYING else 0, p.position, false)
             // The screen isn't needed: the sound plays here.
-            AlarmRules.toneNeeded(SystemClock.elapsedRealtime(), startedAt, ringing.lastProgressAt, true, playerFailed, false, tone.since)
+            AlarmRules.toneReason(SystemClock.elapsedRealtime(), startedAt, ringing.lastProgressAt, true, playerFailed, null, tone.since)
         } else {
-            val silenced = ringing.videoMuted || audio.silenced()
-            AlarmRules.toneNeeded(
+            val silenced = if (ringing.videoMuted) "video muted" else audio.silencedBy()
+            AlarmRules.toneReason(
                 SystemClock.elapsedRealtime(), startedAt, ringing.lastProgressAt, ringing.screenVisible, ringing.videoFailed, silenced, tone.since,
             )
         }
-        if (needed) startTone() else stopTone()
+        if (why != null) startTone(why) else stopTone()
     }
 
     /** The saved video's player, for the ring screen to show; null when the video streams in the ring screen. */
@@ -277,7 +277,7 @@ class AlarmService : Service(), RingControl {
             }
         }
         handler.removeCallbacksAndMessages(null)
-        stopTone()
+        stopTone(logIt = false) // STOPPED says it ended
         player?.release()
         player = null
         walk.stop()
@@ -298,15 +298,25 @@ class AlarmService : Service(), RingControl {
         if (!stopped) audio.screenShown()
     }
 
-    /** Plays the tone, or checks it's still heard and moves to the next sound if not (see Tone). */
-    private fun startTone() {
+    /**
+     * Plays the tone, or checks it's still heard and moves to the next sound if not (see Tone). [why]: for the
+     * log's TONE line, written as it comes on (each change, never each second's check).
+     */
+    private fun startTone(why: String) {
+        if (!tone.isOn) logTone("on" to true, "why" to why)
         tone.keepPlaying(SystemClock.elapsedRealtime())
         ringing.publish()
     }
 
-    private fun stopTone() {
+    private fun stopTone(logIt: Boolean = true) {
+        if (logIt && tone.isOn) logTone("on" to false)
         tone.stop()
         ringing.publish()
+    }
+
+    private fun logTone(vararg detail: Pair<String, Any>) {
+        val ring = ringId
+        AppWork.launch { log.add(LogKind.TONE, ring, *detail) }
     }
 
     /** For tests: whether the watchdog has the tone on. Robolectric has no alarm sound to actually play. */

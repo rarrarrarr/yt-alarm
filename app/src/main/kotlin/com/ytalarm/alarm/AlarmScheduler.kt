@@ -128,6 +128,7 @@ class AlarmScheduler @Inject constructor(
             if (record != null) log.add(LogKind.DROPPED, record.second, "alarm" to ALARM_RING, "sinceMs" to now - record.first)
             if (raised.isNotEmpty()) {
                 volumes.putBackLater(raised)
+                log.add(LogKind.VOLUME, record?.second, *Volumes.logDetail("put back later", raised))
                 settings.ringEnded()
             }
             return false

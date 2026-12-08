@@ -1,7 +1,7 @@
 # Alarm log
 
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
-late, `AlarmRules.LATE_MS`). Steps 1-2 built; see Status.
+late, `AlarmRules.LATE_MS`). Steps 1-3 built; see Status.
 
 **Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
@@ -176,5 +176,24 @@ Tests: 11 in `SchedulingTest` (one ID from SET to STOPPED, snooze `after`, late 
 ring, `BOOT`, an alarm from before the log) and 3 in `AlarmServiceTest` (`STOPPED` from the notification, steps,
 escape). 351 unit tests pass; lint clean; device tests compile, not rerun. On the OnePlus (debug build): Test in
 10 s then STOP wrote `SET`, `FIRED` (39 ms late), `RANG` (stream) and `STOPPED` (stop, 17 s), all one ring ID.
+
+**Step 3 built 2026-12-08.** `TONE`, `SOUND`, `VOLUME`.
+
+- `TONE`: logged only when the tone comes on (`"on":true` with `why`) or goes off (`"on":false`), never per
+  check; not when STOP silences it (`STOPPED` says so). `why` comes from `AlarmRules.toneReason` (the first that
+  applies, same rules as `toneNeeded`): `not started`, `no screen`, `video failed`, `stalled`, `headphones`,
+  `do not disturb`, `media muted`, `video muted`, `not back yet`.
+- `SOUND`: `AlarmTone` logs each sound `Tone` moves to (`Tone.playing`), once per ring per sound: `alarm sound`,
+  `default alarm`, `ringtone`, `notification sound` (`SoundSource.names`, from `RingtoneSounds`) or `beep`.
+- `VOLUME`: `action` is `raise` (ring start), `raise again` (ring screen in front, only the streams that were
+  below), `put back` (end of ring) or `put back later` (a cut-off ring too old to resume; lists every stream it
+  had raised, though `putBackLater` skips any changed since). Per stream `mediaFrom`/`mediaTo`,
+  `alarmFrom`/`alarmTo`; `refused` names the streams the phone didn't take (read back after the change).
+
+Tests: `toneReason` in `ToneNeededTest`, `Tone.playing` in `ToneTest`, the names in `RingtoneSoundsTest`, six
+in `AlarmServiceTest` (tone on/off with the beep and the ring ID; no screen, muted video and Do Not Disturb as
+reasons; raise and put back; raise again). 361 unit tests pass; lint clean. On the OnePlus: with volumes already
+at 80% nothing was raised and nothing logged; with media 3/30 and alarm 3/16, `raise` to 24 and 13 then `put back`
+(no refusal: the app was in front when the test ring began). Not seen on a phone yet: a `TONE` line, a refusal.
 
 Remaining open questions: 500 lines or by age; downloads.

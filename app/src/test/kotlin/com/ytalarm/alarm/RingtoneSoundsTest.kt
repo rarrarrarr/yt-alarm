@@ -47,4 +47,13 @@ class RingtoneSoundsTest {
         set(RingtoneManager.TYPE_ALARM, "content://media/alarm/1")
         assertEquals(sounds.uris().size, sounds.candidates().size)
     }
+
+    /** The log names the sound that plays: the names must line up with the sounds. */
+    @Test fun namesLineUpWithTheSounds() {
+        set(RingtoneManager.TYPE_ALARM, "content://media/alarm/1")
+        set(RingtoneManager.TYPE_RINGTONE, "content://media/alarm/1")
+        set(RingtoneManager.TYPE_NOTIFICATION, "content://media/notification/3")
+        assertEquals(listOf("alarm sound", "default alarm", "notification sound"), sounds.names())
+        assertEquals(sounds.uris().size, sounds.names().size)
+    }
 }

@@ -39,6 +39,28 @@ class ToneNeededTest {
 
     @Test fun screenLeftLater() = assertTrue(tone(screenVisible = false))
 
+    // --- why, for the log's TONE line ---
+
+    private fun why(
+        lastProgressAt: Long = start + 9_000,
+        screenVisible: Boolean = true,
+        videoFailed: Boolean = false,
+        silenced: String? = null,
+        toneSince: Long? = null,
+    ) = AlarmRules.toneReason(start + 10_000, start, lastProgressAt, screenVisible, videoFailed, silenced, toneSince)
+
+    @Test fun reasons() {
+        assertNull(why())
+        assertEquals("no screen", why(screenVisible = false))
+        assertEquals("video failed", why(videoFailed = true))
+        assertEquals("stalled", why(lastProgressAt = start + 10_000 - STALL_MS - 1))
+        assertEquals("headphones", why(silenced = "headphones"))
+        assertEquals("not back yet", why(toneSince = start + 9_500))
+    }
+
+    // The first that applies: leaving the screen explains a stall that follows it.
+    @Test fun firstReasonWins() = assertEquals("no screen", why(screenVisible = false, lastProgressAt = start, silenced = "headphones"))
+
     @Test fun videoFailed() = assertTrue(tone(videoFailed = true))
 
     @Test fun silenced() = assertTrue(tone(silenced = true))

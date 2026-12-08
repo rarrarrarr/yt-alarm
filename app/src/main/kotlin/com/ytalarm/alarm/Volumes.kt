@@ -41,10 +41,12 @@ class Volumes @Inject constructor(@ApplicationContext context: Context) {
      * volume changes, without an error, from an app that isn't in front. Returns those still below after.
      */
     fun raiseAgain(volumes: List<RaisedVolume>): List<RaisedVolume> {
-        val low = volumes.filter { am.getStreamVolume(it.stream) < it.to }
-        raise(low)
-        return low.filter { am.getStreamVolume(it.stream) < it.to }
+        raise(below(volumes))
+        return below(volumes)
     }
+
+    /** The streams in [volumes] below their [RaisedVolume.to]. */
+    fun below(volumes: List<RaisedVolume>) = volumes.filter { am.getStreamVolume(it.stream) < it.to }
 
     /** Puts each stream back to its [RaisedVolume.from], when the alarm ends. */
     fun putBack(volumes: List<RaisedVolume>) = set(volumes) { it.from }
@@ -57,6 +59,9 @@ class Volumes @Inject constructor(@ApplicationContext context: Context) {
         putBack(volumes.filter { AlarmRules.restoreLater(it, am.getStreamVolume(it.stream)) })
     }
 
+    /** The streams in [volumes] not at the level [want] gives: the phone refused the change. */
+    fun refused(volumes: List<RaisedVolume>, want: (RaisedVolume) -> Int) = volumes.filter { am.getStreamVolume(it.stream) != want(it) }
+
     private fun set(volumes: List<RaisedVolume>, volume: (RaisedVolume) -> Int) {
         for (v in volumes) {
             try {
@@ -67,7 +72,20 @@ class Volumes @Inject constructor(@ApplicationContext context: Context) {
         }
     }
 
-    private companion object {
-        val STREAMS = listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_ALARM)
+    companion object {
+        private val STREAMS = listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_ALARM)
+
+        /** The log's VOLUME line for [action] on [volumes], naming any the phone [refused]. */
+        fun logDetail(action: String, volumes: List<RaisedVolume>, refused: List<RaisedVolume> = emptyList()): Array<Pair<String, Any>> {
+            val d = mutableListOf<Pair<String, Any>>("action" to action)
+            for (v in volumes) {
+                d += "${name(v.stream)}From" to v.from
+                d += "${name(v.stream)}To" to v.to
+            }
+            if (refused.isNotEmpty()) d += "refused" to refused.joinToString(" ") { name(it.stream) }
+            return d.toTypedArray()
+        }
+
+        private fun name(stream: Int) = if (stream == AudioManager.STREAM_MUSIC) "media" else "alarm"
     }
 }

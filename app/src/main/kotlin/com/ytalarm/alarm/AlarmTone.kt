@@ -13,15 +13,23 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.ytalarm.AppWork
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 
 /**
  * The alarm tone, for the ring in progress: plays when AlarmService's watchdog says the video isn't doing the
  * job, and stops when it is. Which sound it plays, and moving on from one that isn't heard, is [Tone]'s; the
  * sounds come from [SoundSource]. One ring at a time: [reset] sets it up afresh for each. Main thread only.
+ * Each sound it moves to is logged (AlarmLog's SOUND line): which one plays is chosen here, not by you.
  */
 @Singleton
-class AlarmTone @Inject constructor(private val sounds: SoundSource) {
+class AlarmTone @Inject constructor(private val sounds: SoundSource, private val log: AlarmLog) {
     private var tone: Tone? = null
+    private var names = emptyList<String>()
+    private var ring: String? = null
+    // The sound last logged for this ring (Tone.playing), so a sound started again isn't logged again.
+    private var logged = Tone.NONE
     // Whether the watchdog wants the tone, even if nothing could be played (Tone retries each second).
     private var wanted = false
 
@@ -35,9 +43,12 @@ class AlarmTone @Inject constructor(private val sounds: SoundSource) {
     /** Whether the tone is the generated beep, because none of the sounds could be heard. */
     val beeping get() = tone?.beeping == true
 
-    /** A new ring: the sounds set at this moment, tried from the first again. */
-    fun reset() {
+    /** A new ring, with ring ID [ring] (AlarmLog): the sounds set at this moment, tried from the first again. */
+    fun reset(ring: String? = null) {
         stop()
+        this.ring = ring
+        logged = Tone.NONE
+        names = sounds.names()
         tone = Tone(sounds.candidates(), sounds::beep)
     }
 
@@ -45,7 +56,15 @@ class AlarmTone @Inject constructor(private val sounds: SoundSource) {
     fun keepPlaying(now: Long) {
         if (!wanted) since = now
         wanted = true
-        tone?.keepPlaying(now)
+        val t = tone ?: return
+        t.keepPlaying(now)
+        val playing = t.playing
+        if (playing != Tone.NONE && playing != logged) {
+            logged = playing
+            val name = if (playing == Tone.BEEP) "beep" else names.getOrNull(playing) ?: "sound ${playing + 1}"
+            val ring = ring
+            AppWork.launch { log.add(LogKind.SOUND, ring, "sound" to name) }
+        }
     }
 
     fun stop() {
@@ -59,6 +78,8 @@ class AlarmTone @Inject constructor(private val sounds: SoundSource) {
 interface SoundSource {
     fun candidates(): List<() -> Sound?>
     fun beep(): Sound?
+    /** What each of [candidates] is, in words, for the log. */
+    fun names(): List<String> = emptyList()
 }
 
 /**
@@ -68,13 +89,18 @@ interface SoundSource {
 class RingtoneSounds @Inject constructor(@ApplicationContext context: Context) : SoundSource {
     private val c = context.applicationContext
 
+    /** The sounds, named, in the order they're tried, without repeats. */
+    private fun named(): List<Pair<String, Uri>> = listOf(
+        "alarm sound" to RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM),
+        "default alarm" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+        "ringtone" to RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_RINGTONE),
+        "notification sound" to RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_NOTIFICATION),
+    ).mapNotNull { (name, uri) -> uri?.let { name to it } }.distinctBy { it.second }
+
     /** The sounds' addresses, in the order they're tried, without repeats. */
-    internal fun uris(): List<Uri> = listOfNotNull(
-        RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM),
-        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-        RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_RINGTONE),
-        RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_NOTIFICATION),
-    ).distinct()
+    internal fun uris(): List<Uri> = named().map { it.second }
+
+    override fun names(): List<String> = named().map { it.first }
 
     override fun candidates(): List<() -> Sound?> = uris().map { uri -> { ringtone(uri) } }
 

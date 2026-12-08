@@ -25,6 +25,13 @@ class Tone(private val sounds: List<() -> Sound?>, private val beep: () -> Sound
     var beeping = false
         private set
 
+    /** Which sound is playing: its place in the sounds, [BEEP], or [NONE]. */
+    val playing: Int get() = when {
+        current == null -> NONE
+        beeping -> BEEP
+        else -> index
+    }
+
     /**
      * Starts the tone, or checks the sound that's playing and moves on if it's silent. Called whenever
      * the tone is needed: once a second while it is. [now] is SystemClock.elapsedRealtime().
@@ -87,5 +94,7 @@ class Tone(private val sounds: List<() -> Sound?>, private val beep: () -> Sound
     companion object {
         // Starting can take a moment (the sound is prepared first), so a sound gets this long to be playing.
         const val CHECK_AFTER_MS = 2_000L
+        const val NONE = -1
+        const val BEEP = -2
     }
 }

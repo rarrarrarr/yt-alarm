@@ -375,6 +375,79 @@ class AlarmServiceTest {
         assertEquals(0L, settings.now().snoozedUntil)
     }
 
+    /** The log's lines of [kind], once the writes under way have ended. */
+    private fun lines(kind: com.ytalarm.alarmlog.LogKind): List<Map<String, Any>> {
+        awaitAppWork()
+        return runBlocking { log.recent() }.filter { it.kind == kind }.map { it.detail }
+    }
+
+    private val TONE = com.ytalarm.alarmlog.LogKind.TONE
+    private val SOUND = com.ytalarm.alarmlog.LogKind.SOUND
+    private val VOLUME = com.ytalarm.alarmlog.LogKind.VOLUME
+
+    // Each change once, never each second's check; the beep, as Robolectric has no sounds.
+    @Test fun toneLinesSayWhyAndWhenItStops() {
+        val s = ring()
+        openScreen()
+        pass(5, playing = true)
+        pass((STALL_MS / 1000).toInt() + 5)
+        pass(3, playing = true)
+        s.stopAlarm()
+        assertEquals(listOf(mapOf("on" to true, "why" to "stalled"), mapOf<String, Any>("on" to false)), lines(TONE))
+        assertEquals(listOf(mapOf<String, Any>("sound" to "beep")), lines(SOUND))
+        assertEquals(s.ringId, runBlocking { log.recent() }.first { it.kind == TONE }.ring)
+    }
+
+    @Test fun toneReasonsInTheLog() {
+        ring()
+        pass((SCREEN_GRACE_MS / 1000).toInt() + 1)
+        assertEquals("no screen", lines(TONE).single()["why"])
+    }
+
+    @Test fun mutedVideoIsTheReason() {
+        ring()
+        openScreen()
+        pass(3, playing = true, muted = true)
+        assertEquals("video muted", lines(TONE).single()["why"])
+    }
+
+    @Test fun doNotDisturbIsTheReason() {
+        ring()
+        openScreen()
+        pass(2, playing = true)
+        shadowOf(notifications).setNotificationPolicyAccessGranted(true)
+        notifications.notificationPolicy =
+            NotificationManager.Policy(NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS, 0, 0)
+        notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        pass(1, playing = true)
+        assertEquals("do not disturb", lines(TONE).single()["why"])
+    }
+
+    @Test fun volumeLinesRaiseAndPutBack() {
+        val s = ring()
+        val (mediaTo, _) = volume(AudioManager.STREAM_MUSIC)
+        val (alarmTo, _) = volume(AudioManager.STREAM_ALARM)
+        s.stopAlarm()
+        assertEquals(
+            listOf(
+                mapOf("action" to "raise", "mediaFrom" to 3L, "mediaTo" to mediaTo.toLong(), "alarmFrom" to 2L, "alarmTo" to alarmTo.toLong()),
+                mapOf("action" to "put back", "mediaFrom" to 3L, "mediaTo" to mediaTo.toLong(), "alarmFrom" to 2L, "alarmTo" to alarmTo.toLong()),
+            ),
+            lines(VOLUME),
+        )
+    }
+
+    // As volumeRefusedAtFirstIsRaisedOnceTheScreenShows: the line says which needed raising again.
+    @Test fun volumeRaisedAgainIsLogged() {
+        ring()
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
+        openScreen()
+        val again = lines(VOLUME).single { it["action"] == "raise again" }
+        assertEquals(3L, again["mediaFrom"])
+        assertFalse(again.containsKey("alarmFrom"))
+        assertFalse(again.containsKey("refused"))
+    }
+
     /** The detail of the log's STOPPED line, the ring's last. */
     private fun stoppedLine(): Map<String, Any> {
         awaitAppWork()

@@ -11,6 +11,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.AppWork
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 
 /**
  * The ringing alarm's hold on the phone's audio: audio focus, the volumes it raises and puts back (Volumes), and
@@ -22,7 +25,9 @@ class RingAudio @Inject constructor(
     @ApplicationContext context: Context,
     private val volumes: Volumes,
     private val settings: AlarmSettingsRepository,
+    private val log: AlarmLog,
 ) {
+    private var ring: String? = null
     private val c = context.applicationContext
     private val am get() = c.getSystemService(AudioManager::class.java)
     private var focus: AudioFocusRequest? = null
@@ -31,8 +36,12 @@ class RingAudio @Inject constructor(
     // Whether the volumes were raised again with the ring screen in front (screenShown).
     private var raisedAgain = false
 
-    /** A new ring: takes audio focus, which pauses whatever else is playing (the video you fell asleep to). */
-    fun start() {
+    /**
+     * A new ring, with ring ID [ring] (AlarmLog, whose VOLUME lines say what changed and what the phone refused):
+     * takes audio focus, which pauses whatever else is playing (the video you fell asleep to).
+     */
+    fun start(ring: String? = null) {
+        this.ring = ring
         raisedAgain = false
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
@@ -58,6 +67,7 @@ class RingAudio @Inject constructor(
         if (stopped()) return volumes.putBack(plan)
         volumes.raise(plan)
         raised = plan
+        log.add(LogKind.VOLUME, ring, *Volumes.logDetail("raise", plan, volumes.refused(plan) { it.to }))
     }
 
     /**
@@ -69,7 +79,11 @@ class RingAudio @Inject constructor(
     fun screenShown() {
         if (raisedAgain || raised.isEmpty()) return
         raisedAgain = true
-        volumes.raiseAgain(raised)
+        val low = volumes.below(raised)
+        if (low.isEmpty()) return
+        val still = volumes.raiseAgain(raised)
+        val ring = ring
+        AppWork.launch { log.add(LogKind.VOLUME, ring, *Volumes.logDetail("raise again", low, still)) }
     }
 
     /**
@@ -77,13 +91,27 @@ class RingAudio @Inject constructor(
      * (its sound goes only to them, the tone's also to the speaker), Do Not Disturb is silencing media, or the
      * phone's media volume is 0 or muted (raising it can be refused).
      */
-    fun silenced(): Boolean = headphonesConnected() || DoNotDisturb.blocksMediaNow(c) || mediaMuted()
+    fun silenced(): Boolean = silencedBy() != null
+
+    /** Why a streaming video can't be heard, as [silenced] says, in words for the log; null if it can. */
+    fun silencedBy(): String? = when {
+        headphonesConnected() -> "headphones"
+        DoNotDisturb.blocksMediaNow(c) -> "do not disturb"
+        mediaMuted() -> "media muted"
+        else -> null
+    }
 
     /** The ring ended: gives up audio focus and puts the volumes back. */
     fun stop() {
         focus?.let { am.abandonAudioFocusRequest(it) }
         focus = null
         volumes.putBack(raised)
+        if (raised.isNotEmpty()) {
+            val back = raised
+            val refused = volumes.refused(back) { it.from }
+            val ring = ring
+            AppWork.launch { log.add(LogKind.VOLUME, ring, *Volumes.logDetail("put back", back, refused)) }
+        }
         raised = emptyList()
     }
 

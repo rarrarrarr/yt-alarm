@@ -57,11 +57,27 @@ object AlarmRules {
         videoFailed: Boolean,
         silenced: Boolean,
         toneSince: Long? = null,
-    ): Boolean {
-        val noScreen = !screenVisible && now - startedAt > SCREEN_GRACE_MS
-        val stalled = now - lastProgressAt > STALL_MS
-        val notBackYet = toneSince != null && lastProgressAt <= toneSince
-        return noScreen || videoFailed || stalled || silenced || notBackYet
+    ): Boolean = toneReason(now, startedAt, lastProgressAt, screenVisible, videoFailed, "silenced".takeIf { silenced }, toneSince) != null
+
+    /**
+     * Why the tone has to play, as [toneNeeded], or null if it doesn't: for the log's TONE line. [silenced] is
+     * why the video can't be heard (headphones, Do Not Disturb, muted), or null if it can.
+     */
+    fun toneReason(
+        now: Long,
+        startedAt: Long,
+        lastProgressAt: Long,
+        screenVisible: Boolean,
+        videoFailed: Boolean,
+        silenced: String?,
+        toneSince: Long? = null,
+    ): String? = when {
+        !screenVisible && now - startedAt > SCREEN_GRACE_MS -> "no screen"
+        videoFailed -> "video failed"
+        now - lastProgressAt > STALL_MS -> "stalled"
+        silenced != null -> silenced
+        toneSince != null && lastProgressAt <= toneSince -> "not back yet"
+        else -> null
     }
 
     /** Counts as progress only when the player says it's playing and the position has actually moved. */
