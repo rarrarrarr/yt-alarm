@@ -18,7 +18,7 @@ Any time, independent of the above:
 | --- | --- |
 | [test-reliability-plan.md](test-reliability-plan.md) | The flaky Home test, the smoke test's single tries, one command for the device checks, headphones and banner tests |
 | [upkeep-plan.md](upkeep-plan.md) | A weekly PR for the bundled yt-dlp; README checklists for updates Dependabot can't judge |
-| [small-fixes-plan.md](small-fixes-plan.md) | The app's own notification icons; a snooze lost to a force stop or reinstall |
+| [small-fixes-plan.md](small-fixes-plan.md) | The app's own notification icons (the snooze fix is done) |
 | [phone-checklist.md](phone-checklist.md) | Not a plan: what's been built but never seen on a real phone |
 
 ## Done

@@ -54,4 +54,10 @@ second ring, or ring at once if the snooze had just been stopped.
 
 ## Status
 
-Nothing built yet.
+Fix 1: not built.
+
+Fix 2: built 2026-12-08 as planned. `restoreSnooze(ringLate = false)` after `scheduleNext()` in
+`MainActivity.onResume`; three tests in `SchedulingTest` (`openingTheAppSetsASnoozeAgain`,
+`openingTheAppLeavesASnoozeJustPast`, `openingTheAppLeavesASnoozeHoursPast`), 325 unit tests pass. Checked on the
+OnePlus instead of the emulator: Snooze, `am force-stop` (the snooze's alarm gone from `dumpsys alarm`), open the
+app (back, at the same time to the millisecond). Not watched ringing after that.

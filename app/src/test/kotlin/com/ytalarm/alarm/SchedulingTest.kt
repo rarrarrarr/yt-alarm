@@ -156,6 +156,36 @@ class SchedulingTest {
         assertEquals(AlarmReceiver::class.java.name, firedReceiver())
     }
 
+    // A force stop cancels a snooze too, and the main screen would still say "Snoozed until".
+    @Test fun openingTheAppSetsASnoozeAgain() {
+        val at = runBlocking { scheduler.snooze() }
+        forgetAlarms()
+        now = at - 5 * 60_000
+        openApp()
+        assertEquals(at, am.nextAlarmClock!!.triggerTime)
+        assertEquals(at, settings.now().snoozedUntil)
+    }
+
+    // It may be ringing this moment (late, or on time): opening the app mustn't start a second ring.
+    @Test fun openingTheAppLeavesASnoozeJustPast() {
+        val at = runBlocking { scheduler.snooze() }
+        forgetAlarms()
+        now = at + 2 * 60_000
+        openApp()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertEquals(at, settings.now().snoozedUntil)
+    }
+
+    // Forgetting old ones is the boot receiver's job.
+    @Test fun openingTheAppLeavesASnoozeHoursPast() {
+        val at = runBlocking { scheduler.snooze() }
+        forgetAlarms()
+        now = at + 2 * 60 * 60_000
+        openApp()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertEquals(at, settings.now().snoozedUntil)
+    }
+
     @Test fun openingTheAppWithTheAlarmOffSetsNothing() {
         openApp()
         assertNull(am.nextAlarmClock)

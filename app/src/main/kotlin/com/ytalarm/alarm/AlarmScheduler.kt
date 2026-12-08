@@ -56,13 +56,18 @@ class AlarmScheduler @Inject constructor(
      * After a reboot or clock change: sets a snooze that hasn't rung yet again. One that came due while Android
      * had forgotten it rings now, if that was less than AlarmRules.LATE_MS ago, as a missed daily alarm does
      * ([ringMissed]); it replays its video, as on time (AlarmSettingsRepository.snoozeRang). Older, it's forgotten.
+     *
+     * With [ringLate] false (opening the app, after a force stop), only a snooze still to come is set again: a past
+     * one is left alone, neither rung nor forgotten. It may be ringing this moment, or just stopped, and someone
+     * opening the app is awake anyway.
      */
-    suspend fun restoreSnooze() {
+    suspend fun restoreSnooze(ringLate: Boolean = true) {
         val at = settings.current().snoozedUntil
         if (at == 0L) return
         val now = clock.now()
         when {
             at > now -> setAt(at, SNOOZE)
+            !ringLate -> {}
             AlarmRules.ringsLate(at, now) -> setAt(now, LATE)
             else -> settings.clearSnooze()
         }
