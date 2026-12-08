@@ -1,5 +1,7 @@
 package com.ytalarm.ytdlp
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import org.robolectric.annotation.Config
 import org.junit.Rule
@@ -34,6 +36,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import com.ytalarm.videos.YtDlpChannel
 import com.ytalarm.WallClock
+import com.ytalarm.YtDlpStatusStore
 import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.hiltFor
@@ -48,6 +51,8 @@ import com.ytalarm.hiltFor
 class YtDlpUpdaterTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     @Inject lateinit var ytDlp: YtDlpUpdater
+    /** The status's file, for the updaters built here: DataStore allows only one per file. */
+    @Inject @YtDlpStatusStore lateinit var statusStore: DataStore<Preferences>
     private val app: Application = RuntimeEnvironment.getApplication()
     private val installed get() = File(YtDlpUpdater.libraryDir(app), "yt-dlp")
 
@@ -118,7 +123,7 @@ class YtDlpUpdaterTest {
     private fun updater() = YtDlpUpdater(app, clock, Dispatchers.IO, github, { sums, _ ->
         verified += String(sums)
         signatureGood
-    }, alarmLog)
+    }, alarmLog, statusStore)
 
     private fun logged() = runBlocking { alarmLog.recent() }.filter { it.kind == LogKind.YTDLP }.map { it.detail }
 

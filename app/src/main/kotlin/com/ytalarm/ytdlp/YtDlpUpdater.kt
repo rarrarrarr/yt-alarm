@@ -48,7 +48,7 @@ import java.util.zip.ZipInputStream
 import com.ytalarm.IoDispatcher
 import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.alarmlog.LogKind
-import com.ytalarm.Stores
+import com.ytalarm.YtDlpStatusStore
 import com.ytalarm.WallClock
 import com.ytalarm.videos.YtDlpChannel
 import com.ytalarm.videos.YtDlpUpdates
@@ -90,6 +90,8 @@ class YtDlpUpdater @Inject constructor(
     private val http: Http,
     private val signature: SignatureCheck,
     private val log: AlarmLog,
+    /** The status's file ([openStore]), from StoresModule. internal: tests set up a status through it. */
+    @YtDlpStatusStore internal val store: DataStore<Preferences>,
 ) : YtDlpUpdates {
     private val c = context.applicationContext
 
@@ -242,18 +244,6 @@ class YtDlpUpdater @Inject constructor(
     /** One update at a time: the weekly check and the downloads' own updates may run together. */
     private val updating = Mutex()
 
-    /**
-     * The status's file, in normal storage like the library's folder that it describes.
-     * internal: tests set up a status through it.
-     */
-    internal val store: DataStore<Preferences> get() = Stores.get(c, NAME) { app ->
-        PreferenceDataStoreFactory.create(
-            // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
-            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-            produceFile = { app.preferencesDataStoreFile(NAME) },
-        )
-    }
-
     /** The status now, then again each time it changes: an update, a check, a problem. */
     val status: Flow<YtDlpStatus> get() = store.data.map {
         YtDlpStatus(
@@ -314,6 +304,16 @@ class YtDlpUpdater @Inject constructor(
         private val PROBLEM = stringPreferencesKey("problem")
         private const val NAME = "ytdlp"
         private const val WEEKLY = "ytdlp-update"
+
+        /**
+         * Makes the status's file, for StoresModule: one per app, as DataStore allows only one per file. In normal
+         * storage like the library's folder that it describes. Opened on the first read, not when it's made.
+         */
+        internal fun openStore(context: Context): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+            // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            produceFile = { context.applicationContext.preferencesDataStoreFile(NAME) },
+        )
 
         fun apiUrl(channel: YtDlpChannel) = when (channel) {
             YtDlpChannel.STABLE -> "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"

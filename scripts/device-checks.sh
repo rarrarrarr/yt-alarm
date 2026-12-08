@@ -78,9 +78,25 @@ run() { # name, log file, then the command
     fi
 }
 
+# Closes what a reboot leaves over the home screen, which the next check's taps would hit instead: on OxygenOS the
+# "Use USB for" dialog and a com.oplus.metis permission prompt. Back until the launcher has the focus, then Home.
+to_home() {
+    local home focus
+    home=$(sh cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
+        tail -1 | cut -d/ -f1)
+    for _ in 1 2 3 4 5; do
+        focus=$(sh dumpsys window | grep -m1 mCurrentFocus || true)
+        case $focus in *"$home"/*) break ;; esac
+        sh input keyevent KEYCODE_BACK
+        sleep 1
+    done
+    sh input keyevent KEYCODE_HOME
+}
+
 run "device tests" device-tests.log ./gradlew connectedDebugAndroidTest
 if [ -n "$test_device" ]; then
     run "reboot test, locked" reboot-test.log bash scripts/reboot-test.sh --pin
+    to_home
     run "release smoke test" release-smoke-test.log bash scripts/release-smoke-test.sh --wipe
     # Nothing the checks set may ring later.
     sh am force-stop com.ytalarm >/dev/null 2>&1 || true

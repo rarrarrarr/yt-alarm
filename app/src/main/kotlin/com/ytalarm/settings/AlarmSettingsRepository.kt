@@ -26,6 +26,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
+import com.ytalarm.AlarmSettingsStore
 import com.ytalarm.IoDispatcher
 import com.ytalarm.Stores
 import com.ytalarm.WallClock
@@ -90,26 +91,30 @@ class AlarmSettingsRepository @Inject constructor(
     private val clock: WallClock,
     @IoDispatcher private val io: CoroutineDispatcher,
     private val library: VideoLibrary,
+    /** The settings' file ([Store]), from StoresModule. internal: tests set up settings through it. */
+    @AlarmSettingsStore internal val store: DataStore<Preferences>,
 ) {
     private val c = context.applicationContext
 
     /**
-     * The settings' file. It lives in device-protected storage, which Android lets the app read after a
-     * reboot before the phone's first unlock: a phone that restarts overnight (an update) must still set and
-     * ring the alarm. Normal storage stays locked until then. Opened on the first read, not when this is made;
+     * Makes the settings' file, for StoresModule: one per app, as DataStore allows only one per file. It lives in
+     * device-protected storage, which Android lets the app read after a reboot before the phone's first unlock:
+     * a phone that restarts overnight (an update) must still set and ring the alarm. Normal storage stays locked
+     * until then. Opened on the first read, not when it's made, so making it is safe while the phone is locked;
      * its first read in each process runs AddDefaultVideo.
-     * internal: tests set up settings through it.
      */
-    internal val store: DataStore<Preferences> get() = Stores.get(c, PREFS) { app ->
-        val device = app.createDeviceProtectedStorageContext()
-        PreferenceDataStoreFactory.create(
-            // A damaged file reads as a new install's: the alarm off, the app usable.
-            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-            migrations = listOf(AddDefaultVideo(library)),
-            // Not preferencesDataStoreFile(): it puts the file in the application context's folder, in normal
-            // storage, whichever context it's called on.
-            produceFile = { File(device.filesDir, "datastore/$PREFS.preferences_pb") },
-        )
+    internal object Store {
+        fun open(context: Context, library: VideoLibrary): DataStore<Preferences> {
+            val device = context.applicationContext.createDeviceProtectedStorageContext()
+            return PreferenceDataStoreFactory.create(
+                // A damaged file reads as a new install's: the alarm off, the app usable.
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                migrations = listOf(AddDefaultVideo(library)),
+                // Not preferencesDataStoreFile(): it puts the file in the application context's folder, in normal
+                // storage, whichever context it's called on.
+                produceFile = { File(device.filesDir, "datastore/$PREFS.preferences_pb") },
+            )
+        }
     }
 
     /** A new install starts with the default video, as the first entry in the video list (to be saved) and the wake-up video. */

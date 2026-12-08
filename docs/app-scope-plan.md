@@ -1,6 +1,6 @@
 # App-wide singletons into Hilt
 
-Plan written 2026-12-08, from the tech debt review. Step 1 built; see Status.
+Plan written 2026-12-08, from the tech debt review. Steps 1 and 2 built; see Status.
 
 **Order:** after docs/ring-split-plan.md (it moves most of `AppWork`'s callers, and turns `Volumes` into an
 injected class) and after docs/first-read-plan.md (step 2 here depends on the main thread never blocking).
@@ -119,4 +119,16 @@ leftover work would still run on the shared main looper.
 Checks: unit tests 3 runs, 408 pass each; lint, `assembleRelease`. On the OnePlus (`device-checks.sh --wipe`):
 device tests and `reboot-test.sh --pin` pass; the release smoke test failed first only because OxygenOS's
 "Use USB for" dialog and a com.oplus.metis permission prompt (both left by the reboot test) covered the screen.
-Closed with Back, it passed alone.
+Closed with Back, it passed alone. `device-checks.sh` now closes them itself (`to_home`) between the two.
+
+**Step 2 built 2026-12-08.** `StoresModule` (in `Stores.kt`, with the `@AlarmSettingsStore` and `@YtDlpStatusStore`
+qualifiers) provides both stores as `@Singleton`s. What makes each stays next to its keys: `AlarmSettingsRepository.Store.open`
+(the file in device-protected storage, `AddDefaultVideo`, the corruption handler) and `YtDlpUpdater.openStore`.
+Both repositories take the store as a constructor parameter, still `internal val store`. `YtDlpUpdaterTest` passes
+its hand-built updaters the injected store. `Stores` keeps only `busy` and `onIo`.
+Checks: unit tests 3 runs, 408 pass each; lint, `assembleRelease`. On the OnePlus (`device-checks.sh --wipe`): device
+tests, `reboot-test.sh --pin` and the release smoke test all pass, the smoke test now with no hand-holding. Update
+check on the OnePlus (no emulator): v1.0.101 installed fresh, daily alarm set for 07:00, then this build's release
+installed over it with `adb install -r` without opening it: AlarmManager held a new AlarmReceiver alarm for the same
+07:00, so the new code read "Alarm on" from the old file. Left: the main phone, after a release (alarm time and
+settings come through).
