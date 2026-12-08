@@ -11,6 +11,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -18,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import com.ytalarm.WallClock
 import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.IssueReport
 import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.ui.YtAlarmTheme
 
@@ -34,9 +36,38 @@ class AlarmLogScreenTest {
 
     private fun add(kind: LogKind, vararg detail: Pair<String, Any>) = runBlocking { log.add(kind, "0123456789", *detail) }
 
+    /** The links Report an issue opened. */
+    private val opened = mutableListOf<String>()
+
     private fun show() {
         val vm = AlarmLogViewModel(log)
-        compose.setContent { YtAlarmTheme { AlarmLogScreen(onBack = {}, vm = vm, zone = zone) } }
+        compose.setContent { YtAlarmTheme { AlarmLogScreen(onBack = {}, vm = vm, zone = zone, openUrl = { opened += it }) } }
+    }
+
+    private fun addFor(ring: String, kind: LogKind, vararg detail: Pair<String, Any>) = runBlocking { log.add(kind, ring, *detail) }
+
+    @Test fun reportOpensTheNewIssuePage() {
+        add(LogKind.FIRED, "alarm" to "daily")
+        show()
+        compose.onNodeWithText("Report an issue").performClick()
+        val url = opened.single()
+        assertTrue(url, url.startsWith(IssueReport.NEW_ISSUE + "?title=Alarm%20problem&body="))
+        assertTrue(url, url.contains("Alarm%20went%20off"))
+    }
+
+    /** Tapping a line chooses its alarm: the report takes only that alarm's lines. Tapping again lets go. */
+    @Test fun tappingALineReportsThatAlarm() {
+        addFor("aaaaaaaa-1", LogKind.FIRED, "alarm" to "daily")
+        now += 60_000
+        addFor("bbbbbbbb-2", LogKind.FIRED, "alarm" to "snooze")
+        show()
+        compose.onNodeWithText("Alarm went off").performClick()
+        compose.onNodeWithText("Report this alarm").performClick()
+        val url = opened.single()
+        assertTrue(url, url.contains("title=Alarm%20problem%3A%20ring%20aaaaaaaa"))
+        assertFalse(url, url.contains("Snooze%20went%20off"))
+        compose.onNodeWithText("Alarm went off").performClick()
+        compose.onNodeWithText("Report an issue").assertIsDisplayed()
     }
 
     @Test fun emptySaysSo() {

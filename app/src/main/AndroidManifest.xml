@@ -27,6 +27,15 @@
     <!-- A saved video's player keeps the CPU awake while it plays with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Lets the app see the phone's browsers, so the alarm log's report opens in one (ui.log.Browser). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:icon="@mipmap/ic_launcher"

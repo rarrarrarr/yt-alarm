@@ -1,7 +1,7 @@
 # Alarm log
 
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
-late, `AlarmRules.LATE_MS`). Steps 1-5 built; see Status.
+late, `AlarmRules.LATE_MS`). Steps 1-6 built; see Status.
 
 **Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
@@ -224,5 +224,27 @@ skipped and rescheduled), so the first real line will come from the daily job on
 Tests: `LogTextTest` 9, `AlarmLogScreenTest` 4 (empty, lines under their day, a new line at once, Copy), and
 `SettingsScreenTest.recentAlarmsOpensTheLog`. 379 unit tests pass; lint clean. On the OnePlus: the row and the
 screen look right (screenshots taken), with the lines from the earlier test rings; Copy itself checked in tests only.
+
+**Step 6 built 2026-12-08.** A "Report an issue" button at the foot of the log screen opens
+`https://github.com/rarrarrarr/yt-alarm/issues/new` with the title and body filled in (`alarmlog.IssueReport`).
+
+- Body: a prompt ("What happened, and what did you expect?"), then the app version, Android version and API
+  level, the phone's maker and model, and the log's lines in the same words as Copy, newest first.
+- As many of the newest lines as keep the link within `IssueReport.MAX_URL` (7,000 characters; GitHub takes
+  about 8 KB); the body says how many older lines were left out. Spaces are `%20`, not `+`.
+- Tapping a line selects its alarm (by the ring ID's first 8 characters): its lines are marked, the button reads
+  "Report this alarm", and the report takes only those lines, titled "Alarm problem: ring <id>". Tapping a
+  marked line again lets go.
+- The repository is public, so a submitted issue is too; nothing is sent until you submit it on GitHub.
+
+Tests: `IssueReportTest` 4 (fields, a chosen ring, a full log cut to fit, an empty log) and 2 more in
+`AlarmLogScreenTest` (Report, select then report). 387 unit tests pass; lint clean.
+
+On the OnePlus: selecting worked (one ring's six lines marked). The link first opened in the **GitHub app**
+(installed there, signed out), which claims GitHub links; whether it keeps the title and body is unknown. The
+user chose the browser "for now, since that's where we know it survives": `ui.log.Browser` sends the link to the
+default browser (or else the first installed; with none, to any app), found through a `<queries>` entry for
+`https` VIEW in the manifest. `BrowserTest` 2. Then on the OnePlus it opened in Chrome, at GitHub's sign-in
+page (signed out there) with `return_to` the new-issue link. The filled-in issue itself not yet seen signed in.
 
 Remaining open questions: 500 lines or by age; downloads.
