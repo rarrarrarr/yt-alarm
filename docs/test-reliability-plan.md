@@ -1,0 +1,119 @@
+# Test reliability
+
+Plan written 2026-12-08, from the tech debt review. Nothing built yet. Steps 1-3 can go any time. Step 4 is
+easiest after docs/ring-split-plan.md.
+
+## Why
+
+The unit tests (304) are steady. The slow, on-device checks are not, and they're the ones that check the alarm
+really rings:
+
+- **`RingingDeviceTest.homeRingsToneAndComingBackResumesVideo` fails about one run in three** on the emulator,
+  at "tone after Home" (5 s). It failed the same way before the change that first showed it, so it isn't a
+  regression, but a flaky test gets ignored, and then a real failure goes unnoticed too.
+- **`scripts/release-smoke-test.sh` has steps that try once**: `ytdlp_status` (tap Settings, swipe, read the
+  screen) failed once, and the step that adds the missing video through the picker missed its taps once on a busy
+  emulator. Both worked when done by hand.
+- **Running them all is several commands**, each with its own conditions (emulator only, CLI helper stopped,
+  `ANDROID_SERIAL`), so they get run less often than they should.
+- **Two paths have no test on a device or in Robolectric**: the tone when headphones are connected, and the
+  fallback banner when Android refuses the foreground service.
+
+## Decisions
+
+- **Find out why the Home test fails before changing it.** Widening a timeout hides the cause. If the cause is a
+  real silent gap after Home, it's a bug in the alarm, not in the test.
+- **Device tests stay out of CI for now** (the user's choice of 2026-12-05 stands; see step 5 for why that is
+  still right). The local runner in step 3 is the replacement.
+- **Scripts keep working on macOS and Linux**: bash 3.2, no GNU-only flags, as `scripts/lib.sh` already does.
+- **The OnePlus 8 is a test device**, and may be wiped. Its USB is finicky: the runner checks `adb devices`
+  first and stops at once with a message if it isn't there. It never waits for it.
+
+## Steps
+
+### 1. The Home test
+
+A likely cause, to confirm: Android calls `onStop` on the activity being left only once the next activity (the
+launcher) reports that it's idle, or after a timeout of about 10 s. On a busy emulator the launcher can take a
+while, so `RingActivity.onStop` and with it `screenVisible(false)` can come several seconds after Home. The tone
+starts on the watchdog's next check after that, so 5 s isn't always enough.
+
+- Add temporary log lines with `SystemClock.elapsedRealtime()`: in `RingActivity.onPause`, `onStop`, and where the
+  watchdog turns the tone on. Run the test in a loop (`-e class ...#homeRingsToneAndComingBackResumesVideo`,
+  10 times) and read the times in the failing runs.
+- If `onStop` is late: is the alarm silent in between? The WebView may pause its video as soon as it's hidden,
+  before `onStop`. Watch `videoTime` in the same logs. Two outcomes:
+  - **The video keeps playing until `onStop`**: nothing is silent, and the test's window is just too short. Make
+    it 12 s (the 10 s idle timeout plus the watchdog's second) with a comment saying why.
+  - **The video stops before `onStop`**: there's a silent gap of up to 10 s after Home, until `onStop` (or the
+    stall check) starts the tone. That's a real bug. Report it to the ring screen earlier, from `onPause` when
+    `!isChangingConfigurations`, or from `onTopResumedActivityChanged(false)`, and keep the test at 5 s. Check
+    that a notification shade pulled down over the ring screen (which pauses without hiding the screen) doesn't
+    start the tone for nothing.
+- Remove the temporary logs. Record what was found in "Status".
+
+### 2. The smoke test's single tries
+
+- `screen()`: retry the `uiautomator dump` until the XML has at least one `node` (up to 3 tries, 1 s apart). A dump
+  taken while the keyboard opens can come back empty, which is what made the "Add" tap miss.
+- `tap`: retry inside itself (3 tries, a fresh `screen()` each time), so every caller gets it, instead of
+  wrapping single calls.
+- `ytdlp_status`: retry the whole read (tap Settings, swipe, read) up to 3 times until the text isn't empty,
+  going back to the main screen between tries.
+- The picker step: tap each element only once it's on screen (`wait_for 10 tap ...`).
+- Run the smoke test 3 times on the emulator; all three must pass.
+
+### 3. One command for the device checks
+
+`scripts/device-checks.sh [serial]` runs, in order, and prints a summary of what passed and failed:
+
+1. `adb devices` check for the serial (default: the only device; refuse to pick if there are two, as
+   `ANDROID_SERIAL` does). Missing: say so and stop.
+2. Force-stop the `android` CLI's helper, which holds UiAutomation and makes the device tests crash before they
+   start ("Cannot call disconnect() while connecting UiAutomation"):
+   `adb shell am force-stop com.android.cli.interact.instrumentation`. Harmless where it isn't running.
+3. `./gradlew connectedDebugAndroidTest`.
+4. On the emulator only: `scripts/reboot-test.sh --pin` and `scripts/release-smoke-test.sh` (both clear data or
+   reboot). Real phones get `scripts/reboot-test.sh` without `--pin`, and only with `--reboot` given, since it reboots.
+5. The summary, with the log file for each part.
+
+README's tests section gets a line for it. The plans' "Checks" sections can then say "run `scripts/device-checks.sh`
+on the emulator and the OnePlus".
+
+### 4. The two untested paths
+
+After the ring split, `RingAudio.silenced()` and `RingNotifications` are separate, which makes these easier:
+
+- **Headphones**: a Robolectric test where the audio outputs include a wired headset, and the streamed video
+  is playing: the tone plays. Robolectric's `ShadowAudioManager` can set output devices. If it can't do this for
+  `getDevices(GET_DEVICES_OUTPUTS)`, put the headset check behind a small `AudioOutputs` binding in its own module
+  and fake that. On a real phone it stays a manual check (plug in headphones, Test in 10 s).
+- **The fallback banner on a device**: try `adb shell cmd appops set com.ytalarm START_FOREGROUND deny` on the
+  emulator, then Test in 10 s. If that makes `startForeground` throw, the banner path runs for real, and a device test
+  can check that the banner appears, that tapping it opens the ring screen, and that STOP ends it. Put the appop
+  back in `@After`. If the appop doesn't make it throw, leave the path to its Robolectric tests
+  (`startingRemovesFallbackBanner`, `screenStartsServiceWhenNotRinging`) and note that here.
+
+### 5. Device tests in CI: not now
+
+Recorded so it isn't proposed again without new facts:
+
+- Most of `RingingDeviceTest` streams a YouTube video. YouTube blocks or throttles the datacenter addresses CI
+  runs on (README: real downloads are tested by hand for this reason), so those tests would fail in CI for
+  reasons that have nothing to do with the app.
+- What would work there: `SavedVideoDeviceTest` (a generated clip, airplane mode), `LockScreenDeviceTest`, and
+  perhaps the reboot test. That's 4-6 tests for an emulator job of 10 minutes or more per run.
+- Worth it when: the app has other users (a regression would reach them before you), or the tests that don't
+  need YouTube grow into a meaningful set. Then: an annotation such as `@NeedsYouTube` to skip the streaming tests
+  in CI, and a nightly or manual (`workflow_dispatch`) emulator job, with every action pinned to a commit SHA.
+
+## Checks
+
+- Steps 1-2: the Home test 10 times in a row, the smoke test 3 times, on the emulator. Then once on the OnePlus.
+- Step 3: the script on the emulator, and on the OnePlus with its USB plugged in; once with nothing connected,
+  to see that it stops with a clear message.
+- Step 4: `gradlew test`; the banner device test 3 times if it exists.
+
+## Status
+
+Nothing built yet.
