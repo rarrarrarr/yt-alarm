@@ -247,4 +247,25 @@ default browser (or else the first installed; with none, to any app), found thro
 `https` VIEW in the manifest. `BrowserTest` 2. Then on the OnePlus it opened in Chrome, at GitHub's sign-in
 page (signed out there) with `return_to` the new-issue link. The filled-in issue itself not yet seen signed in.
 
+**Step 7, checks (2026-12-08).**
+
+- Device tests on the OnePlus (OxygenOS 13.1): 14 pass, 2 skipped (the reboot pair, run by the script only),
+  as before the log. Its log then showed, for the first time from a phone's own records:
+  - OxygenOS refusing the media raise as the ring starts (`"refused":"media"`), and `raise again` once the ring
+    screen is in front (the 6eb1a78 fix, now visible without logcat).
+  - The put-back under Do Not Disturb refused for both streams (`"refused":"media alarm"`), as noted before.
+  - `SOUND` always `alarm sound`: the chosen sound plays on this phone, no fallback, no beep.
+  - `TONE` reasons `no screen` (Home), `video failed` (a missing video), `do not disturb`.
+- The emulator is out (the host hasn't the RAM; the user's call, 2026-12-08): `scripts/reboot-test.sh --pin`
+  ran on the OnePlus instead (lock removed there, so the PIN could be set; it was removed again after). Before
+  the first unlock the alarm was set again, rang as `USAGE_ALARM` with the saved video, and the ring screen showed
+  its buttons. The log has the whole story: `BOOT` locked boot, `FIRED` daily 122 ms late, `VOLUME` raise, `SET`
+  tomorrow's alarm (the expected time), `RANG` saved. adb lost the phone three times meanwhile (OxygenOS's "Use
+  USB for" dialog after the reboot).
+- The script's last check (`RebootDeviceTest.afterReboot`) failed: "daily alarm not set again (scheduled: [])".
+  Not the app: `am instrument` force-stops the app before the test runs, and on Android 13 a force stop cancels
+  its alarms (on the emulator's Android 16 they come back, so it passed there). The log's `SET` line at the ring
+  shows the right time was set. To fix in the script: check `dumpsys alarm` from the shell before instrumenting
+  `afterReboot`.
+
 Remaining open questions: 500 lines or by age; downloads.
