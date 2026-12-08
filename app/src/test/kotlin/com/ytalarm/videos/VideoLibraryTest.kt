@@ -28,6 +28,7 @@ import org.robolectric.RuntimeEnvironment
 import java.io.File
 import kotlin.random.Random
 import com.ytalarm.alarm.AlarmService
+import com.ytalarm.alarm.Ringing
 import com.ytalarm.PlayerModule
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.settings.AlarmSettings
@@ -52,12 +53,13 @@ class VideoLibraryTest {
     @BindValue val players = PlayerMaker { c, files, onError -> makePlayer(c, files, onError) }
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var ringing: Ringing
     @Inject lateinit var library: VideoLibrary
     private val app: Application = RuntimeEnvironment.getApplication()
     private val deviceFiles get() = app.createDeviceProtectedStorageContext().filesDir
 
     @After fun cleanUp() {
-        AlarmService.instance?.stopAlarm()
+        ringing.current?.stopAlarm()
         awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
         File(deviceFiles, "videos").deleteRecursively()
     }
@@ -199,19 +201,19 @@ class VideoLibraryTest {
         val s = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1).get()
         awaitAppWork()
-        val ringing = s.ringingVideo!!
+        val firstVideo = s.ringingVideo!!
         // Snoozing, then the snooze ringing.
-        AlarmService.snooze(app, scheduler)
+        ringing.snooze()
         awaitAppWork()
         settings.editSaved { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
         val again = Robolectric.buildService(AlarmService::class.java, Intent(app, AlarmService::class.java))
             .create().startCommand(0, 1).get()
         awaitAppWork()
-        assertEquals(ringing, again.ringingVideo)
+        assertEquals(firstVideo, again.ringingVideo)
         again.stopAlarm()
         awaitAppWork() // STOP's ringEnded, or the next ring would be this one resumed
         // The next ring shuffles again.
-        assertNotEquals(ringing, settings.startRingNow())
+        assertNotEquals(firstVideo, settings.startRingNow())
     }
 
     @Test fun cancelledSnoozeDoesntReplay() {

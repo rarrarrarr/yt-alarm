@@ -60,6 +60,7 @@ class SchedulingTest {
     @BindValue val clock = WallClock { now }
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var ringing: Ringing
     @Inject lateinit var library: VideoLibrary
     private val app: Application = RuntimeEnvironment.getApplication()
     private val am = app.getSystemService(AlarmManager::class.java)
@@ -348,7 +349,7 @@ class SchedulingTest {
         reboot()
         assertEquals(setOf(now), alarmTimes())
         ring()
-        assertEquals("cccccccccc2", AlarmService.instance!!.ringingVideo)
+        assertEquals("cccccccccc2", ringing.current!!.ringingVideo)
         assertEquals(0L, settings.now().snoozedUntil)
     }
 
@@ -366,7 +367,7 @@ class SchedulingTest {
     }
 
     @After fun stopRinging() {
-        AlarmService.instance?.stopAlarm()
+        ringing.current?.stopAlarm()
         awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
     }
 
@@ -416,7 +417,7 @@ class SchedulingTest {
     @Test fun ringingRecordsItAndStopForgetsIt() {
         ring()
         assertNow(settings.saved()[ringingSince])
-        AlarmService.instance!!.stopAlarm()
+        ringing.current!!.stopAlarm()
         awaitAppWork()
         assertNull(settings.saved()[ringingSince])
         assertNull(settings.saved()[ringingVideo])
@@ -424,7 +425,7 @@ class SchedulingTest {
 
     @Test fun snoozeForgetsTheRing() {
         ring()
-        AlarmService.snooze(app, scheduler)
+        ringing.snooze()
         awaitAppWork()
         assertNull(settings.saved()[ringingSince])
     }
@@ -437,7 +438,7 @@ class SchedulingTest {
         assertNow(am.nextAlarmClock!!.triggerTime)
         assertEquals(AlarmReceiver::class.java.name, firedReceiver())
         ring()
-        assertEquals("cccccccccc1", AlarmService.instance!!.ringingVideo)
+        assertEquals("cccccccccc1", ringing.current!!.ringingVideo)
         // It keeps the first start time: the hour's limit counts from when it first rang.
         assertEquals(since, settings.saved()[ringingSince])
     }
@@ -461,7 +462,7 @@ class SchedulingTest {
         cutOffAndRestartAfter(AlarmRules.LATE_MS - 1)
         assertNow(am.nextAlarmClock!!.triggerTime)
         ring()
-        assertEquals("cccccccccc1", AlarmService.instance!!.ringingVideo)
+        assertEquals("cccccccccc1", ringing.current!!.ringingVideo)
     }
 
     @Test fun ringCutOffAnHourAgoIsForgotten() {
@@ -485,7 +486,7 @@ class SchedulingTest {
         controller.get().onStartCommand(null, 0, 1)
         awaitAppWork()
         assertNow(am.nextAlarmClock!!.triggerTime)
-        assertNull(AlarmService.instance) // it rings through the alarm, not from this start
+        assertNull(ringing.current) // it rings through the alarm, not from this start
         assertTrue(shadowOf(controller.get()).isStoppedBySelf)
     }
 

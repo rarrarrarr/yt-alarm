@@ -19,7 +19,6 @@ import java.nio.ByteBuffer
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.videos.VideoFiles
-import com.ytalarm.alarm.AlarmService
 
 /**
  * A saved video ringing with no network: the test makes a short clip of changing colours with the
@@ -63,7 +62,7 @@ class SavedVideoDeviceTest : DeviceTest() {
         Thread.sleep(3_000)
     }
 
-    private val playerPosition get() = onMain { AlarmService.instance?.videoPlayer?.currentPosition ?: -1L }
+    private val playerPosition get() = onMain { alarmRing.current?.videoPlayer?.currentPosition ?: -1L }
 
     /** The colour in the middle of the screen, where the clip shows. */
     private fun middleColour(): Int {
@@ -73,7 +72,7 @@ class SavedVideoDeviceTest : DeviceTest() {
 
     @Test fun savedVideoPlaysOffline() {
         ringSaved()
-        assertNotNull("not playing the saved file", onMain { AlarmService.instance?.videoPlayer })
+        assertNotNull("not playing the saved file", onMain { alarmRing.current?.videoPlayer })
         // The clip changes colour every half second: some of six screenshots 0.3 s apart must differ.
         val colours = (1..6).map { middleColour().also { Thread.sleep(300) } }.toSet()
         assertTrue("the picture doesn't change: $colours", colours.size > 1)

@@ -253,3 +253,18 @@ web management, several devices ringing one alarm, a stop two devices confirm, p
   pins `RingtoneSounds.uris()` (Robolectric's `RingtoneManager`) rather than going through a fake `SoundSource`:
   the order lives in that list, and `Tone`'s moving on from a silent sound is already `ToneTest`'s. 4 new tests in
   `RingtoneSoundsTest`. Checks: unit tests (308), lint, release build. `AlarmService.kt` is 407 lines.
+- Steps 4 and 5 done together, 2026-12-08. Step 4's one-line stand-ins couldn't work: `videoPosition` and
+  `videoFailed` are called with no `Context` (the WebView's bridge, tests), so a stand-in couldn't reach the
+  injected `Ringing` without a static reference, which is what the plan removes. `Ringing` holds the ring
+  (`current: RingControl?`, which `AlarmService` implements), the screen's reports by token, `stopAllowed` and
+  `snoozeAllowed` (now the only place they're decided), `stop()`, `snooze()` and `state`. `RingState` is top-level.
+  The companion object keeps only `ringIntent`. One difference from step 5: the ring screen doesn't watch `state`
+  to close itself; it hands `screenOpened` a close callback, which `Ringing` calls when the ring ends and forgets
+  on `screenClosed`. That closes it at once, as `finishAndRemoveTask()` did before (Robolectric's checks of
+  `isFinishing` need that), and also when the screen is in the background, where a lifecycle-aware collector
+  wouldn't run. The callback holds the activity only between `onCreate` and `onDestroy`, in an injected object
+  rather than a static field. New tests: `RingingTest` (13, with a fake `RingControl`) and
+  `screenOpenedBeforeTheRingClosesWhenItEnds`. Checks: unit tests (322), lint, release build; device tests on the
+  OnePlus 8: 14 pass, 2 reboot tests skipped (they run under `scripts/reboot-test.sh`). Not yet run: `reboot-test.sh
+  --pin` and `release-smoke-test.sh` (the emulator wasn't running), and the hand checks on the OnePlus.
+  `AlarmService.kt` is 287 lines, `Ringing.kt` 195.

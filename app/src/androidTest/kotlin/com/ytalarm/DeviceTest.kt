@@ -14,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import com.ytalarm.settings.AlarmSettings
-import com.ytalarm.alarm.AlarmService
 import com.ytalarm.ui.main.MainActivity
 
 /**
@@ -101,17 +100,17 @@ abstract class DeviceTest {
         shell("appops set $pkg SYSTEM_ALERT_WINDOW ${if (allow) "allow" else "deny"}")
     }
 
-    /** Runs [block] on the app's main thread, where AlarmService keeps its state. */
+    /** Runs [block] on the app's main thread, where the ring keeps its state (Ringing). */
     protected fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
         instrumentation.runOnMainSync { result = runCatching(block) }
         return result!!.getOrThrow()
     }
 
-    protected val ringing get() = onMain { AlarmService.instance != null }
-    protected val tonePlaying get() = onMain { AlarmService.instance?.tonePlaying == true }
+    protected val ringing get() = onMain { alarmRing.current != null }
+    protected val tonePlaying get() = onMain { alarmRing.current?.tonePlaying == true }
 
-    protected fun stopAlarm() = onMain { AlarmService.stop(context) }
+    protected fun stopAlarm() = onMain { alarmRing.stop() }
 
     protected fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + timeoutMs
@@ -124,17 +123,17 @@ abstract class DeviceTest {
 
     /** Whether the video's position moves over the next 2.5 s: really playing, not just loaded or paused. */
     protected fun videoAdvances(): Boolean {
-        val before = onMain { AlarmService.videoTime }
+        val before = onMain { alarmRing.videoTime }
         Thread.sleep(2500)
-        return onMain { AlarmService.videoTime } > before + 1
+        return onMain { alarmRing.videoTime } > before + 1
     }
 
     /** Fires the test alarm in [seconds] and waits for the ring screen. */
     protected fun ring(seconds: Int = 2) {
         scheduler.testIn(seconds)
         assertTrue("ring screen didn't appear", device.wait(Until.hasObject(By.text("STOP")), 20_000L + seconds * 1000))
-        // Started, with its settings read and video chosen (AlarmService.ready): STOP works from then on.
-        waitUntil("alarm service running", 5_000) { onMain { AlarmService.instance?.ready == true } }
+        // Started, with its settings read and video chosen (RingControl.ready): STOP works from then on.
+        waitUntil("alarm service running", 5_000) { onMain { alarmRing.current?.ready == true } }
     }
 
     /** Opens the app the way its icon does. */

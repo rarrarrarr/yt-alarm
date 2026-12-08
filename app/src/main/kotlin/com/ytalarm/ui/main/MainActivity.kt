@@ -14,12 +14,14 @@ import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.videos.Downloads
 import com.ytalarm.AppWork
 import com.ytalarm.alarm.AlarmService
+import com.ytalarm.alarm.Ringing
 import com.ytalarm.ui.settings.SettingsActivity
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var downloads: Downloads
+    @Inject lateinit var ringing: Ringing
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Ringing, but the ring screen was left and its notification swiped away (Android 14+ allows that):
         // opening the app is the way back to STOP.
-        if (AlarmService.instance != null) {
+        if (ringing.current != null) {
             startActivity(AlarmService.ringIntent(this))
             return
         }

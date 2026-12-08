@@ -4,6 +4,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import com.ytalarm.alarm.AlarmScheduler
+import com.ytalarm.alarm.Ringing
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary
 
@@ -17,4 +18,5 @@ interface AppEntryPoint {
     fun settings(): AlarmSettingsRepository
     fun scheduler(): AlarmScheduler
     fun library(): VideoLibrary
+    fun ringing(): Ringing
 }

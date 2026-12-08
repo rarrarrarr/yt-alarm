@@ -114,8 +114,7 @@ class RingNotifications @Inject constructor(@ApplicationContext context: Context
     companion object {
         /** The foreground notification's ID (AlarmService.startForeground). */
         const val ID = 1
-        /** The fallback banner's ID. Also AlarmService.stop's, which has no instance of this to ask (yet). */
-        internal const val FALLBACK_ID = 2
+        private const val FALLBACK_ID = 2
         private const val CHANNEL = "ringing"
         private const val FALLBACK_CHANNEL = "alarm_ring"
         /** The notification's buttons, sent to AlarmService. */

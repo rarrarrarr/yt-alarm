@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import com.ytalarm.alarm.AlarmScheduler
+import com.ytalarm.alarm.Ringing
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary
@@ -18,6 +19,8 @@ private val entry: AppEntryPoint
 val settings: AlarmSettingsRepository get() = entry.settings()
 val scheduler: AlarmScheduler get() = entry.scheduler()
 val library: VideoLibrary get() = entry.library()
+/** The ringing alarm, if any (Ringing). Main thread only: read it inside DeviceTest.onMain. */
+val alarmRing: Ringing get() = entry.ringing()
 
 /** The alarm settings, read now (AlarmSettingsRepository.current). */
 fun AlarmSettingsRepository.now(): AlarmSettings = runBlocking { current() }

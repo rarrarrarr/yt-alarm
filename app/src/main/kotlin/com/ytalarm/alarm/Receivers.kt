@@ -45,19 +45,20 @@ class AlarmReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var downloads: Downloads
+    @Inject lateinit var ringing: Ringing
 
     override fun onReceive(c: Context, intent: Intent) {
         // It's exported, so any app can send it an intent naming it directly. These actions only the system can
         // send; anything else is ignored.
         if (intent.action !in ACTIONS) return
         AppWork.launch(goAsync()) {
-            val ringing = AlarmService.instance != null
+            val ringingNow = ringing.current != null
             // A daily alarm due during a reboot rings late. First: scheduleNext moves its due time on.
-            if (!ringing) scheduler.ringMissed()
+            if (!ringingNow) scheduler.ringMissed()
             scheduler.scheduleNext()
             scheduler.restoreSnooze()
             // An update or reboot while ringing ended the ring: ring again. (A time change while ringing doesn't.)
-            if (!ringing) scheduler.resumeRing()
+            if (!ringingNow) scheduler.resumeRing()
             // After an app update: the old video setting has just moved into the list, to be saved.
             downloads.queueAll()
         }

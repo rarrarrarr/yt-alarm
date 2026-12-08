@@ -56,6 +56,7 @@ class SavedVideoTest {
     private var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
     @BindValue val players = PlayerMaker { c, files, onError -> makePlayer(c, files, onError) }
     @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var ringing: Ringing
     private val app: Application = RuntimeEnvironment.getApplication()
     private val fakes = mutableListOf<FakePlayback>()
 
@@ -94,7 +95,7 @@ class SavedVideoTest {
     }
 
     @After fun cleanUp() {
-        AlarmService.instance?.stopAlarm()
+        ringing.current?.stopAlarm()
         awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
         VideoFiles.dir(app, settings.now().wakeVideo).deleteRecursively()
     }

@@ -61,6 +61,7 @@ class AlarmServiceTest {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var ringNotifications: RingNotifications
     @Inject lateinit var walk: WalkToStop
+    @Inject lateinit var ringing: Ringing
     // Finds the ring screen's Compose buttons, in whichever activity shows them.
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -81,9 +82,9 @@ class AlarmServiceTest {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
     }
 
-    // AlarmService keeps the ring screen's state in static fields, which outlive a test.
+    // A ring left over would carry into the next test's.
     @After fun cleanUp() {
-        AlarmService.instance?.stopAlarm()
+        ringing.current?.stopAlarm()
         awaitAppWork() // its write (ringEnded) must end with this test, not hang over into the next
         screen?.let { if (!it.get().isDestroyed) it.pause().stop().destroy() }
     }
@@ -107,9 +108,9 @@ class AlarmServiceTest {
         // The report comes mid-second, as on a phone: never in the same instant as the watchdog's check.
         repeat(seconds) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
-            if (playing) AlarmService.videoPosition(PLAYING, ++videoTime, muted)
+            if (playing) ringing.videoPosition(PLAYING, ++videoTime, muted)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
-            // Lets the ring screen redraw from what changed (it collects AlarmService.ring on Compose's clock).
+            // Lets the ring screen redraw from what changed (it collects Ringing.state on Compose's clock).
             compose.mainClock.advanceTimeBy(1000)
         }
     }
@@ -120,7 +121,7 @@ class AlarmServiceTest {
 
     @Test fun ringingIsForegroundWithFullScreenNotification() {
         val s = ring()
-        assertSame(s, AlarmService.instance)
+        assertSame(s, ringing.current)
         val n = shadowOf(s).lastForegroundNotification!!
         assertEquals(Notification.CATEGORY_ALARM, n.category)
         assertNotNull(n.fullScreenIntent)
@@ -257,9 +258,9 @@ class AlarmServiceTest {
     @Test fun beepStopsWhenVideoPlays() {
         val s = ring()
         val ringScreen = openScreen()
-        AlarmService.videoFailed()
+        ringing.videoFailed()
         assertTrue(s.beeping)
-        AlarmService.screenCreated(ringScreen) // the page reloaded: clears the failure
+        ringing.screenOpened {} // a new ring screen: clears the failure
         pass(1, playing = true)
         assertFalse(s.beeping)
     }
@@ -285,7 +286,7 @@ class AlarmServiceTest {
         val s = ring()
         openScreen()
         pass(2, playing = true)
-        AlarmService.videoFailed()
+        ringing.videoFailed()
         assertTrue(s.tonePlaying)
     }
 
@@ -352,10 +353,10 @@ class AlarmServiceTest {
     @Test fun stopButtonEndsEverything() {
         val s = ring()
         val ringScreen = openScreen()
-        AlarmService.videoFailed()
+        ringing.videoFailed()
         assertTrue(s.tonePlaying)
         button("STOP").performClick()
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
         assertTrue(shadowOf(s).isStoppedBySelf)
@@ -367,7 +368,7 @@ class AlarmServiceTest {
         pass(5)
         val stop = notificationAction(s, "Stop")
         s.onStartCommand(shadowOf(stop).savedIntent, 0, 2)
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
         assertEquals(0L, settings.now().snoozedUntil)
@@ -383,7 +384,7 @@ class AlarmServiceTest {
         button("Snooze 3 min").performClick()
         awaitAppWork() // saving the snooze, then stopping
         val after = System.currentTimeMillis()
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
         val at = app.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock!!.triggerTime
@@ -403,7 +404,7 @@ class AlarmServiceTest {
         val snooze = notificationAction(s, "Snooze")
         s.onStartCommand(shadowOf(snooze).savedIntent, 0, 2)
         awaitAppWork() // saving the snooze, then stopping
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
         assertTrue(ringScreen.isFinishing)
         assertTrue(settings.now().snoozedUntil > System.currentTimeMillis() + 7 * 60_000)
     }
@@ -417,8 +418,8 @@ class AlarmServiceTest {
         openScreen()
         pass(1)
         button("Walk 3 more steps").assertIsNotEnabled().performClick()
-        assertSame(s, AlarmService.instance)
-        // Each step shows at once (AlarmService.ring), with no time passing.
+        assertSame(s, ringing.current)
+        // Each step shows at once (Ringing.state), with no time passing.
         walk.stepTaken()
         walk.stepTaken()
         compose.waitForIdle()
@@ -426,7 +427,7 @@ class AlarmServiceTest {
         walk.stepTaken()
         compose.waitForIdle()
         button("STOP").assertIsEnabled().performClick()
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
     }
 
     @Test fun walkToStopHasNoStopInNotification() {
@@ -435,7 +436,7 @@ class AlarmServiceTest {
         assertEquals(listOf("Snooze"), shadowOf(s).lastForegroundNotification!!.actions.map { it.title })
         // A Stop action from an older notification doesn't skip the walk either.
         s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.STOP"), 0, 2)
-        assertSame(s, AlarmService.instance)
+        assertSame(s, ringing.current)
     }
 
     @Test fun walkToStopStillSnoozes() {
@@ -444,7 +445,7 @@ class AlarmServiceTest {
         openScreen()
         button("Snooze 8 min").performClick()
         awaitAppWork() // saving the snooze, then stopping
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
         assertFalse(s.tonePlaying)
     }
 
@@ -458,14 +459,14 @@ class AlarmServiceTest {
         pass(1)
         button("Snooze 8 min").assertIsNotEnabled().performClick()
         s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.SNOOZE"), 0, 2)
-        assertSame(s, AlarmService.instance)
+        assertSame(s, ringing.current)
         assertEquals(0L, settings.now().snoozedUntil)
         walk.stepTaken()
         walk.stepTaken()
         pass(1)
         button("Snooze 8 min").assertIsEnabled().performClick()
         awaitAppWork() // saving the snooze, then stopping
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
         assertTrue(settings.now().snoozedUntil > 0)
     }
 
@@ -476,7 +477,7 @@ class AlarmServiceTest {
         openScreen()
         button("Snooze 8 min").performClick()
         awaitAppWork() // saving the snooze, then stopping
-        assertNull(AlarmService.instance)
+        assertNull(ringing.current)
     }
 
     @Test fun walkToStopUnlocksAfterTenMinutesIfChosen() {
@@ -486,8 +487,8 @@ class AlarmServiceTest {
         openScreen()
         runBlocking { settings.setWalkToSnooze(true) } // read when the alarm began: still off for this one
         pass((AlarmRules.WALK_ESCAPE_MS / 1000).toInt())
-        assertEquals(0, s.stepsLeft)
-        assertTrue(s.snoozeAllowed)
+        assertEquals(0, ringing.stepsLeft)
+        assertTrue(ringing.snoozeAllowed)
         button("STOP").assertIsEnabled()
     }
 
@@ -497,8 +498,8 @@ class AlarmServiceTest {
         val s = ring()
         openScreen()
         pass(2 * (AlarmRules.WALK_ESCAPE_MS / 1000).toInt())
-        assertEquals(settings.now().walkSteps, s.stepsLeft)
-        assertFalse(s.snoozeAllowed)
+        assertEquals(settings.now().walkSteps, ringing.stepsLeft)
+        assertFalse(ringing.snoozeAllowed)
         button("Walk 6 more steps").assertIsNotEnabled()
     }
 
@@ -506,13 +507,13 @@ class AlarmServiceTest {
         shadowOf(sensors).removeSensor(accel)
         runBlocking { settings.setWalkToStop(true) }
         val s = ring()
-        assertEquals(0, s.stepsLeft)
+        assertEquals(0, ringing.stepsLeft)
     }
 
     @Test fun walkToStopCountsAccelerometerSteps() {
         runBlocking { settings.setWalkToStop(true) }
         val s = ring()
-        val needed = s.stepsLeft
+        val needed = ringing.stepsLeft
         // Two seconds of walking, 50 readings a second.
         for (i in 0 until 100) {
             val g = (AccelSteps.GRAVITY + 3 * Math.sin(2 * Math.PI * 2 * i / 50.0)).toFloat()
@@ -520,7 +521,7 @@ class AlarmServiceTest {
                 .setSensor(accel).setTimestamp(i * 20_000_000L).setValues(floatArrayOf(0f, 0f, g)).build()
             shadowOf(sensors).sendSensorEventToListeners(e)
         }
-        assertTrue("${s.stepsLeft} of $needed left", s.stepsLeft <= needed - 3)
+        assertTrue("${ringing.stepsLeft} of $needed left", ringing.stepsLeft <= needed - 3)
     }
 
     private fun notificationAction(s: AlarmService, title: String) =
@@ -530,13 +531,27 @@ class AlarmServiceTest {
         val s = ring()
         service.startCommand(0, 2)
         awaitAppWork()
-        assertSame(s, AlarmService.instance)
+        assertSame(s, ringing.current)
     }
 
     /** Opened from the fallback banner: Android wouldn't start the service, so the screen does. */
     @Test fun screenStartsServiceWhenNotRinging() {
         openScreen()
         assertEquals(AlarmService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+    }
+
+    /**
+     * Opened from the fallback banner, before anything rings: the screen stays open while the service starts, and
+     * closes when that ring ends, as any ring screen does (Ringing.ended).
+     */
+    @Test fun screenOpenedBeforeTheRingClosesWhenItEnds() {
+        val ringScreen = openScreen()
+        assertFalse(ringScreen.isFinishing)
+        val s = ring()
+        assertFalse(ringScreen.isFinishing)
+        s.onStartCommand(Intent(app, AlarmService::class.java).setAction(RingNotifications.ACTION_STOP), 0, 2)
+        assertNull(ringing.current)
+        assertTrue(ringScreen.isFinishing)
     }
 
     /** The ring screen's button showing [text]. */

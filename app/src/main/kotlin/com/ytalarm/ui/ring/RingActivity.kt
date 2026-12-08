@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.alarm.AlarmService
+import com.ytalarm.alarm.Ringing
 
 /**
  * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)
@@ -37,6 +38,9 @@ import com.ytalarm.alarm.AlarmService
 @AndroidEntryPoint
 class RingActivity : ComponentActivity() {
     @Inject lateinit var settings: AlarmSettingsRepository
+    @Inject lateinit var ringing: Ringing
+    // This screen's token for its reports to Ringing; null if it closed at once.
+    private var token: Any? = null
     private var web: WebView? = null
     private var playerView: PlayerView? = null
     // Out of sight since onStop (Back, Home, power button), until onStart.
@@ -46,14 +50,15 @@ class RingActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Reopened from Recent apps after the alarm ended (its card outlived the app, e.g. the app was
         // killed): nothing is ringing, so close and take the card away.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 && AlarmService.instance == null) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 && ringing.current == null) {
             finishAndRemoveTask()
             return
         }
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        AlarmService.screenCreated(this)
+        // AndRemoveTask, when the ring ends: also takes this screen's card out of Recent apps.
+        token = ringing.screenOpened(::finishAndRemoveTask)
         // Usually at once, before this returns: the service has chosen its video by the time this opens.
         lifecycleScope.launch {
             val id = videoToShow()
@@ -62,20 +67,20 @@ class RingActivity : ComponentActivity() {
     }
 
     /**
-     * The video the service chose, waiting for it if the ring hasn't fully started (AlarmService.ready, a few
+     * The video the service chose, waiting for it if the ring hasn't fully started (RingControl.ready, a few
      * milliseconds: the full-screen notification can open this first). Opened from the fallback banner, nothing
      * is ringing yet: the one played last, streamed here.
      */
     private suspend fun videoToShow(): String {
-        AlarmService.ring.first { it.ready }
-        return AlarmService.instance?.ringingVideo ?: settings.current().let { it.lastPlayed ?: it.wakeVideo }
+        ringing.state.first { it.ready }
+        return ringing.current?.ringingVideo ?: settings.current().let { it.lastPlayed ?: it.wakeVideo }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     @OptIn(UnstableApi::class) // PlayerView.setShutterBackgroundColor
     private fun show(videoId: String) {
         // A saved video already plays in the service: show its picture. Its sound doesn't depend on this screen.
-        playerView = AlarmService.instance?.videoPlayer?.let { p ->
+        playerView = ringing.current?.videoPlayer?.let { p ->
             PlayerView(this).apply {
                 useController = false
                 setShutterBackgroundColor(Color.BLACK)
@@ -90,7 +95,7 @@ class RingActivity : ComponentActivity() {
         web = if (playerView != null) {
             null
         } else if (!getSystemService(UserManager::class.java).isUserUnlocked) {
-            AlarmService.videoFailed()
+            ringing.videoFailed()
             null
         } else try {
             WebView(this).apply {
@@ -101,7 +106,7 @@ class RingActivity : ComponentActivity() {
                 webViewClient = object : WebViewClient() {
                     // Without this, a crashed page renderer takes the whole app (and the alarm) down with it.
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                        AlarmService.videoFailed()
+                        ringing.videoFailed()
                         return true
                     }
                 }
@@ -111,7 +116,7 @@ class RingActivity : ComponentActivity() {
                 loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId, play = !hidden), "text/html", "utf-8", null)
             }
         } catch (_: Exception) {
-            AlarmService.videoFailed()
+            ringing.videoFailed()
             null
         }
         val content: View? = playerView ?: web
@@ -125,7 +130,7 @@ class RingActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         hidden = false
-        AlarmService.screenVisible(this, true)
+        token?.let { ringing.screenVisible(it, true) }
         web?.evaluateJavascript("window.wantPlay = true; window.player && player.playVideo && player.playVideo()", null)
     }
 
@@ -133,7 +138,7 @@ class RingActivity : ComponentActivity() {
         super.onResume()
         // Opened from the fallback banner, because Android wouldn't start the service from the background.
         // With this screen in front it's allowed.
-        if (AlarmService.instance == null && !isFinishing) {
+        if (ringing.current == null && !isFinishing) {
             try {
                 startForegroundService(Intent(this, AlarmService::class.java))
             } catch (_: Exception) {
@@ -145,13 +150,13 @@ class RingActivity : ComponentActivity() {
     // Out of sight (Back, Home, power button): the video pauses and the service plays the tone.
     override fun onStop() {
         hidden = true
-        AlarmService.screenVisible(this, false)
+        token?.let { ringing.screenVisible(it, false) }
         web?.evaluateJavascript("window.wantPlay = false; window.player && player.pauseVideo && player.pauseVideo()", null)
         super.onStop()
     }
 
     override fun onDestroy() {
-        AlarmService.screenDestroyed(this)
+        token?.let { ringing.screenClosed(it) }
         playerView?.player = null
         web?.destroy()
         super.onDestroy()
@@ -192,7 +197,7 @@ class RingActivity : ComponentActivity() {
 
     inner class Bridge {
         @JavascriptInterface fun position(state: Int, time: Double, muted: Boolean, volume: Int) =
-            runOnUiThread { AlarmService.videoPosition(state, time, muted || volume == 0) }
-        @JavascriptInterface fun failed() = runOnUiThread { AlarmService.videoFailed() }
+            runOnUiThread { ringing.videoPosition(state, time, muted || volume == 0) }
+        @JavascriptInterface fun failed() = runOnUiThread { ringing.videoFailed() }
     }
 }
