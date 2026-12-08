@@ -54,7 +54,8 @@ second ring, or ring at once if the snooze had just been stopped.
 
 ## Status
 
-Fix 1: not built.
+Fix 1: **dropped** 2026-12-08, the user's call. On the main phone (Samsung) the alarm notification already
+shows the app's ‼️ icon, and the download icon in the status bar looks fine. Nothing to fix there.
 
 Fix 2: built 2026-12-08 as planned. `restoreSnooze(ringLate = false)` after `scheduleNext()` in
 `MainActivity.onResume`; three tests in `SchedulingTest` (`openingTheAppSetsASnoozeAgain`,

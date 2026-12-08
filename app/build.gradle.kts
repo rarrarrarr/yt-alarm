@@ -123,10 +123,9 @@ android {
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
 
-    // Lint fails the build on any warning not in lint-baseline.xml, so new ones can't hide among the old.
-    // To accept the current ones after a deliberate change: ./gradlew updateLintBaseline
+    // Lint fails the build on any warning. There's no baseline: the one it had emptied out, so every warning is fixed
+    // or disabled below with its reason.
     lint {
-        baseline = file("lint-baseline.xml")
         warningsAsErrors = true
         // These report newer releases, not problems in the code: Dependabot proposes the updates, and targetSdk
         // is raised on purpose.
