@@ -48,6 +48,11 @@
             android:exported="false"
             android:label="Settings" />
 
+        <activity
+            android:name=".ui.log.AlarmLogActivity"
+            android:exported="false"
+            android:label="Recent alarms" />
+
         <!-- directBootAware: the ring screen, service and receivers also run after a reboot before
              the phone's first unlock (an overnight update), so the alarm still rings.
              singleInstance gives it its own task, so it has its own card in Recent apps while it rings:

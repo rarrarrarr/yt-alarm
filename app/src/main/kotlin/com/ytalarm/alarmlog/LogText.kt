@@ -1,0 +1,170 @@
+package com.ytalarm.alarmlog
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * The log in plain words, for the "Recent alarms" screen and its Copy. Free of Android calls, so plain unit
+ * tests check the words (LogTextTest). A line it doesn't know how to say (a field missing, a newer app's)
+ * still shows, as its kind and fields.
+ */
+object LogText {
+    private val TIME = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
+    private val DAY = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.US)
+    private val DUE = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.US)
+
+    /** One day's lines, newest first. */
+    data class Day(val date: LocalDate, val title: String, val lines: List<Line>)
+
+    /** A line as shown: its local time, its words, and the first characters of its ring ID (null for none). */
+    data class Line(val time: String, val text: String, val ring: String?)
+
+    /** The [entries] (oldest first, as AlarmLog.recent gives them) grouped by day, newest day and line first. */
+    fun days(entries: List<LogEntry>, zone: ZoneId): List<Day> =
+        entries.asReversed()
+            .groupBy { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
+            .map { (date, day) -> Day(date, DAY.format(date), day.map { line(it, zone) }) }
+
+    fun line(e: LogEntry, zone: ZoneId) = Line(
+        TIME.format(Instant.ofEpochMilli(e.at).atZone(zone)),
+        words(e, zone),
+        e.ring?.take(RING_CHARS),
+    )
+
+    /**
+     * The whole log as text, for Copy: a heading with the app's [version], then each day and its lines, newest
+     * first, each line with its ring ID's start in brackets so one alarm's lines can be picked out.
+     */
+    fun copy(entries: List<LogEntry>, zone: ZoneId, version: String): String = buildString {
+        append("YT Alarm $version: recent alarms (times in ${zone.id})\n")
+        for (day in days(entries, zone)) {
+            append("\n").append(day.title).append("\n")
+            for (l in day.lines) {
+                append(l.time).append("  ").append(l.text)
+                if (l.ring != null) append("  [").append(l.ring).append("]")
+                append("\n")
+            }
+        }
+    }
+
+    /** The entry in words. */
+    fun words(e: LogEntry, zone: ZoneId): String {
+        val d = e.detail
+        fun s(key: String) = d[key] as? String
+        fun n(key: String) = (d[key] as? Number)?.toLong()
+        val alarm = s("alarm")
+        return when (e.kind) {
+            LogKind.SET -> when (alarm) {
+                "test" -> "Test alarm set" + n("for")?.let { " for ${TIME.format(Instant.ofEpochMilli(it).atZone(zone))}" }.orEmpty()
+                "snooze" -> "Snoozed until" + n("for")?.let { " ${DUE.format(Instant.ofEpochMilli(it).atZone(zone))}" }.orEmpty()
+                else -> "Alarm set for" + n("for")?.let { " ${DUE.format(Instant.ofEpochMilli(it).atZone(zone))}" }.orEmpty()
+            }
+            LogKind.FIRED -> "${alarmName(alarm)} went off" + (n("lateMs")?.let(::late) ?: "")
+            LogKind.LATE -> "${alarmName(alarm)} missed during a restart: ringing now" + (n("lateMs")?.let(::late) ?: "")
+            LogKind.RESUMED -> "Ring cut off by the app ending: ringing again" + (n("sinceMs")?.let { ", it began ${duration(it)} ago" } ?: "")
+            LogKind.DROPPED -> when (alarm) {
+                "ring" -> "Ring cut off by the app ending: not rung again" + (n("sinceMs")?.let { ", it began ${duration(it)} ago" } ?: "")
+                else -> "${alarmName(alarm)} missed during a restart: not rung" + (n("lateMs")?.let { ", ${duration(it)} late" } ?: "")
+            }
+            LogKind.BANNER -> "Android refused to start the alarm: rang with a banner instead"
+            LogKind.RANG -> "Rang: " + when (s("source")) {
+                "saved" -> "saved video ${s("video")}"
+                "stream" -> "streamed video ${s("video")}"
+                "tone" -> "the tone (phone locked since a restart)"
+                else -> "video ${s("video")}"
+            }
+            LogKind.TONE -> if (d["on"] == true) "Tone on: ${s("why") ?: "?"}" else "Tone off: the video is playing"
+            LogKind.SOUND -> "Tone sound: ${s("sound")}"
+            LogKind.VOLUME -> volume(d)
+            LogKind.STOPPED -> stopped(d)
+            LogKind.BOOT -> when (s("broadcast")) {
+                "locked boot" -> "Phone restarted (still locked)"
+                "boot" -> "Phone restarted"
+                "update" -> "App updated" + (s("version")?.let { " to $it" } ?: "")
+                "time zone" -> "Time zone changed"
+                "time" -> "Clock changed"
+                else -> "Restart: ${s("broadcast")}"
+            }
+            LogKind.YTDLP -> ytDlp(d)
+        }.ifEmpty { fallback(e) }
+    }
+
+    private fun alarmName(alarm: String?) = when (alarm) {
+        "daily" -> "Alarm"
+        "snooze" -> "Snooze"
+        "test" -> "Test alarm"
+        "ring" -> "Cut-off ring"
+        else -> "An alarm"
+    }
+
+    /** ", 3 min late", or nothing when it's on time (under a second late). */
+    private fun late(ms: Long) = if (ms < 1000) "" else ", ${duration(ms)} late"
+
+    /** "45 s", "3 min", "1 min 5 s", "2 h 10 min". */
+    fun duration(ms: Long): String {
+        val s = ms / 1000
+        return when {
+            s < 60 -> "$s s"
+            s < 3600 -> if (s % 60 == 0L) "${s / 60} min" else "${s / 60} min ${s % 60} s"
+            else -> if (s / 60 % 60 == 0L) "${s / 3600} h" else "${s / 3600} h ${s / 60 % 60} min"
+        }
+    }
+
+    private fun volume(d: Map<String, Any>): String {
+        val what = when (d["action"]) {
+            "raise" -> "Volume raised"
+            "raise again" -> "Volume raised again (the phone refused it at first)"
+            "put back" -> "Volume put back"
+            "put back later" -> "Volume put back after a ring cut off"
+            else -> "Volume ${d["action"]}"
+        }
+        val back = d["action"].toString().startsWith("put back")
+        val streams = listOf("media", "alarm").mapNotNull { name ->
+            val from = d["${name}From"] ?: return@mapNotNull null
+            val to = d["${name}To"]
+            if (back) "$name $to → $from" else "$name $from → $to"
+        }
+        val refused = (d["refused"] as? String)?.let { "; the phone refused: $it" }.orEmpty()
+        return what + (if (streams.isEmpty()) "" else ": " + streams.joinToString(", ")) + refused
+    }
+
+    private fun stopped(d: Map<String, Any>): String {
+        val how = when (d["how"]) {
+            "stop" -> "Stopped with STOP"
+            "snooze" -> "Snoozed"
+            "notification" -> "Stopped from the notification"
+            "service ended" -> "Stopped: the alarm's service ended"
+            else -> "Stopped (${d["how"]})"
+        }
+        val rang = (d["rangMs"] as? Number)?.let { " after ${duration(it.toLong())}" }.orEmpty()
+        val walked = when {
+            d["escaped"] == true -> ", unlocked without walking"
+            d["steps"] != null -> ", ${d["steps"]} steps walked"
+            else -> ""
+        }
+        return how + rang + walked
+    }
+
+    private fun ytDlp(d: Map<String, Any>): String {
+        val by = when (d["by"]) {
+            "weekly" -> " (weekly check)"
+            "download" -> " (for a download)"
+            else -> ""
+        }
+        return when (d["result"]) {
+            "installed" -> "yt-dlp updated to ${d["version"]}" + (d["before"]?.let { " from $it" } ?: "") + by
+            "up to date" -> "yt-dlp ${d["version"]} is up to date$by"
+            "problem" -> "yt-dlp check failed$by: ${d["problem"]}"
+            "skipped" -> "yt-dlp weekly check: not due, last checked ${d["checkedDaysAgo"]} days ago"
+            "bundled" -> "yt-dlp ${d["version"]} from the app update replaced ${d["before"]}"
+            else -> ""
+        }
+    }
+
+    private fun fallback(e: LogEntry) = e.kind.name + " " + e.detail.entries.joinToString(", ") { "${it.key}=${it.value}" }
+
+    private const val RING_CHARS = 8
+}

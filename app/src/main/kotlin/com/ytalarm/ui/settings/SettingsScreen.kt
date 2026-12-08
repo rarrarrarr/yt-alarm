@@ -1,6 +1,7 @@
 package com.ytalarm.ui.settings
 
 import android.Manifest
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ import com.ytalarm.ui.SwitchRow
 import com.ytalarm.ui.ValueRow
 import com.ytalarm.ui.NumberDialog
 import com.ytalarm.ui.Palette
+import com.ytalarm.ui.log.AlarmLogActivity
 import kotlin.math.roundToInt
 
 private enum class NumberSetting { SNOOZE, STEPS }
@@ -47,7 +50,13 @@ private enum class NumberSetting { SNOOZE, STEPS }
  * that permission in the phone's settings.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    vm: SettingsViewModel = hiltViewModel(),
+    openLog: (() -> Unit)? = null,
+) {
+    val c = LocalContext.current
+    val showLog = openLog ?: { c.startActivity(Intent(c, AlarmLogActivity::class.java)) }
     val s by vm.state.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     LifecycleResumeEffect(vm) {
@@ -97,7 +106,10 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 onSave = vm::setSaveVideos, onQuality = vm::setQuality, onWifiOnly = vm::setWifiOnly,
                 onRetry = vm::retry, onDelete = vm::delete,
             )
-            SectionDivider(Modifier.padding(top = 16.dp, bottom = 16.dp))
+            SectionDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
+            // What each alarm did: set, rang, the tone, the volume, how it stopped (AlarmLog).
+            ValueRow("Recent alarms", "View", onClick = showLog)
+            SectionDivider(Modifier.padding(top = 8.dp, bottom = 16.dp))
             Text("YT Alarm ${s.version}", color = Palette.TextDim, fontSize = 13.sp)
         }
     }

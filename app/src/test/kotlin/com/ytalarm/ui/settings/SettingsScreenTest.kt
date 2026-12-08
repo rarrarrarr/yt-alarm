@@ -58,10 +58,18 @@ class SettingsScreenTest {
         compose.registerIdlingResource(settingsIdling(app))
     }
 
+    private var logOpened = 0
+
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
         val vm = SettingsViewModel(app as Application, Dispatchers.Main, settings, library, downloads, ytDlp)
-        compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}, vm = vm) } }
+        compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}, vm = vm, openLog = { logOpened++ }) } }
+    }
+
+    @Test fun recentAlarmsOpensTheLog() {
+        show()
+        compose.onNodeWithText("Recent alarms").performScrollTo().performClick()
+        assertEquals(1, logOpened)
     }
 
     @Test fun raiseVolumeOnByDefaultWithItsMinimum() {

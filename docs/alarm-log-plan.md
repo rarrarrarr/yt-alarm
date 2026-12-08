@@ -1,7 +1,7 @@
 # Alarm log
 
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
-late, `AlarmRules.LATE_MS`). Steps 1-4 built; see Status.
+late, `AlarmRules.LATE_MS`). Steps 1-5 built; see Status.
 
 **Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
@@ -208,5 +208,21 @@ at 80% nothing was raised and nothing logged; with media 3/30 and alarm 3/16, `r
 Tests: four in `YtDlpUpdaterTest`. 365 unit tests pass; lint clean. Not seen on a phone: `cmd jobscheduler run -f`
 on the OnePlus ran the system job but WorkManager didn't run the worker (periodic work before its period is
 skipped and rescheduled), so the first real line will come from the daily job on its own.
+
+**Step 5 built 2026-12-08.** Settings ends with a "Recent alarms" row ("View") above the version line; it opens
+`ui.log.AlarmLogActivity` (not exported), which shows `AlarmLogScreen`.
+
+- `alarmlog.LogText` puts each line in words (no Android calls; `LogTextTest`). A line it can't word shows as its
+  kind and fields. Days are headed "Tue 8 Dec 2026", newest day and line first; times are local, `HH:mm:ss`.
+- Copy puts the whole log on the clipboard (`LogText.copy`): a heading with the app version and time zone, then
+  each day, each line ending in the first 8 characters of its ring ID in brackets, so one alarm's lines can be
+  picked out. The button then says "Copied". No Copy while the log is empty, which says "Nothing yet...".
+- `AlarmLogViewModel` reads `AlarmLog.recent()` and again on each `changes`, so a line added while the screen
+  is open shows at once. Not a `ScreenViewModel`: it reads no settings.
+- Not done from the plan's sketch: selecting a ring's lines (that's step 6's "With a ring's line selected").
+
+Tests: `LogTextTest` 9, `AlarmLogScreenTest` 4 (empty, lines under their day, a new line at once, Copy), and
+`SettingsScreenTest.recentAlarmsOpensTheLog`. 379 unit tests pass; lint clean. On the OnePlus: the row and the
+screen look right (screenshots taken), with the lines from the earlier test rings; Copy itself checked in tests only.
 
 Remaining open questions: 500 lines or by age; downloads.
