@@ -8,7 +8,6 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.AlarmManager
 import android.app.Application
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -40,7 +39,6 @@ import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.hiltFor
 import com.ytalarm.editSaved
 import com.ytalarm.saved
-import com.ytalarm.oldAlarmFile
 import com.ytalarm.awaitAppWork
 import com.ytalarm.now
 
@@ -197,58 +195,8 @@ class SchedulingTest {
         assertTrue(pm.getActivityInfo(ComponentName(app, RingActivity::class.java), 0).directBootAware)
     }
 
-    /** Settings saved by an older version, in normal storage, are moved where they can be read before unlock. */
-    @Test fun oldSettingsMoved() {
-        app.getSharedPreferences("alarm", Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", true).putInt("hour", 5).putInt("minute", 15).putString("video", "abcdefghijk")
-            .commit()
-        assertTrue(settings.now().enabled)
-        assertEquals(5, settings.now().hour)
-        assertEquals(15, settings.now().minute)
-        assertEquals("abcdefghijk", settings.now().wakeVideo)
-        assertFalse("gone from normal storage", File(app.dataDir, "shared_prefs/alarm.xml").exists())
-        assertTrue(deviceStorageFile().exists())
-    }
-
     private fun deviceStorageFile() =
         File(app.createDeviceProtectedStorageContext().filesDir, "datastore/alarm.preferences_pb")
-
-    /**
-     * An update from the version before DataStore: every setting it kept in its SharedPreferences file is
-     * there, and the file goes.
-     */
-    @Test fun settingsMoveFromSharedPreferences() {
-        oldAlarmFile(app).edit()
-            .putBoolean("enabled", true).putInt("hour", 6).putInt("minute", 45)
-            .putString("wake_video", "bbbbbbbbbbb").putBoolean("shuffle", true)
-            .putStringSet("shuffle_excluded", setOf("ccccccccccc", "ddddddddddd"))
-            .putBoolean("save_videos", false).putInt("quality", 1080).putBoolean("wifi_only", false)
-            .putString("last_played", "eeeeeeeeeee").putInt("snooze_minutes", 12)
-            .putLong("snooze_until", 1234L).putString("snooze_video", "fffffffffff")
-            .putBoolean("walk_to_stop", true).putInt("walk_steps", 20).putBoolean("walk_escape", true)
-            .putBoolean("walk_to_snooze", true)
-            .commit()
-        assertTrue(settings.now().enabled)
-        assertEquals(6, settings.now().hour)
-        assertEquals(45, settings.now().minute)
-        assertEquals("bbbbbbbbbbb", settings.now().wakeVideo)
-        assertTrue(settings.now().shuffle)
-        assertEquals(setOf("ccccccccccc", "ddddddddddd"), settings.now().shuffleExcluded)
-        assertFalse(settings.now().saveVideos)
-        assertEquals(1080, settings.now().quality)
-        assertFalse(settings.now().wifiOnly)
-        assertEquals("eeeeeeeeeee", settings.now().lastPlayed)
-        assertEquals(12, settings.now().snoozeMinutes)
-        assertEquals(1234L, settings.now().snoozedUntil)
-        assertTrue(settings.now().walkToStop)
-        assertEquals(20, settings.now().walkSteps)
-        assertTrue(settings.now().walkEscape)
-        assertTrue(settings.now().walkToSnooze)
-        assertEquals("fffffffffff", settings.saved()[stringPreferencesKey("snooze_video")])
-        assertTrue("it had a wake-up video already: no default added", library.all().isEmpty())
-        assertFalse("the old file goes", File(app.createDeviceProtectedStorageContext().dataDir, "shared_prefs/alarm.xml").exists())
-        assertTrue(deviceStorageFile().exists())
-    }
 
     /** The settings must be readable before the first unlock: in device-protected storage, never normal storage. */
     @Test fun settingsAreInDeviceStorage() {

@@ -1,11 +1,9 @@
 package com.ytalarm.settings
 
 import android.content.Context
-import android.os.UserManager
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
-import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -94,53 +92,28 @@ class AlarmSettingsRepository @Inject constructor(
      * The settings' file. It lives in device-protected storage, which Android lets the app read after a
      * reboot before the phone's first unlock: a phone that restarts overnight (an update) must still set and
      * ring the alarm. Normal storage stays locked until then. Opened on the first read, not when this is made;
-     * its first read in each process runs the migrations, before or after the first unlock (see each).
+     * its first read in each process runs AddDefaultVideo.
      * internal: tests set up settings through it.
      */
     internal val store: DataStore<Preferences> get() = Stores.get(c, PREFS) { app ->
         val device = app.createDeviceProtectedStorageContext()
         PreferenceDataStoreFactory.create(
-            // A damaged file reads as a new install's, as SharedPreferences did: the alarm off, the app usable.
+            // A damaged file reads as a new install's: the alarm off, the app usable.
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-            // In this order: each reads what the one before left.
-            migrations = listOf(MoveFromNormalStorage(app, device), SharedPreferencesMigration(device, PREFS), MoveVideoSetting(library)),
+            migrations = listOf(AddDefaultVideo(library)),
             // Not preferencesDataStoreFile(): it puts the file in the application context's folder, in normal
             // storage, whichever context it's called on.
             produceFile = { File(device.filesDir, "datastore/$PREFS.preferences_pb") },
         )
     }
 
-    /**
-     * Versions before the move to device-protected storage kept the settings' file in normal storage. It's moved
-     * over the first time the app runs unlocked (an app update runs BootReceiver right away, unlocked, so that
-     * happens at once). Then SharedPreferencesMigration copies it into the DataStore and deletes it.
-     */
-    private class MoveFromNormalStorage(private val app: Context, private val device: Context) : DataMigration<Preferences> {
-        override suspend fun shouldMigrate(currentData: Preferences) =
-            app.getSystemService(UserManager::class.java).isUserUnlocked && File(app.dataDir, "shared_prefs/$PREFS.xml").exists()
-
-        override suspend fun migrate(currentData: Preferences): Preferences {
-            device.moveSharedPreferencesFrom(app, PREFS)
-            return currentData
-        }
-
-        override suspend fun cleanUp() {}
-    }
-
-    /**
-     * Older versions had one video, the `video` setting: it becomes the first entry in the video list (to be
-     * saved) and the wake-up video. A new install starts the same way with the default video.
-     */
-    private class MoveVideoSetting(private val library: VideoLibrary) : DataMigration<Preferences> {
+    /** A new install starts with the default video, as the first entry in the video list (to be saved) and the wake-up video. */
+    private class AddDefaultVideo(private val library: VideoLibrary) : DataMigration<Preferences> {
         override suspend fun shouldMigrate(currentData: Preferences) = currentData[WAKE_VIDEO] == null
 
         override suspend fun migrate(currentData: Preferences): Preferences {
-            val id = currentData[OLD_VIDEO] ?: AlarmSettings.DEFAULT_VIDEO
-            library.add(id) // does nothing if it's there already, should this run again
-            return currentData.toMutablePreferences().apply {
-                this[WAKE_VIDEO] = id
-                remove(OLD_VIDEO)
-            }
+            library.add(AlarmSettings.DEFAULT_VIDEO) // does nothing if it's there already, should this run again
+            return currentData.toMutablePreferences().apply { this[WAKE_VIDEO] = AlarmSettings.DEFAULT_VIDEO }
         }
 
         override suspend fun cleanUp() {}
@@ -346,12 +319,11 @@ class AlarmSettingsRepository @Inject constructor(
     private companion object {
         const val PREFS = "alarm"
 
-        // The keys and their types are the old SharedPreferences file's, which the migration copies as they are.
+        // Phones already hold these names: renaming a key loses its setting.
         val ENABLED = booleanPreferencesKey("enabled")
         val HOUR = intPreferencesKey("hour")
         val MINUTE = intPreferencesKey("minute")
         val WAKE_VIDEO = stringPreferencesKey("wake_video")
-        val OLD_VIDEO = stringPreferencesKey("video")
         val SHUFFLE = booleanPreferencesKey("shuffle")
         val SHUFFLE_EXCLUDED = stringSetPreferencesKey("shuffle_excluded")
         val SAVE_VIDEOS = booleanPreferencesKey("save_videos")

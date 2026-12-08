@@ -483,7 +483,6 @@ class AlarmService : Service() {
         private const val FALLBACK_NOTIFICATION_ID = 2
         private const val CHANNEL = "ringing"
         private const val FALLBACK_CHANNEL = "alarm_ring"
-        private const val OLD_SILENT_CHANNEL = "alarm"
         private val HEADPHONES = buildSet {
             add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
             add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
@@ -612,7 +611,6 @@ class AlarmService : Service() {
 
         private fun createChannels(c: Context) {
             val nm = c.getSystemService(NotificationManager::class.java)
-            nm.deleteNotificationChannel(OLD_SILENT_CHANNEL)
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Alarm", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) },
             )

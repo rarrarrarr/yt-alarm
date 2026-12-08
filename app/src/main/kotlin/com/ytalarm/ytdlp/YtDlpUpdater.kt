@@ -6,7 +6,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
-import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -224,14 +223,13 @@ class YtDlpUpdater @Inject constructor(
     private val updating = Mutex()
 
     /**
-     * The status's file, in normal storage like the library's folder that it describes. Its first read
-     * copies the old SharedPreferences file in and deletes it.
+     * The status's file, in normal storage like the library's folder that it describes.
+     * internal: tests set up a status through it.
      */
-    private val store: DataStore<Preferences> get() = Stores.get(c, NAME) { app ->
+    internal val store: DataStore<Preferences> get() = Stores.get(c, NAME) { app ->
         PreferenceDataStoreFactory.create(
             // Losing the status only costs its line in Settings, and the next check rebuilds most of it.
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-            migrations = listOf(SharedPreferencesMigration(app, NAME)),
             produceFile = { app.preferencesDataStoreFile(NAME) },
         )
     }
@@ -285,8 +283,7 @@ class YtDlpUpdater @Inject constructor(
         const val WEEK_MS = 7 * 24 * 3600_000L
         private const val BIN = "yt-dlp"
         private const val SUMS = "SHA2-256SUMS"
-        // The keys and their types are the old SharedPreferences file's, which the migration copies as they are.
-        private val VERSION = stringPreferencesKey("version")
+        internal val VERSION = stringPreferencesKey("version")
         private val CHANNEL = stringPreferencesKey("channel")
         private val UPDATED = longPreferencesKey("updated")
         private val CHECKED = longPreferencesKey("checked")

@@ -1,5 +1,6 @@
 package com.ytalarm.ytdlp
 
+import androidx.datastore.preferences.core.edit
 import org.robolectric.annotation.Config
 import org.junit.Rule
 import javax.inject.Inject
@@ -206,21 +207,10 @@ class YtDlpUpdaterTest {
         assertNull(status().problem)
     }
 
-    /** An app update moves the status from its old SharedPreferences file, which then goes. */
-    @Test fun statusMovesFromSharedPreferences() {
-        app.getSharedPreferences("ytdlp", 0).edit()
-            .putString("version", "2026.12.06.003813").putString("channel", "nightly")
-            .putLong("updated", 1000).putLong("checked", 2000).putString("problem", "Couldn't check for an update: x")
-            .commit()
-        assertEquals(YtDlpStatus("2026.12.06.003813", "nightly", 1000, 2000, "Couldn't check for an update: x"), status())
-        assertFalse(File(app.dataDir, "shared_prefs/ytdlp.xml").exists())
-    }
-
     @Test fun appUpdateWithNewerBundledDropsTheOldInstall() {
         publish(YtDlpChannel.STABLE, "2025.01.01")
-        // Pretend 2025.01.01 was installed by an update before this app version bundled a newer one, and
-        // recorded in the old SharedPreferences file (moved in on the first read).
-        app.getSharedPreferences("ytdlp", 0).edit().putString("version", "2025.01.01").commit()
+        // Pretend 2025.01.01 was installed and recorded by an update before this app version bundled a newer one.
+        runBlocking { ytDlp.store.edit { it[YtDlpUpdater.VERSION] = "2025.01.01" } }
         installed.parentFile!!.mkdirs()
         installed.writeBytes(ytDlp("2025.01.01"))
         dropIfOlderThanBundled()

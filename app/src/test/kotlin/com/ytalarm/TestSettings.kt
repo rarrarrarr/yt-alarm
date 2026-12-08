@@ -41,9 +41,6 @@ fun AlarmSettingsRepository.editSaved(changes: (MutablePreferences) -> Unit) {
 /** The alarm settings as saved, to check what the app's own functions don't show (a key gone). */
 fun AlarmSettingsRepository.saved(): Preferences = runBlocking { store.data.first() }
 
-/** The old SharedPreferences file in device-protected storage, as the versions before DataStore kept it. */
-fun oldAlarmFile(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("alarm", Context.MODE_PRIVATE)
-
 /**
  * Waits for AppWork's work (a receiver's, a ring starting) to finish, running the main thread's messages
  * meanwhile: the work runs on the main thread, between DataStore's reads and writes on IO.

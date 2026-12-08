@@ -35,7 +35,6 @@ import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.hiltFor
 import com.ytalarm.editSaved
 import com.ytalarm.saved
-import com.ytalarm.oldAlarmFile
 import com.ytalarm.awaitAppWork
 import com.ytalarm.startRingNow
 import com.ytalarm.now
@@ -127,19 +126,12 @@ class VideoLibraryTest {
         assertEquals(listOf("aaaaaaaaaaa"), library.savedIds())
     }
 
-    // --- moving the old setting over ---
+    // --- a new install ---
 
     @Test fun newInstallStartsWithTheDefaultVideo() {
         assertEquals(AlarmSettings.DEFAULT_VIDEO, settings.now().wakeVideo)
         assertEquals(listOf(AlarmSettings.DEFAULT_VIDEO), ids())
-    }
-
-    @Test fun oldVideoSettingBecomesTheFirstEntry() {
-        oldAlarmFile(app).edit().putString("video", "abcdefghijk").commit()
-        assertEquals("abcdefghijk", settings.now().wakeVideo)
-        assertEquals(listOf("abcdefghijk"), ids())
-        assertEquals(State.SAVING, library.get("abcdefghijk")!!.state)
-        assertNull(settings.saved()[stringPreferencesKey("video")])
+        assertEquals(State.SAVING, library.get(AlarmSettings.DEFAULT_VIDEO)!!.state)
     }
 
     @Test fun choosingAVideoAddsIt() {
