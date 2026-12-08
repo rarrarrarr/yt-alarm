@@ -125,4 +125,11 @@ Recorded so it isn't proposed again without new facts:
 
 ## Status
 
-Nothing built yet.
+**Step 1 done 2026-12-08: the test's window was too short, not a gap in the alarm.** Measured on the OnePlus 8
+(the emulator is out) with temporary log lines (pressHome in the test; `RingActivity.onPause`/`onStop`; each
+video report; the tone turning on), the test run 10 times: all passed. After Home, `onPause` came at 43-486 ms,
+`onStop` at 575-1013 ms, and the tone ("no screen") 1-5 ms after `onStop`, every run. Up to `onStop` the video
+reports kept saying playing (state 1) with its time advancing, as the page pauses it only in `onStop`. So the
+alarm is never silent after Home; on the emulator `onStop` simply came later than the 5 s the test allowed (the
+launcher's idle report, up to the ~10 s timeout). The test now waits 12 s, with a comment saying why. The
+temporary logs are removed. Not rerun on the emulator.

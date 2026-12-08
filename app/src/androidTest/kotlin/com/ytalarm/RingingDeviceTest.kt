@@ -57,7 +57,10 @@ class RingingDeviceTest : DeviceTest() {
         ring()
         waitUntil("video playing", 45_000) { videoAdvances() }
         device.pressHome()
-        waitUntil("tone after Home", 5_000) { tonePlaying }
+        // The tone starts in RingActivity.onStop, which Android calls once the launcher reports it's idle, or after
+        // a ~10 s timeout: 0.6-1 s on the OnePlus, but on a busy emulator it took over 5 s (one run in three failed
+        // at 5 s). Nothing is silent meanwhile: the video plays on until onStop pauses it. Hence 12 s.
+        waitUntil("tone after Home", 12_000) { tonePlaying }
         openApp()
         assertTrue("ring screen didn't come back", device.wait(Until.hasObject(By.text("STOP")), 10_000))
         waitUntil("video playing again", 30_000) { videoAdvances() }
