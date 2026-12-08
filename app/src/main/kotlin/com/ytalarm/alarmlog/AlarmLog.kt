@@ -1,0 +1,147 @@
+package com.ytalarm.alarmlog
+
+import android.content.Context
+import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import com.ytalarm.IoDispatcher
+import com.ytalarm.WallClock
+
+/** What a log line is about. Stored by name: rename one and the lines already written read as unknown. */
+enum class LogKind { SET, FIRED, LATE, RESUMED, DROPPED, BANNER, RANG, TONE, SOUND, VOLUME, STOPPED, BOOT, YTDLP }
+
+/**
+ * One line of the log. [ring] ties the lines about one alarm together (docs/alarm-log-plan.md, "The ring ID").
+ * [detail] holds the kind's own fields: strings, numbers (kept as Long or Double) and booleans.
+ */
+data class LogEntry(
+    val at: Long,
+    val kind: LogKind,
+    val ring: String? = null,
+    val detail: Map<String, Any> = emptyMap(),
+)
+
+/**
+ * A log, on the phone only, of what each alarm did (docs/alarm-log-plan.md): one JSON object per line in
+ * device-protected storage, so the alarm can log before the first unlock after a reboot. The newest [KEEP]
+ * lines are kept. Callers only [add], read [recent] and collect [changes]: none sees the file, so it can move
+ * to Room later without them.
+ *
+ * Never in the alarm's way: nothing is read from disk until first used (it may be made before the first
+ * unlock), writes run on the IO dispatcher, and a write that fails is dropped.
+ */
+@Singleton
+class AlarmLog @Inject constructor(
+    @ApplicationContext context: Context,
+    private val clock: WallClock,
+    @IoDispatcher private val io: CoroutineDispatcher,
+) {
+    private val c = context.applicationContext
+    private val mutex = Mutex()
+
+    /** The lines in the file, once counted: the first write counts them, later ones add one. */
+    private var lines = -1
+
+    private val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Sends after each line is written. */
+    val changes: Flow<Unit> = changed.asSharedFlow()
+
+    /** The file, in device-protected storage. internal: tests check where it is. */
+    internal val file: File get() = File(c.createDeviceProtectedStorageContext().filesDir, FILE)
+
+    /** Adds a line for now. Never throws: a line that can't be written is dropped. */
+    suspend fun add(kind: LogKind, ring: String? = null, vararg detail: Pair<String, Any>) {
+        val entry = LogEntry(clock.now(), kind, ring, detail.toMap())
+        try {
+            withContext(io) { mutex.withLock { append(entry) } }
+            changed.tryEmit(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "log line dropped", e)
+        }
+    }
+
+    /** The lines, oldest first. Lines that don't parse (a write cut off by the process ending) are skipped. */
+    suspend fun recent(): List<LogEntry> = withContext(io) {
+        mutex.withLock {
+            try {
+                if (file.exists()) file.readLines().mapNotNull(::parse) else emptyList()
+            } catch (e: Exception) {
+                Log.w(TAG, "log unreadable", e)
+                emptyList()
+            }
+        }
+    }
+
+    private fun append(entry: LogEntry) {
+        val f = file
+        f.parentFile?.mkdirs()
+        if (lines < 0) lines = if (f.exists()) f.readLines().size else 0
+        f.appendText(toJson(entry) + "\n")
+        lines++
+        if (lines > TRIM_AT) trim(f)
+    }
+
+    /** Keeps the newest [KEEP] lines. Through a new file and a rename, so the log is never half-written. */
+    private fun trim(f: File) {
+        val kept = f.readLines().takeLast(KEEP)
+        val tmp = File(f.parentFile, "$FILE.tmp")
+        tmp.writeText(kept.joinToString("") { it + "\n" })
+        if (!tmp.renameTo(f)) {
+            tmp.delete()
+            return // stays long; the next line tries again
+        }
+        lines = kept.size
+    }
+
+    companion object {
+        const val KEEP = 500
+        const val TRIM_AT = 600
+        private const val FILE = "alarm-log.jsonl"
+        private const val TAG = "AlarmLog"
+
+        /** The format's version, on every line, so lines from an older app still read after a change. */
+        private const val VERSION = 1
+
+        private val OWN_KEYS = setOf("v", "at", "kind", "ring")
+
+        internal fun toJson(e: LogEntry): String {
+            val o = JSONObject().put("v", VERSION).put("at", e.at).put("kind", e.kind.name)
+            if (e.ring != null) o.put("ring", e.ring)
+            for ((k, v) in e.detail) if (k !in OWN_KEYS) o.put(k, v)
+            return o.toString()
+        }
+
+        /** The line's entry, or null if it isn't one: not JSON, or a kind this version doesn't know. */
+        internal fun parse(line: String): LogEntry? {
+            if (line.isBlank()) return null
+            return try {
+                val o = JSONObject(line)
+                val kind = LogKind.entries.firstOrNull { it.name == o.getString("kind") } ?: return null
+                val detail = o.keys().asSequence().filter { it !in OWN_KEYS }.associateWith { k ->
+                    when (val v = o.get(k)) {
+                        is Int -> v.toLong()
+                        is Float -> v.toDouble()
+                        else -> v
+                    }
+                }
+                LogEntry(o.getLong("at"), kind, o.optString("ring").takeIf { o.has("ring") }, detail)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}

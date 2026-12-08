@@ -1,7 +1,7 @@
 # Alarm log
 
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
-late, `AlarmRules.LATE_MS`). Nothing built yet.
+late, `AlarmRules.LATE_MS`). Step 1 built; see Status.
 
 **Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
@@ -135,3 +135,22 @@ one alarm, stopping only when two ringing devices confirm each other):
 - 500 lines, or keep by age (say 60 days)? Lines per day vary a lot (a morning of snoozes, a reboot).
 - Does the Test alarm belong in it? Proposed: yes, marked as a test, since it's how the phone gets checked.
 - Downloads: their failures already show on the video card. Leave them out unless they turn out to matter.
+
+## Status
+
+**Step 1 built 2026-12-08.** `com.ytalarm.alarmlog.AlarmLog` (with `LogKind` and `LogEntry`), not yet used by
+anything. As planned, with these details:
+
+- `add(kind, ring, vararg detail)` is a `suspend` function: it writes on the IO dispatcher under the `Mutex`, and
+  catches everything but cancellation. Callers outside a coroutine (receivers, the service) will use
+  `AppWork.launch`. `recent()` returns oldest first, as in the file; the screen reverses it.
+- The line count is read from the file on the first write, so the trim at 600 also works across processes.
+- `detail` values come back as `Long`, `Double`, `String` or `Boolean` (an `Int` is read as a `Long`). A detail
+  named `v`, `at`, `kind` or `ring` is dropped, so it can't overwrite the line's own fields.
+- A line with a kind this version doesn't know is skipped, as an unparseable one is.
+
+Tests: `AlarmLogTest`, 12 (order and times, the exact JSON line, skipped lines, the trim and its count from an
+earlier process, device storage, a write while locked, a failed write dropped, `changes`). 337 unit tests pass;
+lint is clean.
+
+Open questions above still open; step 2 can settle the Test alarm one by logging it, marked `"alarm":"test"`.

@@ -107,6 +107,15 @@ Recorded so it isn't proposed again without new facts:
   need YouTube grow into a meaningful set. Then: an annotation such as `@NeedsYouTube` to skip the streaming tests
   in CI, and a nightly or manual (`workflow_dispatch`) emulator job, with every action pinned to a commit SHA.
 
+### Seen since, not planned yet
+
+- 2026-12-08, `gradlew testDebugUnitTest` (one run of two): `ComponentsTest.valueRowShowsItsValueAndClicks` failed with
+  `UncaughtExceptionsBeforeTest`. The exception came from an earlier test: a DataStore write left over from
+  `SchedulingTest.openingTheAppAfterTheAlarmTimeDoesNotRing` failed to rename `alarm.preferences_pb.tmp` ("multiple
+  instances of DataStore for this file"), probably after the test had ended and Robolectric had moved on to a new
+  folder. A write that outlives its test, like the ones `awaitAppWork` and `awaitSettings` exist to wait for.
+  The rerun passed (337).
+
 ## Checks
 
 - Steps 1-2: the Home test 10 times in a row, the smoke test 3 times, on the emulator. Then once on the OnePlus.
