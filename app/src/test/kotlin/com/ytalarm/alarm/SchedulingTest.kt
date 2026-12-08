@@ -252,9 +252,9 @@ class SchedulingTest {
         awaitAppWork()
     }
 
-    @Test fun bootForgetsSnoozeWhoseTimePassed() {
+    @Test fun bootForgetsSnoozeAnHourPastItsTime() {
         val at = runBlocking { scheduler.snooze() }
-        now = at + 60_000
+        now = at + AlarmRules.LATE_MS
         reboot()
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertEquals(0L, settings.now().snoozedUntil)
@@ -266,6 +266,97 @@ class SchedulingTest {
         reboot()
         assertEquals(at, am.nextAlarmClock!!.triggerTime)
         assertEquals(at, settings.now().snoozedUntil)
+    }
+
+    // --- an alarm or snooze that came due during a reboot rings late ---
+
+    /** When the scheduled alarms ring. */
+    private fun alarmTimes() = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }.toSet()
+
+    @Test fun dailyAlarmDueDuringARebootRingsLate() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        now = due + 10 * 60_000
+        reboot()
+        // Now, through AlarmReceiver as any alarm, and tomorrow's as usual.
+        assertEquals(setOf(now, expected(6, 45)), alarmTimes())
+        assertTrue(shadowOf(am).scheduledAlarms.all {
+            @Suppress("DEPRECATION") // as firedReceiver
+            shadowOf(it.operation).savedIntent.component!!.className == AlarmReceiver::class.java.name
+        })
+    }
+
+    @Test fun dailyAlarmJustUnderAnHourLateRings() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        now = due + AlarmRules.LATE_MS - 1
+        reboot()
+        assertEquals(setOf(now, expected(6, 45)), alarmTimes())
+    }
+
+    @Test fun dailyAlarmAnHourLateDoesNotRing() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        now = due + AlarmRules.LATE_MS
+        reboot()
+        assertEquals(setOf(expected(6, 45)), alarmTimes())
+    }
+
+    // A reboot sends two broadcasts, locked and then unlocked, maybe much later: only the first rings late.
+    @Test fun missedAlarmRingsOnceForBothBootBroadcasts() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        now = due + 5 * 60_000
+        forgetAlarms()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
+        awaitAppWork()
+        assertEquals(setOf(now, expected(6, 45)), alarmTimes())
+        forgetAlarms() // the late alarm has rung
+        now += 60_000
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
+        assertEquals(setOf(expected(6, 45)), alarmTimes())
+    }
+
+    @Test fun dailyAlarmThatRangIsNotRungAgainAfterAReboot() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        now = due
+        forgetAlarms() // it fired
+        AlarmReceiver().onReceive(app, Intent())
+        awaitAppWork()
+        now += 5 * 60_000
+        reboot()
+        assertEquals(setOf(expected(6, 45)), alarmTimes())
+    }
+
+    @Test fun alarmTurnedOffDoesNotRingLate() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        runBlocking { scheduler.disable() }
+        now = due + 5 * 60_000
+        reboot()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+    }
+
+    // Only a reboot loses an alarm: anything else that sets the alarm again rings it on time or not at all.
+    @Test fun openingTheAppAfterTheAlarmTimeDoesNotRing() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        forgetAlarms() // a force stop, say
+        now = due + 5 * 60_000
+        openApp()
+        assertEquals(setOf(expected(6, 45)), alarmTimes())
+    }
+
+    @Test fun snoozeDueDuringARebootRingsLateWithItsVideo() {
+        val at = runBlocking { scheduler.snooze("cccccccccc2") }
+        now = at + 10 * 60_000
+        reboot()
+        assertEquals(setOf(now), alarmTimes())
+        ring()
+        assertEquals("cccccccccc2", AlarmService.instance!!.ringingVideo)
+        assertEquals(0L, settings.now().snoozedUntil)
+    }
+
+    @Test fun snoozeJustUnderAnHourLateRings() {
+        val at = runBlocking { scheduler.snooze() }
+        now = at + AlarmRules.LATE_MS - 1
+        reboot()
+        assertEquals(setOf(now), alarmTimes())
     }
 
     /** Rings as the alarm firing does: AlarmReceiver starts the service (which Robolectric only records). */
@@ -367,14 +458,14 @@ class SchedulingTest {
     }
 
     @Test fun ringCutOffJustUnderAnHourAgoRingsAgain() {
-        cutOffAndRestartAfter(AlarmRules.RESUME_MS - 1)
+        cutOffAndRestartAfter(AlarmRules.LATE_MS - 1)
         assertNow(am.nextAlarmClock!!.triggerTime)
         ring()
         assertEquals("cccccccccc1", AlarmService.instance!!.ringingVideo)
     }
 
     @Test fun ringCutOffAnHourAgoIsForgotten() {
-        cutOffAndRestartAfter(AlarmRules.RESUME_MS)
+        cutOffAndRestartAfter(AlarmRules.LATE_MS)
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertNull(settings.saved()[ringingSince])
     }

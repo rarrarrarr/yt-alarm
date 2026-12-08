@@ -245,7 +245,7 @@ class AlarmSettingsRepository @Inject constructor(
         val s = p.toSettings()
         val now = clock.now()
         // A ring cut off by the process ending (see interruptedRing) plays on with its own video and start time.
-        val resumed = p[RINGING_VIDEO]?.takeIf { AlarmRules.resumeRing(p[RINGING_SINCE] ?: 0L, now) }
+        val resumed = p[RINGING_VIDEO]?.takeIf { AlarmRules.ringsLate(p[RINGING_SINCE] ?: 0L, now) }
         val id = resumed
             ?: p[REPLAY_VIDEO]
             ?: if (s.saveVideos) {
@@ -273,11 +273,11 @@ class AlarmSettingsRepository @Inject constructor(
 
     /**
      * Whether a ring was cut off by the process ending (an app update, low memory, a reboot) recently enough to
-     * ring again (AlarmRules.resumeRing). One too old is forgotten.
+     * ring again (AlarmRules.ringsLate). One too old is forgotten.
      */
     suspend fun interruptedRing(): Boolean {
         val since = read()[RINGING_SINCE] ?: return false
-        if (AlarmRules.resumeRing(since, clock.now())) return true
+        if (AlarmRules.ringsLate(since, clock.now())) return true
         ringEnded()
         return false
     }
@@ -305,7 +305,18 @@ class AlarmSettingsRepository @Inject constructor(
     }
 
     /** For AlarmScheduler: the daily alarm off. */
-    internal suspend fun saveAlarmOff() = write { it[ENABLED] = false }
+    internal suspend fun saveAlarmOff() = write {
+        it[ENABLED] = false
+        it.remove(DAILY_DUE)
+    }
+
+    /**
+     * For AlarmScheduler: when the daily alarm set on the phone is due (epoch millis), or 0 if none is. Kept so
+     * that an alarm Android forgot in a reboot over its time can still ring late (AlarmScheduler.ringMissed).
+     */
+    internal suspend fun dailyDue(): Long = read()[DAILY_DUE] ?: 0L
+
+    internal suspend fun saveDailyDue(at: Long) = write { it[DAILY_DUE] = at }
 
     /** For AlarmScheduler: a snooze rings at [at], replaying [video] (the one that was ringing), if given. */
     internal suspend fun saveSnooze(at: Long, video: String?) = write {
@@ -338,6 +349,7 @@ class AlarmSettingsRepository @Inject constructor(
         val REPLAY_VIDEO = stringPreferencesKey("replay_video")
         val SNOOZE_MINUTES = intPreferencesKey("snooze_minutes")
         val SNOOZE_UNTIL = longPreferencesKey("snooze_until")
+        val DAILY_DUE = longPreferencesKey("daily_due")
         val SNOOZE_VIDEO = stringPreferencesKey("snooze_video")
         val RINGING_SINCE = longPreferencesKey("ringing_since")
         val RINGING_VIDEO = stringPreferencesKey("ringing_video")

@@ -186,7 +186,7 @@ class AlarmServiceTest {
 
     @Test fun ringCutOffLongAgoPutsBackItsVolume() {
         val (_, max) = volume(AudioManager.STREAM_ALARM)
-        cutOffRing(ago = AlarmRules.RESUME_MS, to = max - 1)
+        cutOffRing(ago = AlarmRules.LATE_MS, to = max - 1)
         assertFalse(runBlocking { scheduler.resumeRing() })
         assertEquals(2, audio.getStreamVolume(AudioManager.STREAM_ALARM))
         assertTrue(runBlocking { settings.raisedVolumes() }.isEmpty())
@@ -194,7 +194,7 @@ class AlarmServiceTest {
 
     @Test fun ringCutOffLongAgoLeavesAVolumeChangedSince() {
         val (_, max) = volume(AudioManager.STREAM_ALARM)
-        cutOffRing(ago = AlarmRules.RESUME_MS, to = max - 1)
+        cutOffRing(ago = AlarmRules.LATE_MS, to = max - 1)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 5, 0) // the user's, since
         runBlocking { scheduler.resumeRing() }
         assertEquals(5, audio.getStreamVolume(AudioManager.STREAM_ALARM))

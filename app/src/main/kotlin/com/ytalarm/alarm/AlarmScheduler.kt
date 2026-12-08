@@ -51,11 +51,33 @@ class AlarmScheduler @Inject constructor(
         return at
     }
 
-    /** After a reboot or clock change: sets a snooze that hasn't rung yet again, and forgets one whose time has passed. */
+    /**
+     * After a reboot or clock change: sets a snooze that hasn't rung yet again. One that came due while Android
+     * had forgotten it rings now, if that was less than AlarmRules.LATE_MS ago, as a missed daily alarm does
+     * ([ringMissed]); it replays its video, as on time (AlarmSettingsRepository.snoozeRang). Older, it's forgotten.
+     */
     suspend fun restoreSnooze() {
         val at = settings.current().snoozedUntil
         if (at == 0L) return
-        if (at > clock.now()) setAt(at, SNOOZE) else settings.clearSnooze()
+        val now = clock.now()
+        when {
+            at > now -> setAt(at, SNOOZE)
+            AlarmRules.ringsLate(at, now) -> setAt(now, LATE)
+            else -> settings.clearSnooze()
+        }
+    }
+
+    /**
+     * After a reboot: if the daily alarm came due while Android had forgotten it, less than AlarmRules.LATE_MS
+     * ago, sets an alarm for now. Call before [scheduleNext], which moves the saved due time on to the next day:
+     * so of the two broadcasts a reboot sends (locked, then unlocked), only the first rings.
+     */
+    suspend fun ringMissed(): Boolean {
+        if (!settings.current().enabled) return false
+        val now = clock.now()
+        if (!AlarmRules.ringsLate(settings.dailyDue(), now)) return false
+        setAt(now, LATE)
+        return true
     }
 
     /**
@@ -73,7 +95,7 @@ class AlarmScheduler @Inject constructor(
             }
             return false
         }
-        setAt(clock.now(), RESUME)
+        setAt(clock.now(), LATE)
         return true
     }
 
@@ -92,8 +114,9 @@ class AlarmScheduler @Inject constructor(
     suspend fun disable() {
         settings.saveAlarmOff()
         alarmManager().cancel(firePending(DAILY))
-        // Turning the alarm off also cancels a snoozed one.
+        // Turning the alarm off also cancels a snoozed one, and one about to ring late.
         cancelSnooze()
+        alarmManager().cancel(firePending(LATE))
     }
 
     /** Called at enable, after each ring and after a reboot: an alarm fires once, so the next day is set each time. */
@@ -102,6 +125,7 @@ class AlarmScheduler @Inject constructor(
         if (!s.enabled) return -1
         val next = AlarmRules.nextRing(s.hour, s.minute, clock.now(), ZoneId.systemDefault())
         setAt(next, DAILY)
+        settings.saveDailyDue(next)
         return next
     }
 
@@ -129,6 +153,8 @@ class AlarmScheduler @Inject constructor(
         const val DAILY = 0
         const val SNOOZE = 8
         const val TEST = 9
-        const val RESUME = 10
+        // Every alarm set for now, to ring late: a ring resumed, a missed daily alarm or snooze. One code, so
+        // that if a reboot leaves more than one, each replaces the last and the alarm rings once.
+        const val LATE = 10
     }
 }
