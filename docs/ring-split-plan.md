@@ -234,4 +234,10 @@ web management, several devices ringing one alarm, a stop two devices confirm, p
 
 ## Status
 
-Nothing built yet.
+- Step 1 done 2026-12-08: `RingNotifications` (the ringing notification, the fallback banner and cancelling it,
+  the channels, the button actions), injected into `AlarmService` and `AlarmReceiver`. Two differences from the
+  plan: no `postFallbackNotification` delegate was kept, since its one test call could just inject
+  `RingNotifications`; and `FALLBACK_ID` is `internal`, because `AlarmService.stop` (companion, no instance)
+  still cancels the banner itself until step 4 moves it into `Ringing`. Checks: unit tests (304), lint and the
+  release build pass. Lint crashed once when run in the same Gradle call as the tests (the stale-build-files bug);
+  after `gradlew clean`, run separately, it passed.

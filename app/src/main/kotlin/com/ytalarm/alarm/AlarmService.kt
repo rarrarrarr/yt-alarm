@@ -1,10 +1,7 @@
 package com.ytalarm.alarm
 
 import android.annotation.SuppressLint
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import dagger.hilt.android.AndroidEntryPoint
@@ -16,7 +13,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -56,6 +52,7 @@ class AlarmService : Service() {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var players: PlayerMaker
+    @Inject lateinit var notifications: RingNotifications
 
     private val handler = Handler(Looper.getMainLooper())
     // Created when the alarm begins, from the sounds set at that moment.
@@ -103,7 +100,7 @@ class AlarmService : Service() {
         if (intent == null) {
             if (instance == null) {
                 try {
-                    startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                    startForeground(RingNotifications.ID, notifications.ringing(ringSettings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
                 } catch (_: Exception) {
                     // Not allowed from here: the alarm rings without it.
                 }
@@ -120,21 +117,21 @@ class AlarmService : Service() {
         }
         // From the notification. Refused while ringing if the steps aren't walked yet: a notification shown before
         // walk to stop was turned on still has its buttons. Not ringing (an old notification), they just end.
-        if (intent.action == ACTION_STOP) {
+        if (intent.action == RingNotifications.ACTION_STOP) {
             if (instance !== this || stopAllowed) stopAlarm()
             return sticky()
         }
-        if (intent.action == ACTION_SNOOZE) {
+        if (intent.action == RingNotifications.ACTION_SNOOZE) {
             if (instance !== this || snoozeAllowed) snooze(this, scheduler)
             return sticky()
         }
         // Every startForegroundService must be answered with startForeground, even when already ringing.
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(RingNotifications.ID, notifications.ringing(ringSettings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } catch (_: Exception) {
             // Android refused; ring the old way, with a banner that has its own sound.
             if (instance == null) {
-                postFallbackNotification(this)
+                notifications.postFallback()
                 AppWork.launch { settings.snoozeRang() } // as AlarmReceiver, without a service
                 stopSelf()
             }
@@ -167,7 +164,7 @@ class AlarmService : Service() {
         startedAt = SystemClock.elapsedRealtime()
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
-        getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
+        notifications.cancelFallback()
         takeAudioFocus()
         playerFailed = false
         handler.post(watchdog)
@@ -212,7 +209,7 @@ class AlarmService : Service() {
         ready = true
         // The notification again, with the buttons the walk settings allow.
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(RingNotifications.ID, notifications.ringing(ringSettings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } catch (_: Exception) {
             // It's already in the foreground, with the first notification: that one still opens the ring screen.
         }
@@ -452,52 +449,11 @@ class AlarmService : Service() {
     /** For tests: whether the tone is the generated beep, because no sound could be heard. */
     internal val beeping get() = tone?.beeping == true
 
-    /** Silent: the service plays the tone itself, and stops it while the video plays. */
-    private fun notification(): Notification {
-        createChannels(this)
-        val ring = PendingIntent.getActivity(
-            this, 2, ringIntent(this),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val stop = PendingIntent.getService(
-            this, 3, Intent(this, AlarmService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        val snooze = PendingIntent.getService(
-            this, 5, Intent(this, AlarmService::class.java).setAction(ACTION_SNOOZE),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        val b = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("WAKE UP")
-            .setContentText(if (ringSettings?.walkToStop == true) "Tap to open, then walk to stop" else "Tap to open")
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setFullScreenIntent(ring, true)
-            .setContentIntent(ring)
-            .setOngoing(true)
-        // With walk to stop, STOP (and Snooze, if it needs walking too) is only on the ring screen,
-        // where it shows the steps left. Before the settings are read ([ready]) there are no buttons yet.
-        val s = ringSettings ?: return b.build()
-        if (!s.walkToStop || !s.walkToSnooze) {
-            b.addAction(Notification.Action.Builder(null as Icon?, "Snooze", snooze).build())
-        }
-        if (!s.walkToStop) {
-            b.addAction(Notification.Action.Builder(null as Icon?, "Stop", stop).build())
-        }
-        return b.build()
-    }
-
     companion object {
         /** The ringing alarm, or null when nothing is ringing. */
         var instance: AlarmService? = null
             private set
 
-        private const val ACTION_STOP = "com.ytalarm.STOP"
-        private const val ACTION_SNOOZE = "com.ytalarm.SNOOZE"
-        private const val NOTIFICATION_ID = 1
-        private const val FALLBACK_NOTIFICATION_ID = 2
-        private const val CHANNEL = "ringing"
-        private const val FALLBACK_CHANNEL = "alarm_ring"
         private val HEADPHONES = buildSet {
             add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
             add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
@@ -524,7 +480,7 @@ class AlarmService : Service() {
         /** STOP: ends the alarm however it is ringing. */
         fun stop(c: Context) {
             instance?.stopAlarm()
-            c.getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID)
+            c.getSystemService(NotificationManager::class.java).cancel(RingNotifications.FALLBACK_ID)
             screen?.finishAndRemoveTask()
         }
 
@@ -611,9 +567,6 @@ class AlarmService : Service() {
             publish()
         }
 
-        private fun alarmSound(c: Context) = RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-
         /**
          * Sounds for the tone, in order: your alarm sound; the "default alarm" link, which Android resolves
          * itself and may replace with a built-in sound; your ringtone; your notification sound.
@@ -624,48 +577,5 @@ class AlarmService : Service() {
             RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_RINGTONE),
             RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_NOTIFICATION),
         ).distinct()
-
-        private fun createChannels(c: Context) {
-            val nm = c.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Alarm", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) },
-            )
-            // A channel's sound can't be changed once created, hence a separate one for the banner that rings.
-            nm.createNotificationChannel(
-                NotificationChannel(FALLBACK_CHANNEL, "Alarm (fallback)", NotificationManager.IMPORTANCE_HIGH).apply {
-                    setSound(alarmSound(c), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-                },
-            )
-        }
-
-        /**
-         * For when Android won't start the service from the background: a banner whose own sound loops
-         * (insistent) until it's tapped. Opening the ring screen starts the service from the foreground,
-         * which is allowed, and the service takes over and removes this banner.
-         */
-        fun postFallbackNotification(c: Context) {
-            createChannels(c)
-            val ring = PendingIntent.getActivity(
-                c, 4, ringIntent(c),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            val n = Notification.Builder(c, FALLBACK_CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle("WAKE UP")
-                .setContentText("Tap to open")
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setFullScreenIntent(ring, true)
-                .setContentIntent(ring)
-                .setOngoing(true)
-                .build()
-            n.flags = n.flags or Notification.FLAG_INSISTENT
-            c.getSystemService(NotificationManager::class.java).notify(FALLBACK_NOTIFICATION_ID, n)
-            if (Settings.canDrawOverlays(c)) {
-                try {
-                    c.startActivity(ringIntent(c))
-                } catch (_: Exception) {
-                }
-            }
-        }
     }
 }

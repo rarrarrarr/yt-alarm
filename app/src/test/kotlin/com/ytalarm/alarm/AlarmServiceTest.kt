@@ -59,6 +59,7 @@ class AlarmServiceTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var ringNotifications: RingNotifications
     // Finds the ring screen's Compose buttons, in whichever activity shows them.
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -226,7 +227,7 @@ class AlarmServiceTest {
     }
 
     @Test fun startingRemovesFallbackBanner() {
-        AlarmService.postFallbackNotification(app)
+        ringNotifications.postFallback()
         val banner = shadowOf(notifications).allNotifications.single()
         assertTrue(banner.flags and Notification.FLAG_INSISTENT != 0)
         ring()

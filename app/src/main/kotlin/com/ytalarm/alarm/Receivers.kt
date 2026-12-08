@@ -13,6 +13,7 @@ import com.ytalarm.AppWork
 class AlarmReceiver : BroadcastReceiver() {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
+    @Inject lateinit var notifications: RingNotifications
 
     override fun onReceive(c: Context, intent: Intent) {
         // First, before anything is read: an exact alarm firing is one of the moments Android lets an app start a
@@ -22,7 +23,7 @@ class AlarmReceiver : BroadcastReceiver() {
             c.startForegroundService(Intent(c, AlarmService::class.java))
             true
         } catch (_: Exception) {
-            AlarmService.postFallbackNotification(c)
+            notifications.postFallback()
             false
         }
         AppWork.launch(goAsync()) {
