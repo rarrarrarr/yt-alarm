@@ -17,7 +17,9 @@ will cover are marked *(log)*. Once it's built, read the log after a few morning
 ## Ringing
 
 - [ ] The tone takes over after Back, Home and the power button; the video comes back after returning.
+      OnePlus 2026-12-08: Home and back worked.
 - [ ] The notification's Stop button ends the alarm. Opening the app while it rings goes back to the ring screen.
+      OnePlus 2026-12-08: the notification's Stop worked.
 - [ ] Headphones plugged in: the tone plays through the speaker as well.
 - [ ] A stalled video (turn on airplane mode mid-stream): the tone within about 20 s.
 - [ ] Do Not Disturb with media blocked: the tone takes over from the silent video.
@@ -42,7 +44,8 @@ will cover are marked *(log)*. Once it's built, read the log after a few morning
 ## Walk to stop
 
 - [ ] The "Physical activity" prompt appears and, once allowed, the step detector counts real steps without
-      noticeable lag (under 2 s).
+      noticeable lag (under 2 s). OnePlus 2026-12-08: the app asked when walk to stop
+      was turned on; once allowed, real steps counted.
 - [ ] Shaking the phone: does it count? Note whether "Physical activity" was allowed (step detector) or not
       (accelerometer).
 - [ ] A walk-to-stop alarm before the first unlock after a reboot.

@@ -265,6 +265,10 @@ web management, several devices ringing one alarm, a stop two devices confirm, p
   wouldn't run. The callback holds the activity only between `onCreate` and `onDestroy`, in an injected object
   rather than a static field. New tests: `RingingTest` (13, with a fake `RingControl`) and
   `screenOpenedBeforeTheRingClosesWhenItEnds`. Checks: unit tests (322), lint, release build; device tests on the
-  OnePlus 8: 14 pass, 2 reboot tests skipped (they run under `scripts/reboot-test.sh`). Not yet run: `reboot-test.sh
-  --pin` and `release-smoke-test.sh` (the emulator wasn't running), and the hand checks on the OnePlus.
+  OnePlus 8: 14 pass, 2 reboot tests skipped (they run under `scripts/reboot-test.sh`). Then on the emulator, after
+  the commit (99b292e): `reboot-test.sh --pin` passed (rang locked, saved video playing, buttons shown) and
+  `release-smoke-test.sh` passed on 1.0.83-99b292e (download, Test in 10 s with the saved video, signed yt-dlp
+  update to nightly, no crashes). By hand on the OnePlus (the user, 2026-12-08): Test in 10 s, Home and back, STOP
+  from the notification and walk to stop with real steps all worked; walk to stop needed the step-counter
+  ("Physical activity") permission allowed first. Left: the main phone, before a real morning.
   `AlarmService.kt` is 287 lines, `Ringing.kt` 195.
