@@ -67,6 +67,8 @@ class AlarmService : Service() {
     private var focus: AudioFocusRequest? = null
     // Volumes raised while ringing, to put back on STOP. Also saved in the settings (see raiseVolumes).
     private var raisedVolumes = emptyList<RaisedVolume>()
+    // Whether the volumes were raised again with the ring screen in front ([screenShown]).
+    private var raisedAgain = false
     private var startedAt = 0L
     private var stopped = false
     // Walk to stop: the steps needed (0 when it's off, set when the alarm begins) and walked so far.
@@ -161,6 +163,7 @@ class AlarmService : Service() {
         instance = this
         stopped = false
         ready = false
+        raisedAgain = false
         startedAt = SystemClock.elapsedRealtime()
         lastProgressAt = startedAt
         tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
@@ -379,6 +382,18 @@ class AlarmService : Service() {
         raisedVolumes = raised
     }
 
+    /**
+     * The ring screen is in front. The volumes are raised as the ring begins, a moment before its screen opens,
+     * and some phones (OnePlus, Oppo, Realme) silently refuse volume changes from an app that isn't in front: so
+     * raise again any still below what they were raised to. Once per ring, so a volume turned down while it rings
+     * stays down. Should the phone refuse again, the tone covers a muted video (mediaMuted).
+     */
+    private fun screenShown() {
+        if (raisedAgain || stopped || raisedVolumes.isEmpty()) return
+        raisedAgain = true
+        Volumes.raiseAgain(this, raisedVolumes)
+    }
+
     /** Pauses whatever else is playing (the video you fell asleep to) so the alarm is heard over it. */
     private fun takeAudioFocus() {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -544,6 +559,7 @@ class AlarmService : Service() {
         fun screenVisible(a: RingActivity, visible: Boolean) {
             if (screen !== a) return
             screenVisible = visible
+            if (visible) instance?.screenShown()
             instance?.check()
         }
 

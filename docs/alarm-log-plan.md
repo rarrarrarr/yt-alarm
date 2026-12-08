@@ -18,10 +18,16 @@ whether a resume or late ring ever happens for real, and how long the ring scree
 - **On the phone only.** Nothing is uploaded. Lines hold video IDs, not titles or anything personal.
 - **Device-protected storage**, like the settings: the alarm rings before the first unlock after a reboot,
   and that's one of the moments most worth logging.
-- **A plain text file, one line per event**, in device-protected storage (`files/alarm-log.txt`), not DataStore
-  or Room. DataStore rewrites its whole file on each write and isn't made for a growing list. Room before the
-  first unlock needs its database in device-protected storage, which is a lot of setup for a list nobody queries.
-  Appending a line is cheap and can't corrupt what's already there.
+- **One JSON object per line** (JSON Lines), in device-protected storage (`files/alarm-log.jsonl`), so a report,
+  an upload or a web page can read it without parsing sentences; the screen turns it into plain words. Appending
+  a line is cheap and can't corrupt what's already there. A line that doesn't parse (a write cut off by the
+  process ending) is skipped when read.
+- **A file, not DataStore or Room, for now.** DataStore rewrites its whole file on each write and isn't made for
+  a growing list. Room is for when the log needs what a database gives: queries over more than fits in memory,
+  or state per line such as "uploaded yet?" for a sync. 500 lines are read whole and filtered in memory in
+  milliseconds. Room becomes worth it with uploading or several devices (see [Later](#later)); a Room database
+  can live in device-protected storage too. So that the move costs nothing outside `AlarmLog`, callers only ever
+  `add` an entry, read `recent()` or collect `changes`; none of them sees the file.
 - **Capped**: the newest 500 lines. When it passes 600, rewrite it with the newest 500 (a rename, so it's never
   half-written). At a handful of lines a day that's months of history.
 - **Never in the alarm's way.** Writes happen off the main thread on the injected IO dispatcher, after the
@@ -34,8 +40,29 @@ whether a resume or late ring ever happens for real, and how long the ring scree
 
 ## What gets logged
 
-Each line: the time (epoch millis, shown in local time), a kind, and a short detail. The kind is an enum, so
-tests and the screen can tell events apart without parsing text.
+Each line is one event:
+
+```json
+{"v":1,"at":1765090800000,"kind":"FIRED","ring":"3f2a…","alarm":"daily","lateMs":0}
+```
+
+- `v`: the format's version, so lines written by an older app still read after a change.
+- `at`: the time, in epoch millis from the injected clock; shown in local time.
+- `kind`: an enum, so tests and the screen tell events apart without reading text.
+- `ring`: the ring ID (next section), on every line about one alarm; absent on others (`BOOT`, `YTDLP`).
+- The rest: fields for that kind, named in the table below. Adding a field later doesn't break old lines.
+
+### The ring ID
+
+A correlation ID: every line about one alarm carries the same random ID (a UUID), so "set, rang late after a
+reboot, tone took over, snoozed" reads as one story, and later, lines from several devices about the same alarm
+can be put together.
+
+- **Made when the alarm is set** (`SET`) and saved with its due time, next to `daily_due` and `snooze_until`. So
+  it survives a reboot: a late ring keeps the ID of the alarm it's catching up on.
+- **Read when it fires** (`FIRED`) and kept for the whole ring, saved with `ringing_since`, so a resumed ring keeps it.
+- **A snooze is a new ring** with its own ID, and its `SET` line names the ring it came from (`after`).
+- **The Test alarm** gets one too, with `"alarm":"test"`.
 
 | Kind | When | Detail |
 |---|---|---|
@@ -48,7 +75,7 @@ tests and the screen can tell events apart without parsing text.
 | `RANG` | the ring starts | video ID; saved, streamed, or the tone before the first unlock |
 | `TONE` | the tone takes over from the video, or stops again | why: no screen, stalled, failed, muted, Do Not Disturb |
 | `SOUND` | the tone's sound is chosen | alarm sound, default alarm, ringtone, notification sound or beep |
-| `VOLUME` | volumes are raised, or put back | from and to, per stream |
+| `VOLUME` | volumes are raised, or put back | from and to, per stream; and any the phone refused (OxygenOS blocks volume changes from an app not in front; see AlarmService.screenShown) |
 | `STOPPED` | STOP or Snooze | how: STOP, snooze, walk to stop (steps), escape after 10 minutes; how long it rang |
 | `BOOT` | `BootReceiver` runs | which broadcast: locked boot, boot, update (with the new version), time or zone change |
 | `YTDLP` | the weekly check runs, or a download updates yt-dlp | skipped (checked N days ago), up to date, installed X, or the problem |
@@ -75,10 +102,29 @@ clipboard, to paste into a bug report or a Claude session.
 4. **yt-dlp.** `YTDLP` from `YtDlpCheckWorker` and `YtDlpUpdater`. Tests in `YtDlpUpdaterTest`, next to the
    weekly-check tests.
 5. **The screen.** The Settings row, the list and Copy. Compose tests as for the other screens.
-6. **Checks.** Unit tests, device tests, `scripts/reboot-test.sh --pin` (the log should show the locked
+6. **Report an issue.** A button on the log screen opens GitHub's new-issue page in the browser, filled in: a
+   title, the app version, the Android version and the phone model, and the newest log lines, as many as fit
+   (a link carries a few kilobytes: about a day of lines). Nothing is sent by the app: you read it on GitHub
+   and submit it yourself, signed in to an account that can open issues on the repo. No token in the app.
+   With a ring's line selected, the report takes that ring's lines (by ring ID) rather than the newest.
+   Tests: the link's text, and that it stays under the length limit with a full log.
+7. **Checks.** Unit tests, device tests, `scripts/reboot-test.sh --pin` (the log should show the locked
    boot and the ring before unlock), then the phone: a few mornings, then read the log.
 
 Each step is its own commit; the log is useful from step 2 even without a screen (`adb shell run-as` can read it).
+
+## Later
+
+Not part of this plan, but it shapes it (see the long-term direction: web management, several devices ringing
+one alarm, stopping only when two ringing devices confirm each other):
+
+- **A device ID** field on each line, once there's more than one device. The ring ID already ties lines together.
+- **Sending reports to an endpoint** (serverless) instead of through the browser, once reports come without
+  someone reading them first, or from other people.
+- **Uploading the log** for a web page. This is the point where Room earns its place: each line needs an
+  "uploaded" mark, and the page needs queries.
+- **The rule that stays:** each device sets its own alarm on itself. The network syncs settings and helps stop
+  the alarm; it's never what makes a device ring.
 
 ## Open questions
 

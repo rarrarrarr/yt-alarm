@@ -136,6 +136,30 @@ class AlarmServiceTest {
         assertEquals(3, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
     }
 
+    // As OnePlus phones do: the raise as the ring begins is refused, the app not being in front yet.
+    @Test fun volumeRefusedAtFirstIsRaisedOnceTheScreenShows() {
+        ring()
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, 2, 0)
+        openScreen()
+        for (stream in listOf(AudioManager.STREAM_ALARM, AudioManager.STREAM_MUSIC)) {
+            val (now, max) = volume(stream)
+            assertTrue("stream $stream at $now of $max", now * 5 >= max * 4)
+        }
+    }
+
+    @Test fun volumeTurnedDownWhileRingingStaysDown() {
+        ring()
+        val s = openScreen()
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 4, 0) // the user's, with the screen showing
+        // Home and back: the screen shows again.
+        screen!!.pause().stop()
+        screen!!.start().resume()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(4, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertSame(s, screen!!.get())
+    }
+
     @Test fun louderVolumeLeftAlone() {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)

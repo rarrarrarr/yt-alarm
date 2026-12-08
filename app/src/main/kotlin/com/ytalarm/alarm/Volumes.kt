@@ -32,6 +32,17 @@ internal object Volumes {
     /** Sets each stream to its [RaisedVolume.to]. */
     fun raise(c: Context, volumes: List<RaisedVolume>) = set(c, volumes) { it.to }
 
+    /**
+     * Raises again the streams still below their [RaisedVolume.to]: some phones (OnePlus, Oppo, Realme) refuse
+     * volume changes, without an error, from an app that isn't in front. Returns those still below after.
+     */
+    fun raiseAgain(c: Context, volumes: List<RaisedVolume>): List<RaisedVolume> {
+        val am = c.getSystemService(AudioManager::class.java)
+        val low = volumes.filter { am.getStreamVolume(it.stream) < it.to }
+        raise(c, low)
+        return low.filter { am.getStreamVolume(it.stream) < it.to }
+    }
+
     /** Puts each stream back to its [RaisedVolume.from], when the alarm ends. */
     fun putBack(c: Context, volumes: List<RaisedVolume>) = set(c, volumes) { it.from }
 
