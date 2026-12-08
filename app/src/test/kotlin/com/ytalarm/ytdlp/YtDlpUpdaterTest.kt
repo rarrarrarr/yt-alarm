@@ -34,6 +34,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import com.ytalarm.videos.YtDlpChannel
 import com.ytalarm.WallClock
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.hiltFor
 
 /**
@@ -110,10 +112,15 @@ class YtDlpUpdaterTest {
     private var now = System.currentTimeMillis()
     private val clock = WallClock { now }
 
-    private fun updater() = YtDlpUpdater(app, clock, Dispatchers.IO, github) { sums, _ ->
+    /** The log the updater and the daily job write to (AlarmLog's YTDLP lines). */
+    private val alarmLog by lazy { AlarmLog(app, clock, Dispatchers.IO) }
+
+    private fun updater() = YtDlpUpdater(app, clock, Dispatchers.IO, github, { sums, _ ->
         verified += String(sums)
         signatureGood
-    }
+    }, alarmLog)
+
+    private fun logged() = runBlocking { alarmLog.recent() }.filter { it.kind == LogKind.YTDLP }.map { it.detail }
 
     /** Publishes a release whose checksum file lists [listedBin] and whose download is [bin]. */
     private fun publish(
@@ -226,7 +233,7 @@ class YtDlpUpdaterTest {
         TestListenableWorkerBuilder<YtDlpCheckWorker>(app)
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(c: Context, name: String, params: WorkerParameters) =
-                    YtDlpCheckWorker(c, params, updater, clock)
+                    YtDlpCheckWorker(c, params, updater, clock, alarmLog)
             })
             .build()
             .doWork()
@@ -299,5 +306,50 @@ class YtDlpUpdaterTest {
         dropIfOlderThanBundled()
         assertTrue(installed.exists())
         assertEquals(NEWER, status().version)
+    }
+
+    // --- the log (AlarmLog's YTDLP lines) ---
+
+    @Test fun installLogged() {
+        installOld()
+        publish(YtDlpChannel.STABLE, NEWER)
+        updater().updateNow(YtDlpChannel.STABLE)
+        assertEquals(
+            listOf(mapOf("by" to "download", "channel" to "stable", "result" to "installed", "version" to NEWER, "before" to YtDlpUpdater.BUNDLED)),
+            logged(),
+        )
+    }
+
+    @Test fun upToDateAndProblemLogged() {
+        publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
+        updater().updateNow(YtDlpChannel.STABLE)
+        github.offline = true
+        updater().updateNow(YtDlpChannel.STABLE)
+        val (upToDate, problem) = logged()
+        assertEquals(mapOf("by" to "download", "channel" to "stable", "result" to "up to date", "version" to YtDlpUpdater.BUNDLED), upToDate)
+        assertEquals("problem", problem["result"])
+        assertTrue(problem["problem"].toString().startsWith("Couldn't check for an update"))
+    }
+
+    // The weekly check has never been seen running on a phone: both outcomes leave a line.
+    @Test fun dailyJobLogsItsCheckAndItsSkip() {
+        publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
+        runDailyJob()
+        now += 2 * 24 * 3600_000L + 1
+        runDailyJob()
+        assertEquals(
+            listOf(
+                mapOf("by" to "weekly", "channel" to "stable", "result" to "up to date", "version" to YtDlpUpdater.BUNDLED),
+                mapOf("by" to "weekly", "result" to "skipped", "checkedDaysAgo" to 2L),
+            ),
+            logged(),
+        )
+    }
+
+    @Test fun bundledReplacingAnOlderOneIsLogged() {
+        installed.parentFile!!.mkdirs()
+        installed.writeBytes(ytDlp("2020.01.01"))
+        runBlocking { updater().dropIfOlderThanBundled() }
+        assertEquals(listOf(mapOf("result" to "bundled", "version" to YtDlpUpdater.BUNDLED, "before" to "2020.01.01")), logged())
     }
 }

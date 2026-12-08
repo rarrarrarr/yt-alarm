@@ -1,7 +1,7 @@
 # Alarm log
 
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
-late, `AlarmRules.LATE_MS`). Steps 1-3 built; see Status.
+late, `AlarmRules.LATE_MS`). Steps 1-4 built; see Status.
 
 **Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
@@ -195,5 +195,18 @@ in `AlarmServiceTest` (tone on/off with the beep and the ring ID; no screen, mut
 reasons; raise and put back; raise again). 361 unit tests pass; lint clean. On the OnePlus: with volumes already
 at 80% nothing was raised and nothing logged; with media 3/30 and alarm 3/16, `raise` to 24 and 13 then `put back`
 (no refusal: the app was in front when the test ring began). Not seen on a phone yet: a `TONE` line, a refusal.
+
+**Step 4 built 2026-12-08.** `YTDLP`, with no ring ID.
+
+- Each check: `by` (`weekly` from `YtDlpCheckWorker`, `download` from a failed download's `update`; the worker
+  now calls `YtDlpUpdater.check(channel, by)`, so the `YtDlpUpdates` interface is unchanged), `channel`, and
+  `result`: `installed` (`version`, `before`), `up to date` (`version`), or `problem` (the same text Settings
+  shows).
+- The daily job's skip: `"result":"skipped"` with `checkedDaysAgo`, so the log shows that the job runs at all.
+- An app update's bundled yt-dlp replacing an older installed one (`dropIfOlderThanBundled`): `"result":"bundled"`.
+
+Tests: four in `YtDlpUpdaterTest`. 365 unit tests pass; lint clean. Not seen on a phone: `cmd jobscheduler run -f`
+on the OnePlus ran the system job but WorkManager didn't run the worker (periodic work before its period is
+skipped and rescheduled), so the first real line will come from the daily job on its own.
 
 Remaining open questions: 500 lines or by age; downloads.

@@ -46,6 +46,8 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import com.ytalarm.IoDispatcher
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.Stores
 import com.ytalarm.WallClock
 import com.ytalarm.videos.YtDlpChannel
@@ -77,6 +79,8 @@ data class YtDlpStatus(val version: String, val channel: String, val updatedAt: 
  *
  * Runs only with the phone unlocked: the library's folder is in normal storage. If yt-dlp changes its
  * signing key, updates stop until an app update brings the new key.
+ *
+ * Each check is logged (AlarmLog's YTDLP line): what it found, and whether the weekly check or a download asked.
  */
 @Singleton
 class YtDlpUpdater @Inject constructor(
@@ -85,6 +89,7 @@ class YtDlpUpdater @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
     private val http: Http,
     private val signature: SignatureCheck,
+    private val log: AlarmLog,
 ) : YtDlpUpdates {
     private val c = context.applicationContext
 
@@ -157,23 +162,34 @@ class YtDlpUpdater @Inject constructor(
     override suspend fun installed(): String = status.first().version
 
     // On IO: the checks fetch and read files, and the weekly check calls this from Dispatchers.Default.
-    override suspend fun update(channel: YtDlpChannel): Boolean = withContext(io) {
-        updating.withLock { tryInstall(channel) }
+    override suspend fun update(channel: YtDlpChannel): Boolean = check(channel, BY_DOWNLOAD)
+
+    /** As [update]; [by] says who asked, for the log: [BY_WEEKLY] or [BY_DOWNLOAD]. */
+    suspend fun check(channel: YtDlpChannel, by: String): Boolean = withContext(io) {
+        updating.withLock { tryInstall(channel, by) }
     }
 
-    private suspend fun tryInstall(channel: YtDlpChannel): Boolean =
-        try {
-            install(channel)
+    private suspend fun tryInstall(channel: YtDlpChannel, by: String): Boolean {
+        val problem = try {
+            val before = installed()
+            val installedNow = install(channel)
+            val line = mutableListOf<Pair<String, Any>>("by" to by, "channel" to channel.name.lowercase())
+            line += "result" to if (installedNow) "installed" else "up to date"
+            line += "version" to installed()
+            if (installedNow) line += "before" to before
+            log.add(LogKind.YTDLP, null, *line.toTypedArray())
+            return installedNow
         } catch (e: Unverified) {
-            record(problem = "Update couldn't be verified: ${e.message}")
-            false
+            "Update couldn't be verified: ${e.message}"
         } catch (e: IOException) {
-            record(problem = "Couldn't check for an update: ${e.message}")
-            false
+            "Couldn't check for an update: ${e.message}"
         } catch (e: Exception) {
-            record(problem = "Update failed: ${e.message ?: e.javaClass.simpleName}")
-            false
+            "Update failed: ${e.message ?: e.javaClass.simpleName}"
         }
+        record(problem)
+        log.add(LogKind.YTDLP, null, "by" to by, "channel" to channel.name.lowercase(), "result" to "problem", "problem" to problem)
+        return false
+    }
 
     private suspend fun install(channel: YtDlpChannel): Boolean {
         val release = JSONObject(String(http.get(apiUrl(channel))))
@@ -263,6 +279,7 @@ class YtDlpUpdater @Inject constructor(
         val installed = versionInside(file) ?: return // unreadable: leave it to the library
         if (!YtDlpRules.isNewerYtDlp(BUNDLED, installed)) return
         file.delete()
+        log.add(LogKind.YTDLP, null, "result" to "bundled", "version" to BUNDLED, "before" to installed)
         store.edit {
             it.remove(VERSION)
             it.remove(CHANNEL)
@@ -285,6 +302,9 @@ class YtDlpUpdater @Inject constructor(
          */
         const val BUNDLED = BuildConfig.YTDLP_BUNDLED
         const val WEEK_MS = 7 * 24 * 3600_000L
+        /** Who asked for a check, in the log's YTDLP line. */
+        const val BY_WEEKLY = "weekly"
+        const val BY_DOWNLOAD = "download"
         private const val BIN = "yt-dlp"
         private const val SUMS = "SHA2-256SUMS"
         internal val VERSION = stringPreferencesKey("version")
@@ -358,10 +378,15 @@ class YtDlpCheckWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val updater: YtDlpUpdater,
     private val clock: WallClock,
+    private val log: AlarmLog,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (clock.now() - updater.status.first().checkedAt >= YtDlpUpdater.WEEK_MS) {
-            updater.update(YtDlpChannel.STABLE)
+        val since = clock.now() - updater.status.first().checkedAt
+        if (since >= YtDlpUpdater.WEEK_MS) {
+            updater.check(YtDlpChannel.STABLE, YtDlpUpdater.BY_WEEKLY)
+        } else {
+            // That the job runs at all is worth seeing: it has never been seen on a phone.
+            log.add(LogKind.YTDLP, null, "by" to YtDlpUpdater.BY_WEEKLY, "result" to "skipped", "checkedDaysAgo" to since / (24 * 3600_000L))
         }
         return Result.success()
     }
