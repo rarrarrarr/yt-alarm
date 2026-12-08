@@ -12,10 +12,11 @@
 #     That video becomes the wake-up video, so this comes last.
 #   - the app didn't crash
 #
-#     bash scripts/release-smoke-test.sh
+#     bash scripts/release-smoke-test.sh           an emulator
+#     bash scripts/release-smoke-test.sh --wipe    a phone whose app data may be lost (a test phone)
 #
-# Emulator only: it CLEARS THE APP'S DATA (alarm, settings, saved videos) to start from scratch, so Python
-# is unpacked and yt-dlp updated again. Needs the release signing key (README, "Signing") and internet over
+# It CLEARS THE APP'S DATA (alarm, settings, saved videos) to start from scratch, so Python is unpacked and
+# yt-dlp updated again. So it runs on an emulator, or on a phone only with --wipe. Needs the release signing key (README, "Signing") and internet over
 # Wi-Fi, as the emulator has. With more than one device connected, pick one: ANDROID_SERIAL=emulator-5554.
 # Run it before putting a release build on the phone, and on updates to the libraries above.
 set -euo pipefail
@@ -85,8 +86,11 @@ ytdlp_status() { # Settings' yt-dlp lines, from the main screen; goes back to it
 # A video ID that's well formed but, as far as anyone knows, belongs to no video.
 missing_video=Zq9_nOtReAl
 
-if [ "$(sh getprop ro.kernel.qemu)" != 1 ] && [ "$(sh getprop ro.boot.qemu)" != 1 ]; then
-    echo "Not an emulator. This clears the app's data (alarm, settings, saved videos): emulator only."
+wipe=""
+[ "${1:-}" = --wipe ] && wipe=1
+if [ -z "$wipe" ] && [ "$(sh getprop ro.kernel.qemu)" != 1 ] && [ "$(sh getprop ro.boot.qemu)" != 1 ]; then
+    echo "Not an emulator. This clears the app's data (alarm, settings, saved videos). On a phone where"
+    echo "that's fine (a test phone, never your own), run it with --wipe."
     exit 1
 fi
 
