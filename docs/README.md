@@ -9,7 +9,7 @@ some of them.
 | Plan | What | Depends on |
 | --- | --- | --- |
 | [alarm-log-plan.md](alarm-log-plan.md) | A log on the phone of what each alarm did; then "report an issue" (steps 1-6 done; step 7's device checks pass; mornings on the main phone left) | — (the ring split it waited for is done) |
-| [app-scope-plan.md](app-scope-plan.md) | `AppWork` and `Stores` into Hilt | — (step 3a: see its note on the first read) |
+| [app-scope-plan.md](app-scope-plan.md) | `AppWork` and `Stores` into Hilt (step 1, `AppWork`, done) | — (step 3a: see its note on the first read) |
 
 Any time, independent of the above:
 

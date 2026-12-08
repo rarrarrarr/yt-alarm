@@ -1,6 +1,6 @@
 # App-wide singletons into Hilt
 
-Plan written 2026-12-08, from the tech debt review. Nothing built yet.
+Plan written 2026-12-08, from the tech debt review. Step 1 built; see Status.
 
 **Order:** after docs/ring-split-plan.md (it moves most of `AppWork`'s callers, and turns `Volumes` into an
 injected class) and after docs/first-read-plan.md (step 2 here depends on the main thread never blocking).
@@ -110,4 +110,13 @@ Either way, update `ScreenViewModel`'s and `AlarmSettingsRepository.read`'s comm
 
 ## Status
 
-Nothing built yet.
+**Step 1 built 2026-12-08.** `AppWork` is an injected `@Singleton` over `@ApplicationScope` from `AppScopeModule`
+(in `AppModule.kt`). The ring split had added callers the plan didn't list: `AlarmScheduler`, `AlarmTone` and
+`RingAudio` take it in their constructors too, as `Ringing` does; `AlarmService`, both receivers and `MainActivity`
+inject it. No test built any of them by hand. `awaitAppWork` finds it through `AppEntryPoint.appWork()`. The
+cancel in `awaitMain` stays and now skips a test without Hilt: a new test's scope is new, but an old scope's
+leftover work would still run on the shared main looper.
+Checks: unit tests 3 runs, 408 pass each; lint, `assembleRelease`. On the OnePlus (`device-checks.sh --wipe`):
+device tests and `reboot-test.sh --pin` pass; the release smoke test failed first only because OxygenOS's
+"Use USB for" dialog and a com.oplus.metis permission prompt (both left by the reboot test) covered the screen.
+Closed with Back, it passed alone.

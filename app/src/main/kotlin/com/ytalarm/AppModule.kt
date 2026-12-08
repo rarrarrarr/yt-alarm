@@ -7,8 +7,11 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import javax.inject.Qualifier
+import javax.inject.Singleton
 import com.ytalarm.videos.Downloader
 import com.ytalarm.videos.YtDlpUpdates
 import com.ytalarm.videos.YtDlpDownloader
@@ -20,6 +23,11 @@ import com.ytalarm.videos.PlayerMaker
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class IoDispatcher
+
+/** The scope of work that outlives the call that starts it ([AppWork]): as long as the app. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ApplicationScope
 
 /** The time now, in epoch millis. Injected, so tests can move it. */
 fun interface WallClock {
@@ -64,6 +72,17 @@ object ClockModule {
 object DispatcherModule {
     @Provides @IoDispatcher
     fun io(): CoroutineDispatcher = Dispatchers.IO
+}
+
+/**
+ * [AppWork]'s scope, on the main thread. A module of its own so that tests can replace just this, as
+ * [ClockModule].
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object AppScopeModule {
+    @Provides @Singleton @ApplicationScope
+    fun scope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
 
 /**

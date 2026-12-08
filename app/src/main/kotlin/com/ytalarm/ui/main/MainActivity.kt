@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var downloads: Downloads
     @Inject lateinit var ringing: Ringing
+    @Inject lateinit var appWork: AppWork
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
         // In AppWork, not this screen's scope: it should finish even if the screen is left at once.
         val scheduler = scheduler
         val downloads = downloads
-        AppWork.launch {
+        appWork.launch {
             scheduler.scheduleNext()
             scheduler.restoreSnooze(ringLate = false)
             downloads.queueAll()

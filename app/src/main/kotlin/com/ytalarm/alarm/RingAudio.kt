@@ -26,6 +26,7 @@ class RingAudio @Inject constructor(
     private val volumes: Volumes,
     private val settings: AlarmSettingsRepository,
     private val log: AlarmLog,
+    private val appWork: AppWork,
 ) {
     private var ring: String? = null
     private val c = context.applicationContext
@@ -83,7 +84,7 @@ class RingAudio @Inject constructor(
         if (low.isEmpty()) return
         val still = volumes.raiseAgain(raised)
         val ring = ring
-        AppWork.launch { log.add(LogKind.VOLUME, ring, *Volumes.logDetail("raise again", low, still)) }
+        appWork.launch { log.add(LogKind.VOLUME, ring, *Volumes.logDetail("raise again", low, still)) }
     }
 
     /**
@@ -110,7 +111,7 @@ class RingAudio @Inject constructor(
             val back = raised
             val refused = volumes.refused(back) { it.from }
             val ring = ring
-            AppWork.launch { log.add(LogKind.VOLUME, ring, *Volumes.logDetail("put back", back, refused)) }
+            appWork.launch { log.add(LogKind.VOLUME, ring, *Volumes.logDetail("put back", back, refused)) }
         }
         raised = emptyList()
     }

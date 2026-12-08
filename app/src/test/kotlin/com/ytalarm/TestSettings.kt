@@ -3,6 +3,7 @@ package com.ytalarm
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.testing.HiltAndroidRule
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
@@ -45,7 +46,12 @@ fun AlarmSettingsRepository.saved(): Preferences = runBlocking { store.data.firs
  * Waits for AppWork's work (a receiver's, a ring starting) to finish, running the main thread's messages
  * meanwhile: the work runs on the main thread, between DataStore's reads and writes on IO.
  */
-fun awaitAppWork() = awaitMain("AppWork") { AppWork.job.children.any { it.isActive } }
+fun awaitAppWork() = awaitMain("AppWork") { appWork().job.children.any { it.isActive } }
+
+/** The test's AppWork: Hilt makes a new one for each test. */
+private fun appWork(): AppWork =
+    EntryPointAccessors.fromApplication(ApplicationProvider.getApplicationContext<Context>(), AppEntryPoint::class.java)
+        .appWork()
 
 /**
  * Runs the main thread's messages until [busy] is false, for up to about 5 s. Counted in sleeps, not by the
@@ -56,7 +62,9 @@ private fun awaitMain(what: String, busy: () -> Boolean) {
     var left = 5_000
     while (busy()) {
         if (left-- == 0) {
-            AppWork.job.children.forEach { it.cancel() } // so the tests after this one needn't wait for it too
+            // So the tests after this one needn't wait for it too: a new test gets a new scope, but the old
+            // one's work would still run on the main thread. A test without Hilt has no AppWork to cancel.
+            runCatching { appWork() }.getOrNull()?.job?.children?.forEach { it.cancel() }
             error("$what still running after 5 s")
         }
         main.idle()

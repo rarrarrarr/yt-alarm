@@ -36,6 +36,7 @@ class AlarmScheduler @Inject constructor(
     private val library: VideoLibrary,
     private val volumes: Volumes,
     private val log: AlarmLog,
+    private val appWork: AppWork,
 ) {
     private val c = context.applicationContext
 
@@ -178,7 +179,7 @@ class AlarmScheduler @Inject constructor(
         val at = clock.now() + seconds * 1000L
         val ring = newRing()
         setAt(at, TEST, ALARM_TEST, ring, at)
-        AppWork.launch { log.add(LogKind.SET, ring, "alarm" to ALARM_TEST, "for" to at) }
+        appWork.launch { log.add(LogKind.SET, ring, "alarm" to ALARM_TEST, "for" to at) }
     }
 
     // Before Android 12 exact alarms needed no permission (and this call doesn't exist).

@@ -47,6 +47,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var audio: RingAudio
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var log: AlarmLog
+    @Inject lateinit var appWork: AppWork
 
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -84,7 +85,7 @@ class AlarmService : Service(), RingControl {
                 } catch (_: Exception) {
                     // Not allowed from here: the alarm rings without it.
                 }
-                AppWork.launch {
+                appWork.launch {
                     scheduler.resumeRing()
                     // Unless the resumed ring has begun meanwhile, in this same service.
                     if (ringing.current == null) {
@@ -113,7 +114,7 @@ class AlarmService : Service(), RingControl {
             if (ringing.current == null) {
                 notifications.postFallback()
                 val ring = intent.getStringExtra(EXTRA_RING)
-                AppWork.launch {
+                appWork.launch {
                     log.add(LogKind.BANNER, ring)
                     settings.snoozeRang() // as AlarmReceiver, without a service
                 }
@@ -125,7 +126,7 @@ class AlarmService : Service(), RingControl {
             begin(intent.getStringExtra(EXTRA_RING) ?: UUID.randomUUID().toString())
         } else {
             // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
-            AppWork.launch { settings.snoozeRang() }
+            appWork.launch { settings.snoozeRang() }
         }
         return sticky()
     }
@@ -152,7 +153,7 @@ class AlarmService : Service(), RingControl {
         playerFailed = false
         handler.post(watchdog)
         ringing.publish()
-        AppWork.launch {
+        appWork.launch {
             // A snooze due now is the one ringing: forget it, and have startRing replay its video. Here, just
             // before startRing, rather than in AlarmReceiver, which would race the service to it.
             settings.snoozeRang()
@@ -189,7 +190,7 @@ class AlarmService : Service(), RingControl {
             else -> "stream"
         }
         val ring = ringId
-        AppWork.launch { log.add(LogKind.RANG, ring, "video" to video, "source" to source) }
+        appWork.launch { log.add(LogKind.RANG, ring, "video" to video, "source" to source) }
         // The notification again, with the buttons the walk settings allow.
         try {
             startForeground(RingNotifications.ID, notifications.ringing(ringSettings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -274,7 +275,7 @@ class AlarmService : Service(), RingControl {
                 if (walk.stepsWalked < walk.stepsNeeded && walk.stepsLeft == 0) detail += "escaped" to true
             }
             val ring = ringId
-            AppWork.launch {
+            appWork.launch {
                 log.add(LogKind.STOPPED, ring, *detail.toTypedArray())
                 settings.ringEnded()
             }
@@ -319,7 +320,7 @@ class AlarmService : Service(), RingControl {
 
     private fun logTone(vararg detail: Pair<String, Any>) {
         val ring = ringId
-        AppWork.launch { log.add(LogKind.TONE, ring, *detail) }
+        appWork.launch { log.add(LogKind.TONE, ring, *detail) }
     }
 
     /** For tests: whether the watchdog has the tone on. Robolectric has no alarm sound to actually play. */

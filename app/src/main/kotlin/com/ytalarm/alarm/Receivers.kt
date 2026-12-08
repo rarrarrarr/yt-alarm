@@ -21,6 +21,7 @@ class AlarmReceiver : BroadcastReceiver() {
     @Inject lateinit var notifications: RingNotifications
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var clock: WallClock
+    @Inject lateinit var appWork: AppWork
 
     override fun onReceive(c: Context, intent: Intent) {
         // Set by AlarmScheduler. An alarm set by a version before the log has none: it gets an ID now.
@@ -38,7 +39,7 @@ class AlarmReceiver : BroadcastReceiver() {
             false
         }
         val now = clock.now()
-        AppWork.launch(goAsync()) {
+        appWork.launch(goAsync()) {
             log.add(LogKind.FIRED, ring, "alarm" to alarm, *listOfNotNull(due.takeIf { it > 0 }?.let { "lateMs" to now - it }).toTypedArray())
             if (!started) log.add(LogKind.BANNER, ring)
             scheduler.scheduleNext()
@@ -61,12 +62,13 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var downloads: Downloads
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var log: AlarmLog
+    @Inject lateinit var appWork: AppWork
 
     override fun onReceive(c: Context, intent: Intent) {
         // It's exported, so any app can send it an intent naming it directly. These actions only the system can
         // send; anything else is ignored.
         if (intent.action !in ACTIONS) return
-        AppWork.launch(goAsync()) {
+        appWork.launch(goAsync()) {
             val broadcast = LOG_NAMES.getValue(intent.action!!)
             if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                 log.add(LogKind.BOOT, null, "broadcast" to broadcast, "version" to BuildConfig.VERSION_NAME)

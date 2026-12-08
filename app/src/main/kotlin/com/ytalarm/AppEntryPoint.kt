@@ -10,7 +10,8 @@ import com.ytalarm.videos.VideoLibrary
 
 /**
  * The app's objects, for code Hilt doesn't make: the device tests (androidTest), which run inside the real app
- * and set it up through these. Here in the app because only the app's own code goes into its component.
+ * and set it up through these, and the Robolectric tests' waits (awaitAppWork). Here in the app because only the
+ * app's own code goes into its component.
  */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -19,4 +20,5 @@ interface AppEntryPoint {
     fun scheduler(): AlarmScheduler
     fun library(): VideoLibrary
     fun ringing(): Ringing
+    fun appWork(): AppWork
 }

@@ -24,7 +24,11 @@ import com.ytalarm.alarmlog.LogKind
  * Each sound it moves to is logged (AlarmLog's SOUND line): which one plays is chosen here, not by you.
  */
 @Singleton
-class AlarmTone @Inject constructor(private val sounds: SoundSource, private val log: AlarmLog) {
+class AlarmTone @Inject constructor(
+    private val sounds: SoundSource,
+    private val log: AlarmLog,
+    private val appWork: AppWork,
+) {
     private var tone: Tone? = null
     private var names = emptyList<String>()
     private var ring: String? = null
@@ -63,7 +67,7 @@ class AlarmTone @Inject constructor(private val sounds: SoundSource, private val
             logged = playing
             val name = if (playing == Tone.BEEP) "beep" else names.getOrNull(playing) ?: "sound ${playing + 1}"
             val ring = ring
-            AppWork.launch { log.add(LogKind.SOUND, ring, "sound" to name) }
+            appWork.launch { log.add(LogKind.SOUND, ring, "sound" to name) }
         }
     }
 

@@ -58,6 +58,7 @@ class Ringing @Inject constructor(
     private val walk: WalkToStop,
     private val notifications: RingNotifications,
     private val scheduler: AlarmScheduler,
+    private val appWork: AppWork,
 ) {
     /** The ringing alarm, or null when nothing is ringing. */
     var current: RingControl? = null
@@ -120,7 +121,7 @@ class Ringing @Inject constructor(
         val video = current?.ringingVideo
         val ring = current?.ringId
         // Rings on until the snooze is saved (milliseconds): stopping first, the process could end before it was.
-        AppWork.launch {
+        appWork.launch {
             scheduler.snooze(video, after = ring)
             stop(SNOOZE)
         }

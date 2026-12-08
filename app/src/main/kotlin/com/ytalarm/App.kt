@@ -6,11 +6,10 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * The app, and Hilt's root (@HiltAndroidApp): what's injected lives as long as it does (docs/architecture-plan.md,
@@ -32,10 +31,11 @@ class App : Application(), Configuration.Provider {
 /**
  * Work that outlives the call that starts it: a receiver's, after onReceive returns, and the start of a ring.
  * It runs on the main thread, as it did when it ran inside that call, and suspends while the settings are read
- * or written. Tests wait for it to finish (awaitAppWork).
+ * or written. Tests wait for it to finish (awaitAppWork). Its scope comes from [AppScopeModule]: Hilt makes a
+ * new one for each test.
  */
-object AppWork {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+@Singleton
+class AppWork @Inject constructor(@ApplicationScope private val scope: CoroutineScope) {
 
     /** For tests: the work still running is this job's children. */
     internal val job: Job get() = scope.coroutineContext[Job]!!
