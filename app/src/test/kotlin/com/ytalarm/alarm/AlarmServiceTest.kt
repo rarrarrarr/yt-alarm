@@ -62,6 +62,7 @@ class AlarmServiceTest {
     @Inject lateinit var ringNotifications: RingNotifications
     @Inject lateinit var walk: WalkToStop
     @Inject lateinit var ringing: Ringing
+    @Inject lateinit var log: com.ytalarm.alarmlog.AlarmLog
     // Finds the ring screen's Compose buttons, in whichever activity shows them.
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -372,6 +373,45 @@ class AlarmServiceTest {
         assertFalse(s.tonePlaying)
         assertTrue(ringScreen.isFinishing)
         assertEquals(0L, settings.now().snoozedUntil)
+    }
+
+    /** The detail of the log's STOPPED line, the ring's last. */
+    private fun stoppedLine(): Map<String, Any> {
+        awaitAppWork()
+        return runBlocking { log.recent() }.single { it.kind == com.ytalarm.alarmlog.LogKind.STOPPED }.detail
+    }
+
+    @Test fun notificationStopIsLoggedAsSuch() {
+        val s = ring()
+        openScreen()
+        pass(5)
+        s.onStartCommand(shadowOf(notificationAction(s, "Stop")).savedIntent, 0, 2)
+        val line = stoppedLine()
+        assertEquals("notification", line["how"])
+        assertTrue("rang ${line["rangMs"]} ms", (line["rangMs"] as Long) >= 5000)
+    }
+
+    @Test fun walkToStopLogsTheSteps() {
+        runBlocking { settings.setWalkToStop(true) }
+        runBlocking { settings.setWalkSteps(2) }
+        ring()
+        openScreen()
+        walk.stepTaken()
+        walk.stepTaken()
+        ringing.stop()
+        assertEquals(2L, stoppedLine()["steps"])
+        assertFalse(stoppedLine().containsKey("escaped"))
+    }
+
+    @Test fun walkToStopEscapeIsLogged() {
+        runBlocking { settings.setWalkToStop(true) }
+        runBlocking { settings.setWalkEscape(true) }
+        ring()
+        openScreen()
+        pass((AlarmRules.WALK_ESCAPE_MS / 1000).toInt())
+        ringing.stop()
+        assertEquals(0L, stoppedLine()["steps"])
+        assertEquals(true, stoppedLine()["escaped"])
     }
 
     // --- snoozing ---

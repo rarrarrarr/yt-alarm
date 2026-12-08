@@ -238,9 +238,10 @@ class AlarmSettingsRepository @Inject constructor(
     /**
      * The alarm is starting to ring: chooses its video and records it as [AlarmSettings.lastPlayed]. A snooze
      * ringing replays the video that was snoozed; otherwise VideoRules.pickVideo chooses, and with no saved video to
-     * pick the wake-up video streams.
+     * pick the wake-up video streams. [ring] is its ring ID (AlarmLog), kept with the ring's record: a resumed
+     * ring keeps the one it began with.
      */
-    suspend fun startRing(random: Random = Random.Default): String {
+    suspend fun startRing(random: Random = Random.Default, ring: String? = null): String {
         val p = read()
         val s = p.toSettings()
         val now = clock.now()
@@ -258,7 +259,10 @@ class AlarmSettingsRepository @Inject constructor(
             it.remove(REPLAY_VIDEO)
             it[LAST_PLAYED] = id
             // Kept until STOP or Snooze (ringEnded): still here after the process ends means the ring was cut off.
-            if (resumed == null) it[RINGING_SINCE] = now
+            if (resumed == null) {
+                it[RINGING_SINCE] = now
+                if (ring != null) it[RING_ID] = ring else it.remove(RING_ID)
+            }
             it[RINGING_VIDEO] = id
         }
         return id
@@ -268,7 +272,14 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun ringEnded() = write {
         it.remove(RINGING_SINCE)
         it.remove(RINGING_VIDEO)
+        it.remove(RING_ID)
         it.remove(RAISED_VOLUMES)
+    }
+
+    /** The record of a ring under way, or cut off: when it began (epoch millis) and its ring ID; null if none. */
+    suspend fun ringRecord(): Pair<Long, String?>? {
+        val p = read()
+        return p[RINGING_SINCE]?.let { it to p[RING_ID] }
     }
 
     /**
@@ -308,6 +319,7 @@ class AlarmSettingsRepository @Inject constructor(
     internal suspend fun saveAlarmOff() = write {
         it[ENABLED] = false
         it.remove(DAILY_DUE)
+        it.remove(DAILY_RING)
     }
 
     /**
@@ -316,11 +328,21 @@ class AlarmSettingsRepository @Inject constructor(
      */
     internal suspend fun dailyDue(): Long = read()[DAILY_DUE] ?: 0L
 
-    internal suspend fun saveDailyDue(at: Long) = write { it[DAILY_DUE] = at }
+    /** For AlarmScheduler: the ring ID (AlarmLog) of the daily alarm due at [dailyDue], or null. */
+    internal suspend fun dailyRing(): String? = read()[DAILY_RING]
 
-    /** For AlarmScheduler: a snooze rings at [at], replaying [video] (the one that was ringing), if given. */
-    internal suspend fun saveSnooze(at: Long, video: String?) = write {
+    internal suspend fun saveDailyDue(at: Long, ring: String) = write {
+        it[DAILY_DUE] = at
+        it[DAILY_RING] = ring
+    }
+
+    /** For AlarmScheduler: the ring ID (AlarmLog) of the snooze waiting, or null. */
+    internal suspend fun snoozeRing(): String? = read()[SNOOZE_RING]
+
+    /** For AlarmScheduler: a snooze rings at [at], replaying [video] (the one that was ringing), if given. [ring]: its ring ID. */
+    internal suspend fun saveSnooze(at: Long, video: String?, ring: String) = write {
         it[SNOOZE_UNTIL] = at
+        it[SNOOZE_RING] = ring
         if (video != null) it[SNOOZE_VIDEO] = video else it.remove(SNOOZE_VIDEO)
     }
 
@@ -330,6 +352,7 @@ class AlarmSettingsRepository @Inject constructor(
     private fun clearSnooze(p: MutablePreferences) {
         p.remove(SNOOZE_UNTIL)
         p.remove(SNOOZE_VIDEO)
+        p.remove(SNOOZE_RING)
     }
 
     private companion object {
@@ -360,5 +383,9 @@ class AlarmSettingsRepository @Inject constructor(
         val RAISE_VOLUME = booleanPreferencesKey("raise_volume")
         val VOLUME_FLOOR = intPreferencesKey("volume_floor")
         val RAISED_VOLUMES = stringSetPreferencesKey("raised_volumes")
+        // Ring IDs (AlarmLog): the daily alarm's and the snooze's, saved with their due times; the ring's, with ringing_since.
+        val DAILY_RING = stringPreferencesKey("daily_ring")
+        val SNOOZE_RING = stringPreferencesKey("snooze_ring")
+        val RING_ID = stringPreferencesKey("ring_id")
     }
 }

@@ -9,6 +9,10 @@ import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.UserManager
+import java.util.UUID
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 import android.provider.Settings
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
@@ -39,6 +43,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var tone: AlarmTone
     @Inject lateinit var audio: RingAudio
     @Inject lateinit var ringing: Ringing
+    @Inject lateinit var log: AlarmLog
 
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -49,6 +54,9 @@ class AlarmService : Service(), RingControl {
     override var ringingVideo: String? = null
         private set
     private var playerFailed = false
+    /** This ring's ID (AlarmLog), from the alarm that started it. */
+    override var ringId: String? = null
+        private set
 
     /**
      * Whether the ring has fully started: the settings read and the video chosen (see [begin]). Until then STOP
@@ -87,7 +95,7 @@ class AlarmService : Service(), RingControl {
         // From the notification. Refused while ringing if the steps aren't walked yet: a notification shown before
         // walk to stop was turned on still has its buttons. Not ringing (an old notification), they just end.
         if (intent.action == RingNotifications.ACTION_STOP) {
-            if (ringing.current !== this || ringing.stopAllowed) stopAlarm()
+            if (ringing.current !== this || ringing.stopAllowed) stopAlarm(STOP_NOTIFICATION)
             return sticky()
         }
         if (intent.action == RingNotifications.ACTION_SNOOZE) {
@@ -101,13 +109,17 @@ class AlarmService : Service(), RingControl {
             // Android refused; ring the old way, with a banner that has its own sound.
             if (ringing.current == null) {
                 notifications.postFallback()
-                AppWork.launch { settings.snoozeRang() } // as AlarmReceiver, without a service
+                val ring = intent.getStringExtra(EXTRA_RING)
+                AppWork.launch {
+                    log.add(LogKind.BANNER, ring)
+                    settings.snoozeRang() // as AlarmReceiver, without a service
+                }
                 stopSelf()
             }
             return START_NOT_STICKY
         }
         if (ringing.current == null) {
-            begin()
+            begin(intent.getStringExtra(EXTRA_RING) ?: UUID.randomUUID().toString())
         } else {
             // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
             AppWork.launch { settings.snoozeRang() }
@@ -125,7 +137,8 @@ class AlarmService : Service(), RingControl {
      * Starts ringing: what needs no setting at once, the rest once the settings are read ([ready]). The watchdog
      * runs from the start, so that if the reading never ended the tone would still play (see [check]).
      */
-    private fun begin() {
+    private fun begin(ring: String) {
+        ringId = ring
         stopped = false
         ready = false
         startedAt = SystemClock.elapsedRealtime()
@@ -142,7 +155,7 @@ class AlarmService : Service(), RingControl {
             settings.snoozeRang()
             val s = settings.current()
             audio.raise(s) { stopped }
-            val video = settings.startRing()
+            val video = settings.startRing(ring = ring)
             // Stopped while startRing was saving: its record of the ring would outlive the ring.
             if (!stopped) ready(s, video) else settings.ringEnded()
         }
@@ -165,6 +178,15 @@ class AlarmService : Service(), RingControl {
         }
         ringSettings = s
         ready = true
+        // What it plays: a saved video, the stream in the ring screen, or the tone: before the first unlock the
+        // ring screen can't stream (RingActivity).
+        val source = when {
+            player != null -> "saved"
+            getSystemService(UserManager::class.java)?.isUserUnlocked == false -> "tone"
+            else -> "stream"
+        }
+        val ring = ringId
+        AppWork.launch { log.add(LogKind.RANG, ring, "video" to video, "source" to source) }
         // The notification again, with the buttons the walk settings allow.
         try {
             startForeground(RingNotifications.ID, notifications.ringing(ringSettings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -236,12 +258,24 @@ class AlarmService : Service(), RingControl {
     /** The saved video's player, for the ring screen to show; null when the video streams in the ring screen. */
     override val videoPlayer: androidx.media3.common.Player? get() = player?.view
 
-    override fun stopAlarm() {
+    override fun stopAlarm(how: String) {
         if (stopped) return
         stopped = true
         // Ended on purpose (STOP, Snooze): nothing to resume. Only this service's own ring: an extra start that
         // ends (an old notification's button, the no-intent start) mustn't forget one that was cut off.
-        if (ringing.current === this) AppWork.launch { settings.ringEnded() }
+        if (ringing.current === this) {
+            val detail = mutableListOf<Pair<String, Any>>("how" to how, "rangMs" to SystemClock.elapsedRealtime() - startedAt)
+            if (walk.stepsNeeded > 0) {
+                detail += "steps" to walk.stepsWalked
+                // "Unlock without walking" let it stop with steps still to walk.
+                if (walk.stepsWalked < walk.stepsNeeded && walk.stepsLeft == 0) detail += "escaped" to true
+            }
+            val ring = ringId
+            AppWork.launch {
+                log.add(LogKind.STOPPED, ring, *detail.toTypedArray())
+                settings.ringEnded()
+            }
+        }
         handler.removeCallbacksAndMessages(null)
         stopTone()
         player?.release()
@@ -255,7 +289,7 @@ class AlarmService : Service(), RingControl {
     }
 
     override fun onDestroy() {
-        stopAlarm()
+        stopAlarm(STOP_ENDED)
         super.onDestroy()
     }
 
@@ -282,6 +316,14 @@ class AlarmService : Service(), RingControl {
     internal val beeping get() = tone.beeping
 
     companion object {
+        /** How a ring ended, in the log's STOPPED line ([stopAlarm]); Ringing has the others. */
+        const val STOP_NOTIFICATION = "notification"
+        const val STOP_ENDED = "service ended"
+        private const val EXTRA_RING = "ring"
+
+        /** Starts the ring for the alarm with ring ID [ring] (AlarmLog). */
+        fun startIntent(c: Context, ring: String): Intent = Intent(c, AlarmService::class.java).putExtra(EXTRA_RING, ring)
+
         fun ringIntent(c: Context): Intent = Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

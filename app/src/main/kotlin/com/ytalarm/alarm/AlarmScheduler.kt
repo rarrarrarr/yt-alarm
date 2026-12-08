@@ -7,10 +7,14 @@ import android.content.Intent
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.ZoneId
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
 import com.ytalarm.WallClock
+import com.ytalarm.AppWork
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.ui.main.MainActivity
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary
@@ -19,6 +23,10 @@ import com.ytalarm.videos.VideoRules
 /**
  * Sets the alarm with Android's AlarmManager, from the settings (AlarmSettingsRepository): the daily alarm,
  * a snooze and the test alarm. An alarm fires once, so the next one is set each time ([scheduleNext]).
+ *
+ * Each alarm gets a ring ID when it's set (AlarmLog's SET line), saved with its due time, so that every log line
+ * about it, a late ring after a reboot included, carries the same ID. The alarm's intent carries the ID, which
+ * alarm it is and when it was due, for AlarmReceiver's FIRED line.
  */
 @Singleton
 class AlarmScheduler @Inject constructor(
@@ -27,6 +35,7 @@ class AlarmScheduler @Inject constructor(
     private val settings: AlarmSettingsRepository,
     private val library: VideoLibrary,
     private val volumes: Volumes,
+    private val log: AlarmLog,
 ) {
     private val c = context.applicationContext
 
@@ -44,11 +53,14 @@ class AlarmScheduler @Inject constructor(
      * Rings again after the snooze length; returns when. The time is saved so that a reboot meanwhile
      * (when Android forgets alarms) sets it again: see [restoreSnooze].
      */
-    suspend fun snooze(video: String? = null): Long {
+    suspend fun snooze(video: String? = null, after: String? = null): Long {
         val at = clock.now() + settings.current().snoozeMinutes * 60_000L
+        val ring = newRing()
         // The video that was ringing, so the snooze replays it rather than shuffling to another.
-        settings.saveSnooze(at, video)
-        setAt(at, SNOOZE)
+        settings.saveSnooze(at, video, ring)
+        setAt(at, SNOOZE, ALARM_SNOOZE, ring, at)
+        // [after]: the ring it snoozed.
+        log.add(LogKind.SET, ring, "alarm" to ALARM_SNOOZE, "for" to at, *listOfNotNull(after?.let { "after" to it }).toTypedArray())
         return at
     }
 
@@ -65,11 +77,19 @@ class AlarmScheduler @Inject constructor(
         val at = settings.current().snoozedUntil
         if (at == 0L) return
         val now = clock.now()
+        // A snooze set by a version before the log has no ID.
+        val ring = settings.snoozeRing() ?: newRing()
         when {
-            at > now -> setAt(at, SNOOZE)
+            at > now -> setAt(at, SNOOZE, ALARM_SNOOZE, ring, at)
             !ringLate -> {}
-            AlarmRules.ringsLate(at, now) -> setAt(now, LATE)
-            else -> settings.clearSnooze()
+            AlarmRules.ringsLate(at, now) -> {
+                setAt(now, LATE, ALARM_SNOOZE, ring, at)
+                log.add(LogKind.LATE, ring, "alarm" to ALARM_SNOOZE, "lateMs" to now - at)
+            }
+            else -> {
+                settings.clearSnooze()
+                log.add(LogKind.DROPPED, ring, "alarm" to ALARM_SNOOZE, "lateMs" to now - at)
+            }
         }
     }
 
@@ -81,8 +101,15 @@ class AlarmScheduler @Inject constructor(
     suspend fun ringMissed(): Boolean {
         if (!settings.current().enabled) return false
         val now = clock.now()
-        if (!AlarmRules.ringsLate(settings.dailyDue(), now)) return false
-        setAt(now, LATE)
+        val due = settings.dailyDue()
+        val ring = settings.dailyRing() ?: newRing()
+        if (!AlarmRules.ringsLate(due, now)) {
+            // Passed, and too long ago: the alarm is lost. scheduleNext then moves the due time on, so it's logged once.
+            if (due > 0 && due <= now) log.add(LogKind.DROPPED, ring, "alarm" to ALARM_DAILY, "lateMs" to now - due)
+            return false
+        }
+        setAt(now, LATE, ALARM_DAILY, ring, due)
+        log.add(LogKind.LATE, ring, "alarm" to ALARM_DAILY, "lateMs" to now - due)
         return true
     }
 
@@ -93,15 +120,22 @@ class AlarmScheduler @Inject constructor(
      * Otherwise puts back the volumes it raised, where they're still as it left them (Volumes.putBackLater).
      */
     suspend fun resumeRing(): Boolean {
-        val raised = settings.raisedVolumes() // before interruptedRing forgets them with a ring too old
+        // Before interruptedRing forgets them with a ring too old.
+        val raised = settings.raisedVolumes()
+        val record = settings.ringRecord()
+        val now = clock.now()
         if (!settings.interruptedRing()) {
+            if (record != null) log.add(LogKind.DROPPED, record.second, "alarm" to ALARM_RING, "sinceMs" to now - record.first)
             if (raised.isNotEmpty()) {
                 volumes.putBackLater(raised)
                 settings.ringEnded()
             }
             return false
         }
-        setAt(clock.now(), LATE)
+        val (since, ring) = record!!
+        val id = ring ?: newRing()
+        setAt(now, LATE, ALARM_RING, id, since)
+        log.add(LogKind.RESUMED, id, "sinceMs" to now - since)
         return true
     }
 
@@ -130,37 +164,64 @@ class AlarmScheduler @Inject constructor(
         val s = settings.current()
         if (!s.enabled) return -1
         val next = AlarmRules.nextRing(s.hour, s.minute, clock.now(), ZoneId.systemDefault())
-        setAt(next, DAILY)
-        settings.saveDailyDue(next)
+        // The same alarm set again (after a reboot, on opening the app) keeps its ID, and isn't logged again.
+        val saved = settings.dailyRing()?.takeIf { settings.dailyDue() == next }
+        val ring = saved ?: newRing()
+        setAt(next, DAILY, ALARM_DAILY, ring, next)
+        settings.saveDailyDue(next, ring)
+        if (saved == null) log.add(LogKind.SET, ring, "alarm" to ALARM_DAILY, "for" to next)
         return next
     }
 
-    fun testIn(seconds: Int) = setAt(clock.now() + seconds * 1000L, TEST)
+    fun testIn(seconds: Int) {
+        val at = clock.now() + seconds * 1000L
+        val ring = newRing()
+        setAt(at, TEST, ALARM_TEST, ring, at)
+        AppWork.launch { log.add(LogKind.SET, ring, "alarm" to ALARM_TEST, "for" to at) }
+    }
 
     // Before Android 12 exact alarms needed no permission (and this call doesn't exist).
     fun canScheduleExact() = Build.VERSION.SDK_INT < 31 || alarmManager().canScheduleExactAlarms()
 
     // setAlarmClock, not setExact: it survives Doze and shows the alarm icon in the status bar like a real alarm.
-    private fun setAt(time: Long, requestCode: Int) {
+    // [alarm], [ring] and [due] ride in the intent, for AlarmReceiver's log line (see the class comment).
+    private fun setAt(time: Long, requestCode: Int, alarm: String, ring: String, due: Long) {
         val show = PendingIntent.getActivity(
             c, 1, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        alarmManager().setAlarmClock(AlarmManager.AlarmClockInfo(time, show), firePending(requestCode))
+        val fire = Intent(c, AlarmReceiver::class.java)
+            .putExtra(EXTRA_ALARM, alarm)
+            .putExtra(EXTRA_RING, ring)
+            .putExtra(EXTRA_DUE, due)
+        alarmManager().setAlarmClock(AlarmManager.AlarmClockInfo(time, show), firePending(requestCode, fire))
     }
 
-    private fun firePending(requestCode: Int) = PendingIntent.getBroadcast(
-        c, requestCode, Intent(c, AlarmReceiver::class.java),
+    // Cancelling needs no extras: Android matches the request code and the intent without them.
+    private fun firePending(requestCode: Int, fire: Intent = Intent(c, AlarmReceiver::class.java)) = PendingIntent.getBroadcast(
+        c, requestCode, fire,
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    private fun newRing() = UUID.randomUUID().toString()
+
     private fun alarmManager() = c.getSystemService(AlarmManager::class.java)
 
-    private companion object {
-        const val DAILY = 0
-        const val SNOOZE = 8
-        const val TEST = 9
+    companion object {
+        // The alarm's intent: which alarm it is (one of the ALARM_ names), its ring ID, and when it was due.
+        const val EXTRA_ALARM = "alarm"
+        const val EXTRA_RING = "ring"
+        const val EXTRA_DUE = "due"
+        const val ALARM_DAILY = "daily"
+        const val ALARM_SNOOZE = "snooze"
+        const val ALARM_TEST = "test"
+        /** A ring cut off by the process ending, resumed. */
+        const val ALARM_RING = "ring"
+
+        private const val DAILY = 0
+        private const val SNOOZE = 8
+        private const val TEST = 9
         // Every alarm set for now, to ring late: a ring resumed, a missed daily alarm or snooze. One code, so
         // that if a reboot leaves more than one, each replaces the last and the alarm rings once.
-        const val LATE = 10
+        private const val LATE = 10
     }
 }

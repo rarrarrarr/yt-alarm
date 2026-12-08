@@ -36,7 +36,7 @@ class RingingTest {
         var checks = 0
         var shown = 0
         var stops = 0
-        override fun stopAlarm() { stops++ }
+        override fun stopAlarm(how: String) { stops++ }
         override fun check() { checks++ }
         override fun screenShown() { shown++ }
     }

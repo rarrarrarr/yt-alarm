@@ -38,6 +38,10 @@ class WalkToStop @Inject constructor(@ApplicationContext context: Context) {
     var snoozeNeedsSteps = false
         private set
 
+    /** Steps this ring needs (0 when walk to stop is off, or no sensor can count) and has walked: for the log. */
+    val stepsNeeded get() = needed
+    val stepsWalked get() = taken
+
     /** Steps still to walk before STOP works; 0 when walk to stop is off. */
     val stepsLeft get() = AlarmRules.stepsLeft(needed, taken, SystemClock.elapsedRealtime() - startedAt, escape)
 

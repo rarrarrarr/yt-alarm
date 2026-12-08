@@ -5,6 +5,11 @@ import android.content.Context
 import android.content.Intent
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import java.util.UUID
+import com.ytalarm.BuildConfig
+import com.ytalarm.WallClock
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.Downloads
 import com.ytalarm.AppWork
@@ -14,19 +19,28 @@ class AlarmReceiver : BroadcastReceiver() {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var notifications: RingNotifications
+    @Inject lateinit var log: AlarmLog
+    @Inject lateinit var clock: WallClock
 
     override fun onReceive(c: Context, intent: Intent) {
+        // Set by AlarmScheduler. An alarm set by a version before the log has none: it gets an ID now.
+        val alarm = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM) ?: "unknown"
+        val ring = intent.getStringExtra(AlarmScheduler.EXTRA_RING) ?: UUID.randomUUID().toString()
+        val due = intent.getLongExtra(AlarmScheduler.EXTRA_DUE, 0L)
         // First, before anything is read: an exact alarm firing is one of the moments Android lets an app start a
         // foreground service from the background, and only briefly. If it refuses anyway, ring with a banner that
         // has its own sound.
         val started = try {
-            c.startForegroundService(Intent(c, AlarmService::class.java))
+            c.startForegroundService(AlarmService.startIntent(c, ring))
             true
         } catch (_: Exception) {
             notifications.postFallback()
             false
         }
+        val now = clock.now()
         AppWork.launch(goAsync()) {
+            log.add(LogKind.FIRED, ring, "alarm" to alarm, *listOfNotNull(due.takeIf { it > 0 }?.let { "lateMs" to now - it }).toTypedArray())
+            if (!started) log.add(LogKind.BANNER, ring)
             scheduler.scheduleNext()
             // A snooze due now is the one ringing: the service forgets it before choosing its video. Without the
             // service, this does.
@@ -46,12 +60,19 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var downloads: Downloads
     @Inject lateinit var ringing: Ringing
+    @Inject lateinit var log: AlarmLog
 
     override fun onReceive(c: Context, intent: Intent) {
         // It's exported, so any app can send it an intent naming it directly. These actions only the system can
         // send; anything else is ignored.
         if (intent.action !in ACTIONS) return
         AppWork.launch(goAsync()) {
+            val broadcast = LOG_NAMES.getValue(intent.action!!)
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                log.add(LogKind.BOOT, null, "broadcast" to broadcast, "version" to BuildConfig.VERSION_NAME)
+            } else {
+                log.add(LogKind.BOOT, null, "broadcast" to broadcast)
+            }
             val ringingNow = ringing.current != null
             // A daily alarm due during a reboot rings late. First: scheduleNext moves its due time on.
             if (!ringingNow) scheduler.ringMissed()
@@ -72,6 +93,15 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_TIME_CHANGED, // "android.intent.action.TIME_SET"
+        )
+
+        /** Each action's name in the log's BOOT lines. */
+        private val LOG_NAMES = mapOf(
+            Intent.ACTION_LOCKED_BOOT_COMPLETED to "locked boot",
+            Intent.ACTION_BOOT_COMPLETED to "boot",
+            Intent.ACTION_MY_PACKAGE_REPLACED to "update",
+            Intent.ACTION_TIMEZONE_CHANGED to "time zone",
+            Intent.ACTION_TIME_CHANGED to "time",
         )
     }
 }

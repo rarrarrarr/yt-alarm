@@ -22,7 +22,10 @@ interface RingControl {
     val videoPlayer: Player?
     /** Whether the tone is playing (the watchdog has it on). */
     val tonePlaying: Boolean
-    fun stopAlarm()
+    /** The ring's ID (AlarmLog), or null if it has none. */
+    val ringId: String? get() = null
+    /** Ends the ring; [how] is for the log's STOPPED line. */
+    fun stopAlarm(how: String = Ringing.STOP)
     /** Asks the watchdog to decide again, now: something it goes by changed. */
     fun check()
     /** The ring screen is in front. */
@@ -105,9 +108,9 @@ class Ringing @Inject constructor(
     /** Whether Snooze works yet: once the ring is ready, unless "Snooze needs walking too" is on and steps are left. */
     val snoozeAllowed get() = current?.let { it.ready && (!walk.snoozeNeedsSteps || stepsLeft == 0) } ?: true
 
-    /** STOP: ends the alarm however it is ringing, the fallback banner included. */
-    fun stop() {
-        current?.stopAlarm()
+    /** STOP: ends the alarm however it is ringing, the fallback banner included. [how]: for the log. */
+    fun stop(how: String = STOP) {
+        current?.stopAlarm(how)
         notifications.cancelFallback()
         closeScreen?.invoke()
     }
@@ -115,10 +118,11 @@ class Ringing @Inject constructor(
     /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
     fun snooze() {
         val video = current?.ringingVideo
+        val ring = current?.ringId
         // Rings on until the snooze is saved (milliseconds): stopping first, the process could end before it was.
         AppWork.launch {
-            scheduler.snooze(video)
-            stop()
+            scheduler.snooze(video, after = ring)
+            stop(SNOOZE)
         }
     }
 
@@ -188,6 +192,12 @@ class Ringing @Inject constructor(
      * alarm beginning and ending, and the walk-to-stop escape's timer.
      */
     val state: StateFlow<RingState> = mutableState.asStateFlow()
+
+    companion object {
+        /** How a ring ended, in the log's STOPPED line: STOP, or Snooze (from the screen or the notification). */
+        const val STOP = "stop"
+        const val SNOOZE = "snooze"
+    }
 
     fun publish() {
         mutableState.value = current?.let { RingState(stepsLeft, snoozeAllowed, videoNotPlaying, it.ready) } ?: RingState()

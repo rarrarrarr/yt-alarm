@@ -45,6 +45,10 @@ import com.ytalarm.editSaved
 import com.ytalarm.saved
 import com.ytalarm.awaitAppWork
 import com.ytalarm.now
+import com.ytalarm.BuildConfig
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogEntry
+import com.ytalarm.alarmlog.LogKind
 
 /**
  * Scheduling against Robolectric's AlarmManager, and the receivers that keep the alarm set. The app's clock is
@@ -62,6 +66,7 @@ class SchedulingTest {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var log: AlarmLog
     private val app: Application = RuntimeEnvironment.getApplication()
     private val am = app.getSystemService(AlarmManager::class.java)
     private val zone = TimeZone.getDefault()
@@ -532,5 +537,175 @@ class SchedulingTest {
         assertEquals(AlarmSettings.DEFAULT_VIDEO, settings.now().wakeVideo)
         runBlocking { settings.setVideo("abcdefghijk") }
         assertEquals("abcdefghijk", settings.now().wakeVideo)
+    }
+
+    // --- the alarm log (docs/alarm-log-plan.md) ---
+
+    private fun logged(): List<LogEntry> = runBlocking { log.recent() }
+
+    private fun logged(kind: LogKind) = logged().filter { it.kind == kind }
+
+    /**
+     * Fires the next alarm as Android does, [late] ms after its time: AlarmReceiver with the alarm's own intent,
+     * then the service with the intent the receiver started it with.
+     */
+    @Suppress("DEPRECATION") // as firedReceiver
+    private fun fireNext(late: Long = 0): AlarmService {
+        val next = shadowOf(am).peekNextScheduledAlarm()!!
+        val fired = shadowOf(next.operation).savedIntent
+        forgetAlarms()
+        now = next.triggerAtMs + late
+        AlarmReceiver().onReceive(app, fired)
+        awaitAppWork()
+        val started = shadowOf(app).nextStartedService
+        val s = Robolectric.buildService(AlarmService::class.java, started).create().startCommand(0, 1).get()
+        awaitAppWork()
+        return s
+    }
+
+    @Test fun settingTheAlarmLogsItOnce() {
+        val next = runBlocking { scheduler.enable(6, 45) }
+        // Set again with the same time (opening the app, a reboot): the same alarm, not logged again.
+        openApp()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
+        val set = logged(LogKind.SET)
+        assertEquals(1, set.size)
+        assertEquals(mapOf("alarm" to "daily", "for" to next), set[0].detail)
+        assertNotNull(set[0].ring)
+    }
+
+    /** Every line about one alarm carries the ID it got when set. */
+    @Test fun oneRingIdFromSetToStop() {
+        runBlocking { scheduler.enable(6, 45) }
+        val ring = logged(LogKind.SET).single().ring
+        val s = fireNext(late = 1500)
+        val fired = logged(LogKind.FIRED).single()
+        assertEquals(LogEntry(now, LogKind.FIRED, ring, mapOf("alarm" to "daily", "lateMs" to 1500L)), fired)
+        assertEquals(ring, s.ringId)
+        // The default video, never saved here: it streams in the ring screen.
+        val rang = logged(LogKind.RANG).single()
+        assertEquals(ring, rang.ring)
+        assertEquals(mapOf("video" to AlarmSettings.DEFAULT_VIDEO, "source" to "stream"), rang.detail)
+        s.stopAlarm()
+        awaitAppWork()
+        val stopped = logged(LogKind.STOPPED).single()
+        assertEquals(ring, stopped.ring)
+        assertEquals("stop", stopped.detail["how"])
+        // Firing set tomorrow's alarm: a new ring, logged after.
+        val tomorrow = logged(LogKind.SET).last()
+        assertTrue(tomorrow.ring != ring)
+        assertEquals(expected(6, 45), tomorrow.detail["for"])
+    }
+
+    @Test fun snoozeIsANewRingThatNamesTheOneItSnoozed() {
+        runBlocking { scheduler.enable(6, 45) }
+        val first = logged(LogKind.SET).single().ring
+        fireNext()
+        ringing.snooze()
+        awaitAppWork()
+        assertEquals("snooze", logged(LogKind.STOPPED).single().detail["how"])
+        val snooze = logged(LogKind.SET).single { it.detail["alarm"] == "snooze" }
+        assertEquals(first, snooze.detail["after"])
+        assertTrue(snooze.ring != first)
+        // It rings with its own ID.
+        val s = fireNext()
+        assertEquals(snooze.ring, s.ringId)
+        assertEquals(snooze.ring, logged(LogKind.FIRED).last().ring)
+    }
+
+    @Test fun testAlarmIsLoggedAsATest() {
+        scheduler.testIn(10)
+        awaitAppWork()
+        assertEquals(mapOf("alarm" to "test", "for" to now + 10_000), logged(LogKind.SET).single().detail)
+    }
+
+    @Test fun dailyAlarmRingingLateKeepsItsRingId() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        val ring = logged(LogKind.SET).single().ring
+        now = due + 10 * 60_000
+        reboot()
+        assertEquals(LogEntry(now, LogKind.LATE, ring, mapOf("alarm" to "daily", "lateMs" to 600_000L)), logged(LogKind.LATE).single())
+        // The late alarm fires with the ring's ID, and says how late it is from the alarm's own time.
+        fireNext()
+        val fired = logged(LogKind.FIRED).single()
+        assertEquals(ring, fired.ring)
+        assertEquals(600_000L, fired.detail["lateMs"])
+    }
+
+    /** The silent failure the log is for: an alarm lost for good leaves a line. */
+    @Test fun dailyAlarmTooLateIsLoggedAsDropped() {
+        val due = runBlocking { scheduler.enable(6, 45) }
+        val ring = logged(LogKind.SET).single().ring
+        now = due + AlarmRules.LATE_MS
+        reboot()
+        assertEquals(LogEntry(now, LogKind.DROPPED, ring, mapOf("alarm" to "daily", "lateMs" to AlarmRules.LATE_MS)), logged(LogKind.DROPPED).single())
+        assertTrue(logged(LogKind.LATE).isEmpty())
+        // The second boot broadcast doesn't log it again.
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
+        assertEquals(1, logged(LogKind.DROPPED).size)
+    }
+
+    @Test fun snoozeLateAndSnoozeDropped() {
+        val at = runBlocking { scheduler.snooze() }
+        val ring = logged(LogKind.SET).single().ring
+        now = at + 2 * 60_000
+        reboot()
+        assertEquals(LogEntry(now, LogKind.LATE, ring, mapOf("alarm" to "snooze", "lateMs" to 120_000L)), logged(LogKind.LATE).single())
+
+        val later = runBlocking { scheduler.snooze() }
+        val second = logged(LogKind.SET).last().ring
+        now = later + AlarmRules.LATE_MS
+        reboot()
+        assertEquals(LogEntry(now, LogKind.DROPPED, second, mapOf("alarm" to "snooze", "lateMs" to AlarmRules.LATE_MS)), logged(LogKind.DROPPED).single())
+    }
+
+    @Test fun resumedRingKeepsItsRingId() {
+        runBlocking { scheduler.enable(6, 45) }
+        val s = fireNext()
+        val ring = s.ringId
+        // The process ends mid-ring: no STOP, the record stays.
+        ringing.ended(s)
+        now += 5 * 60_000
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        awaitAppWork()
+        val resumed = logged(LogKind.RESUMED).single()
+        assertEquals(ring, resumed.ring)
+        assertEquals(300_000L, resumed.detail["sinceMs"])
+        assertEquals(ring, fireNext().ringId)
+    }
+
+    @Test fun ringCutOffTooLongAgoIsLoggedAsDropped() {
+        settings.editSaved {
+            it[longPreferencesKey("ringing_since")] = now - AlarmRules.LATE_MS
+            it[stringPreferencesKey("ringing_video")] = "cccccccccc1"
+            it[stringPreferencesKey("ring_id")] = "r-old"
+        }
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        awaitAppWork()
+        assertEquals(LogEntry(now, LogKind.DROPPED, "r-old", mapOf("alarm" to "ring", "sinceMs" to AlarmRules.LATE_MS)), logged(LogKind.DROPPED).single())
+    }
+
+    @Test fun bootBroadcastsAreLogged() {
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
+        awaitAppWork()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        awaitAppWork()
+        BootReceiver().onReceive(app, Intent("com.example.SPOOF"))
+        awaitAppWork()
+        assertEquals(
+            listOf(mapOf("broadcast" to "locked boot"), mapOf("broadcast" to "update", "version" to BuildConfig.VERSION_NAME)),
+            logged(LogKind.BOOT).map { it.detail },
+        )
+    }
+
+    /** An alarm set by a version before the log: its intent has no ID. It still rings, under a new one. */
+    @Test fun alarmFromBeforeTheLogGetsAnId() {
+        AlarmReceiver().onReceive(app, Intent(app, AlarmReceiver::class.java))
+        awaitAppWork()
+        val fired = logged(LogKind.FIRED).single()
+        assertNotNull(fired.ring)
+        assertEquals(mapOf("alarm" to "unknown"), fired.detail)
     }
 }

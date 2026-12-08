@@ -1,7 +1,7 @@
 # Alarm log
 
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
-late, `AlarmRules.LATE_MS`). Step 1 built; see Status.
+late, `AlarmRules.LATE_MS`). Steps 1-2 built; see Status.
 
 **Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
@@ -153,4 +153,28 @@ Tests: `AlarmLogTest`, 12 (order and times, the exact JSON line, skipped lines, 
 earlier process, device storage, a write while locked, a failed write dropped, `changes`). 337 unit tests pass;
 lint is clean.
 
-Open questions above still open; step 2 can settle the Test alarm one by logging it, marked `"alarm":"test"`.
+**Step 2 built 2026-12-08.** `SET`, `FIRED`, `LATE`, `RESUMED`, `DROPPED`, `BANNER`, `RANG`, `STOPPED` and `BOOT`.
+
+- **Ring IDs** are UUIDs, saved as `daily_ring` (with `daily_due`), `snooze_ring` (with `snooze_until`) and
+  `ring_id` (with `ringing_since`). The alarm's intent carries `alarm` (daily, snooze, test, or `ring` for a
+  resumed ring), `ring` and `due`: AlarmReceiver logs `FIRED` with `lateMs` from `due`, so a late ring after a
+  reboot says how late it is from the alarm's own time. AlarmReceiver starts the service with the ring ID
+  (`AlarmService.startIntent`). An alarm set by an older version has no extras: `"alarm":"unknown"` and a new ID.
+- `scheduleNext` keeps the saved ID when it sets the same due time again (reboot, opening the app), and logs
+  `SET` only for a new one. So the app doesn't log a `SET` every time it's opened.
+- A snooze's `SET` names the ring it snoozed (`after`); `RingControl.ringId` carries it to `Ringing.snooze`.
+- `DROPPED`: a daily alarm passed more than an hour ago at boot (`ringMissed`, once: `scheduleNext` then moves
+  the due time on), a snooze too old (`restoreSnooze`), a cut-off ring too old (`resumeRing`, `"alarm":"ring"`).
+  Not logged: a daily alarm passed while the app was force-stopped, which `scheduleNext` on opening moves on
+  silently (it can't tell that from the alarm having just rung).
+- `RANG`: `source` is `saved`, `stream`, or `tone` (stream before the first unlock, which RingActivity can't
+  play). `STOPPED`: `how` is `stop`, `snooze`, `notification` (its Stop action) or `service ended` (onDestroy
+  without STOP); `rangMs`; with walk to stop, `steps` walked and `escaped` when "Unlock without walking" let it go.
+- The Test alarm is logged, marked `"alarm":"test"` (settles that open question).
+
+Tests: 11 in `SchedulingTest` (one ID from SET to STOPPED, snooze `after`, late and dropped for daily, snooze and
+ring, `BOOT`, an alarm from before the log) and 3 in `AlarmServiceTest` (`STOPPED` from the notification, steps,
+escape). 351 unit tests pass; lint clean; device tests compile, not rerun. On the OnePlus (debug build): Test in
+10 s then STOP wrote `SET`, `FIRED` (39 ms late), `RANG` (stream) and `STOPPED` (stop, 17 s), all one ring ID.
+
+Remaining open questions: 500 lines or by age; downloads.
