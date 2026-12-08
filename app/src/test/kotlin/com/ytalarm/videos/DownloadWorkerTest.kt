@@ -24,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import com.google.common.util.concurrent.Futures
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.hiltFor
@@ -83,7 +84,7 @@ class DownloadWorkerTest {
             // As Hilt makes it (HiltWorkerFactory), with the fakes in place of what it injects.
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(c: Context, name: String, params: WorkerParameters) =
-                    DownloadWorker(c, params, fake, updates, downloads, library, settings)
+                    DownloadWorker(c, params, fake, updates, downloads, library, settings, Dispatchers.IO)
             })
             .setInputData(workDataOf(DownloadWorker.ID to id))
             .setProgressUpdater(ProgressUpdater { _, _, data -> sent += data; Futures.immediateFuture(null) })

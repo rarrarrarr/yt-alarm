@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.io.File
+import com.ytalarm.IoDispatcher
+import com.ytalarm.WallClock
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ytdlp.YtDlpUpdater
 import androidx.hilt.work.HiltWorker
@@ -30,7 +32,7 @@ import android.content.pm.ServiceInfo
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -46,6 +48,7 @@ import kotlinx.coroutines.withContext
 @Singleton
 class Downloads @Inject constructor(
     @ApplicationContext context: Context,
+    private val clock: WallClock,
     private val library: VideoLibrary,
     private val settings: AlarmSettingsRepository,
     private val ytDlp: YtDlpUpdater,
@@ -204,7 +207,7 @@ class Downloads @Inject constructor(
                     audio = VideoFiles.AUDIO,
                     thumb = VideoFiles.THUMB.takeIf { File(dest, it).length() > 0 },
                     bytes = files.sumOf { it.length() },
-                    savedAt = System.currentTimeMillis(),
+                    savedAt = clock.now(),
                     quality = height,
                     state = State.SAVED,
                     error = null,
@@ -262,6 +265,7 @@ class DownloadWorker @AssistedInject constructor(
     private val downloads: Downloads,
     private val library: VideoLibrary,
     private val settings: AlarmSettingsRepository,
+    @IoDispatcher private val io: CoroutineDispatcher,
 ) : CoroutineWorker(context, params) {
     private val id = inputData.getString(ID).orEmpty()
 
@@ -294,7 +298,7 @@ class DownloadWorker @AssistedInject constructor(
                 }
             }
             val quality = settings.current().quality
-            val outcome = withContext(Dispatchers.IO) {
+            val outcome = withContext(io) {
                 downloads.save(id, downloader, updates, quality, ::isStopped) {
                     percent.value = it
                 }

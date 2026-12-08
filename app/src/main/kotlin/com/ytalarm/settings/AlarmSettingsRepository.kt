@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
@@ -25,7 +26,9 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
+import com.ytalarm.IoDispatcher
 import com.ytalarm.Stores
+import com.ytalarm.WallClock
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.alarm.RaisedVolume
 import com.ytalarm.videos.VideoLibrary
@@ -84,6 +87,8 @@ data class AlarmSettings(
 @Singleton
 class AlarmSettingsRepository @Inject constructor(
     @ApplicationContext context: Context,
+    private val clock: WallClock,
+    @IoDispatcher private val io: CoroutineDispatcher,
     private val library: VideoLibrary,
 ) {
     private val c = context.applicationContext
@@ -132,11 +137,11 @@ class AlarmSettingsRepository @Inject constructor(
     // its next step would wait for the main thread. The screens' first read blocks the main thread
     // (ScreenViewModel), so that would wait for good. Seen in tests: MainActivity.onResume's AppWork against
     // the main screen's first read. Counted in Stores.busy, which tests wait on.
-    private suspend fun read(): Preferences = Stores.onIo(c) { store.data.first() }
+    private suspend fun read(): Preferences = Stores.onIo(c, io) { store.data.first() }
 
     /** Saves [changes]: edit returns once the file is written, as commit() did. apply() once lost the alarm time when the process ended right after. */
     private suspend fun write(changes: (MutablePreferences) -> Unit) {
-        Stores.onIo(c) { store.edit { changes(it) } }
+        Stores.onIo(c, io) { store.edit { changes(it) } }
         version.update { it + 1 }
     }
 
@@ -238,7 +243,7 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun startRing(random: Random = Random.Default): String {
         val p = read()
         val s = p.toSettings()
-        val now = System.currentTimeMillis()
+        val now = clock.now()
         // A ring cut off by the process ending (see interruptedRing) plays on with its own video and start time.
         val resumed = p[RINGING_VIDEO]?.takeIf { AlarmRules.resumeRing(p[RINGING_SINCE] ?: 0L, now) }
         val id = resumed
@@ -272,7 +277,7 @@ class AlarmSettingsRepository @Inject constructor(
      */
     suspend fun interruptedRing(): Boolean {
         val since = read()[RINGING_SINCE] ?: return false
-        if (AlarmRules.resumeRing(since, System.currentTimeMillis())) return true
+        if (AlarmRules.resumeRing(since, clock.now())) return true
         ringEnded()
         return false
     }
@@ -284,7 +289,7 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun snoozeRang() {
         val p = read()
         val at = p[SNOOZE_UNTIL] ?: 0L
-        if (at == 0L || at > System.currentTimeMillis() + 1000) return
+        if (at == 0L || at > clock.now() + 1000) return
         val video = p[SNOOZE_VIDEO]
         write {
             clearSnooze(it)

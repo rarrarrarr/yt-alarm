@@ -7,6 +7,12 @@ import javax.inject.Inject
 import dagger.hilt.android.testing.HiltTestApplication
 import dagger.hilt.android.testing.HiltAndroidTest
 import android.app.Application
+import android.content.Context
+import androidx.work.ListenableWorker
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.testing.TestListenableWorkerBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -27,6 +33,7 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import com.ytalarm.videos.YtDlpChannel
+import com.ytalarm.WallClock
 import com.ytalarm.hiltFor
 
 /**
@@ -99,7 +106,11 @@ class YtDlpUpdaterTest {
     private var signatureGood = true
     private val verified = mutableListOf<String>()
 
-    private fun updater() = YtDlpUpdater(app, github) { sums, _ ->
+    /** The updater's clock, which stands still unless a test moves it. */
+    private var now = System.currentTimeMillis()
+    private val clock = WallClock { now }
+
+    private fun updater() = YtDlpUpdater(app, clock, Dispatchers.IO, github) { sums, _ ->
         verified += String(sums)
         signatureGood
     }
@@ -205,6 +216,53 @@ class YtDlpUpdaterTest {
         publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
         updater().updateNow(YtDlpChannel.STABLE)
         assertNull(status().problem)
+    }
+
+    // --- the weekly check (YtDlpCheckWorker) ---
+
+    /** Runs the daily job once, as WorkManager would. */
+    private fun runDailyJob(): ListenableWorker.Result = runBlocking {
+        val updater = updater()
+        TestListenableWorkerBuilder<YtDlpCheckWorker>(app)
+            .setWorkerFactory(object : WorkerFactory() {
+                override fun createWorker(c: Context, name: String, params: WorkerParameters) =
+                    YtDlpCheckWorker(c, params, updater, clock)
+            })
+            .build()
+            .doWork()
+    }
+
+    /** A check at [now] that found nothing newer. */
+    private fun checkedNow() {
+        publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
+        updater().updateNow(YtDlpChannel.STABLE)
+        assertEquals(now, status().checkedAt)
+        github.fetched.clear()
+    }
+
+    @Test fun dailyJobChecksWhenNeverChecked() {
+        publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
+        assertEquals(ListenableWorker.Result.success(), runDailyJob())
+        assertEquals(listOf(YtDlpUpdater.apiUrl(YtDlpChannel.STABLE)), github.fetched)
+        assertEquals(now, status().checkedAt)
+    }
+
+    @Test fun dailyJobSkipsWithinAWeekOfTheLastCheck() {
+        checkedNow()
+        val checked = now
+        now += YtDlpUpdater.WEEK_MS - 1
+        assertEquals(ListenableWorker.Result.success(), runDailyJob())
+        assertEquals(emptyList<String>(), github.fetched)
+        assertEquals(checked, status().checkedAt)
+    }
+
+    @Test fun dailyJobChecksAWeekAfterTheLastCheck() {
+        checkedNow()
+        now += YtDlpUpdater.WEEK_MS
+        publish(YtDlpChannel.STABLE, NEWER)
+        assertEquals(ListenableWorker.Result.success(), runDailyJob())
+        assertEquals(NEWER, status().version)
+        assertEquals(now, status().checkedAt)
     }
 
     @Test fun appUpdateWithNewerBundledDropsTheOldInstall() {

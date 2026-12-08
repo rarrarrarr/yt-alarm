@@ -72,7 +72,7 @@ class MainViewModel @Inject constructor(
         return MainState(
             hour = savedHour.value ?: s.hour,
             minute = savedMinute.value ?: s.minute,
-            alarm = AlarmState.from(s),
+            alarm = AlarmState.from(s, clock.now()),
             problem = permissionProblem(app, scheduler),
             message = message(),
             card = CardState.from(s, entries),
@@ -178,10 +178,11 @@ class MainViewModel @Inject constructor(
     }
 }
 
-/** The alarm as the settings have it. */
+/** The alarm as the settings have it, [now] (epoch millis). [snoozedUntil] is 0 unless a snooze is still to ring. */
 data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val snoozedUntil: Long) {
     companion object {
-        fun from(s: AlarmSettings) = AlarmState(s.enabled, s.hour, s.minute, s.snoozedUntil)
+        fun from(s: AlarmSettings, now: Long) =
+            AlarmState(s.enabled, s.hour, s.minute, s.snoozedUntil.takeIf { it > now } ?: 0L)
     }
 }
 

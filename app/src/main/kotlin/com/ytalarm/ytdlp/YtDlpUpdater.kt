@@ -19,7 +19,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.yausername.youtubedl_android.YoutubeDL
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -45,7 +45,9 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+import com.ytalarm.IoDispatcher
 import com.ytalarm.Stores
+import com.ytalarm.WallClock
 import com.ytalarm.videos.YtDlpChannel
 import com.ytalarm.videos.YtDlpUpdates
 import com.ytalarm.R
@@ -79,6 +81,8 @@ data class YtDlpStatus(val version: String, val channel: String, val updatedAt: 
 @Singleton
 class YtDlpUpdater @Inject constructor(
     @ApplicationContext context: Context,
+    private val clock: WallClock,
+    @IoDispatcher private val io: CoroutineDispatcher,
     private val http: Http,
     private val signature: SignatureCheck,
 ) : YtDlpUpdates {
@@ -153,7 +157,7 @@ class YtDlpUpdater @Inject constructor(
     override suspend fun installed(): String = status.first().version
 
     // On IO: the checks fetch and read files, and the weekly check calls this from Dispatchers.Default.
-    override suspend fun update(channel: YtDlpChannel): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun update(channel: YtDlpChannel): Boolean = withContext(io) {
         updating.withLock { tryInstall(channel) }
     }
 
@@ -205,8 +209,8 @@ class YtDlpUpdater @Inject constructor(
         store.edit {
             it[VERSION] = name
             it[CHANNEL] = channel.name.lowercase()
-            it[UPDATED] = System.currentTimeMillis()
-            it[CHECKED] = System.currentTimeMillis()
+            it[UPDATED] = clock.now()
+            it[CHECKED] = clock.now()
             it.remove(PROBLEM)
         }
         return true
@@ -214,7 +218,7 @@ class YtDlpUpdater @Inject constructor(
 
     private suspend fun record(problem: String?) {
         store.edit {
-            it[CHECKED] = System.currentTimeMillis()
+            it[CHECKED] = clock.now()
             if (problem == null) it.remove(PROBLEM) else it[PROBLEM] = problem
         }
     }
@@ -246,7 +250,7 @@ class YtDlpUpdater @Inject constructor(
         )
     }.distinctUntilChanged()
         // On IO, never the collector's thread: see AlarmSettingsRepository.read for why.
-        .flowOn(Dispatchers.IO)
+        .flowOn(io)
 
     /**
      * Before the library starts: an app update may bundle a newer yt-dlp than the one installed here.
@@ -353,9 +357,10 @@ class YtDlpCheckWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val updater: YtDlpUpdater,
+    private val clock: WallClock,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (System.currentTimeMillis() - updater.status.first().checkedAt >= YtDlpUpdater.WEEK_MS) {
+        if (clock.now() - updater.status.first().checkedAt >= YtDlpUpdater.WEEK_MS) {
             updater.update(YtDlpChannel.STABLE)
         }
         return Result.success()

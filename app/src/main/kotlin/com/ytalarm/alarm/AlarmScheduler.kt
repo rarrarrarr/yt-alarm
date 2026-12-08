@@ -10,6 +10,7 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
+import com.ytalarm.WallClock
 import com.ytalarm.ui.main.MainActivity
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary
@@ -22,6 +23,7 @@ import com.ytalarm.videos.VideoRules
 @Singleton
 class AlarmScheduler @Inject constructor(
     @ApplicationContext context: Context,
+    private val clock: WallClock,
     private val settings: AlarmSettingsRepository,
     private val library: VideoLibrary,
 ) {
@@ -42,7 +44,7 @@ class AlarmScheduler @Inject constructor(
      * (when Android forgets alarms) sets it again: see [restoreSnooze].
      */
     suspend fun snooze(video: String? = null): Long {
-        val at = System.currentTimeMillis() + settings.current().snoozeMinutes * 60_000L
+        val at = clock.now() + settings.current().snoozeMinutes * 60_000L
         // The video that was ringing, so the snooze replays it rather than shuffling to another.
         settings.saveSnooze(at, video)
         setAt(at, SNOOZE)
@@ -53,7 +55,7 @@ class AlarmScheduler @Inject constructor(
     suspend fun restoreSnooze() {
         val at = settings.current().snoozedUntil
         if (at == 0L) return
-        if (at > System.currentTimeMillis()) setAt(at, SNOOZE) else settings.clearSnooze()
+        if (at > clock.now()) setAt(at, SNOOZE) else settings.clearSnooze()
     }
 
     /**
@@ -71,7 +73,7 @@ class AlarmScheduler @Inject constructor(
             }
             return false
         }
-        setAt(System.currentTimeMillis(), RESUME)
+        setAt(clock.now(), RESUME)
         return true
     }
 
@@ -98,12 +100,12 @@ class AlarmScheduler @Inject constructor(
     suspend fun scheduleNext(): Long {
         val s = settings.current()
         if (!s.enabled) return -1
-        val next = AlarmRules.nextRing(s.hour, s.minute, System.currentTimeMillis(), ZoneId.systemDefault())
+        val next = AlarmRules.nextRing(s.hour, s.minute, clock.now(), ZoneId.systemDefault())
         setAt(next, DAILY)
         return next
     }
 
-    fun testIn(seconds: Int) = setAt(System.currentTimeMillis() + seconds * 1000L, TEST)
+    fun testIn(seconds: Int) = setAt(clock.now() + seconds * 1000L, TEST)
 
     // Before Android 12 exact alarms needed no permission (and this call doesn't exist).
     fun canScheduleExact() = Build.VERSION.SDK_INT < 31 || alarmManager().canScheduleExactAlarms()

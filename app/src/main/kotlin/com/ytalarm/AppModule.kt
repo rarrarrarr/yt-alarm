@@ -33,12 +33,6 @@ fun interface WallClock {
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
-    @Provides @IoDispatcher
-    fun io(): CoroutineDispatcher = Dispatchers.IO
-
-    @Provides
-    fun clock(): WallClock = WallClock(System::currentTimeMillis)
-
     /** A new one per download job. */
     @Provides
     fun downloader(@ApplicationContext c: Context, updater: YtDlpUpdater): Downloader = YtDlpDownloader(c, updater)
@@ -51,6 +45,25 @@ object AppModule {
 
     @Provides
     fun signatureCheck(real: YtDlpUpdater.SignatureCheck.Real): YtDlpUpdater.SignatureCheck = real
+}
+
+/**
+ * The time now. A module of its own so that tests can move it (snooze expiry, the resume window, the weekly
+ * yt-dlp check): uninstall it (@UninstallModules) and bind a fake WallClock (@BindValue).
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object ClockModule {
+    @Provides
+    fun clock(): WallClock = WallClock(System::currentTimeMillis)
+}
+
+/** The IO dispatcher. A module of its own so that tests can replace just this, as [ClockModule]. */
+@Module
+@InstallIn(SingletonComponent::class)
+object DispatcherModule {
+    @Provides @IoDispatcher
+    fun io(): CoroutineDispatcher = Dispatchers.IO
 }
 
 /**

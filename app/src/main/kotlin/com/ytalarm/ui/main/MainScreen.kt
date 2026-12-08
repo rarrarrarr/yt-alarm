@@ -200,7 +200,7 @@ private fun Problem(text: String, fix: Intent, modifier: Modifier = Modifier) {
 
 /** Snoozed until when, else what the last button did, else whether the alarm is on and when. */
 private fun statusLine(a: AlarmState, message: String?): String = when {
-    a.snoozedUntil > System.currentTimeMillis() -> "Snoozed until " + DateFormat.format("HH:mm", a.snoozedUntil)
+    a.snoozedUntil != 0L -> "Snoozed until " + DateFormat.format("HH:mm", a.snoozedUntil)
     message != null -> message
     a.enabled -> "Alarm on: every day at %02d:%02d".format(a.hour, a.minute)
     else -> "Alarm off"

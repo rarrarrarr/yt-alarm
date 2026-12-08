@@ -3,7 +3,7 @@ package com.ytalarm
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,12 +31,12 @@ internal object Stores {
      */
     fun busy(c: Context): Int = busy[c.applicationContext]?.get() ?: 0
 
-    /** Runs [block], a read or write of [c]'s settings, on IO, counted in [busy]. */
-    suspend fun <T> onIo(c: Context, block: suspend () -> T): T {
+    /** Runs [block], a read or write of [c]'s settings, on [io] (the injected IoDispatcher), counted in [busy]. */
+    suspend fun <T> onIo(c: Context, io: CoroutineDispatcher, block: suspend () -> T): T {
         val count = busy.getOrPut(c.applicationContext) { AtomicInteger() }
         count.incrementAndGet()
         try {
-            return withContext(Dispatchers.IO) { block() }
+            return withContext(io) { block() }
         } finally {
             count.decrementAndGet()
         }

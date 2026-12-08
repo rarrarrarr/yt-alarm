@@ -5,6 +5,8 @@ import org.junit.Rule
 import javax.inject.Inject
 import dagger.hilt.android.testing.HiltTestApplication
 import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.UninstallModules
 import android.app.AlarmManager
 import android.app.Application
 import android.content.ComponentName
@@ -36,18 +38,26 @@ import com.ytalarm.ui.ring.RingActivity
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoLibrary
+import com.ytalarm.ClockModule
+import com.ytalarm.WallClock
 import com.ytalarm.hiltFor
 import com.ytalarm.editSaved
 import com.ytalarm.saved
 import com.ytalarm.awaitAppWork
 import com.ytalarm.now
 
-/** Scheduling against Robolectric's AlarmManager, and the receivers that keep the alarm set. */
+/**
+ * Scheduling against Robolectric's AlarmManager, and the receivers that keep the alarm set. The app's clock is
+ * [now], which stands still unless a test moves it, so times are checked exactly.
+ */
 @HiltAndroidTest
 @Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
+@UninstallModules(ClockModule::class)
 class SchedulingTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
+    private var now = System.currentTimeMillis()
+    @BindValue val clock = WallClock { now }
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var library: VideoLibrary
@@ -62,12 +72,19 @@ class SchedulingTest {
     @After fun restoreZone() = TimeZone.setDefault(zone)
 
     private fun expected(hour: Int, minute: Int) =
-        AlarmRules.nextRing(hour, minute, System.currentTimeMillis(), ZoneId.systemDefault())
+        AlarmRules.nextRing(hour, minute, now, ZoneId.systemDefault())
 
     /** The receiver the scheduled alarm will fire. */
     @Suppress("DEPRECATION") // the operation field has no getter replacement in Robolectric 4.18
     private fun firedReceiver() =
         shadowOf(shadowOf(am).peekNextScheduledAlarm()!!.operation).savedIntent.component!!.className
+
+    /**
+     * Forgets every alarm, as Android does on a reboot or when one fires. Not scheduledAlarms.clear(): that
+     * list is a copy.
+     */
+    @Suppress("DEPRECATION") // as firedReceiver
+    private fun forgetAlarms() = shadowOf(am).scheduledAlarms.forEach { it.operation?.let(am::cancel) }
 
     @Test fun enableSetsAlarmClock() {
         val next = runBlocking { scheduler.enable(6, 45) }
@@ -92,18 +109,15 @@ class SchedulingTest {
 
     @Test fun testAlarmDoesNotReplaceDaily() {
         val daily = runBlocking { scheduler.enable(6, 45) }
-        val before = System.currentTimeMillis() // the wall clock keeps running in Robolectric
         scheduler.testIn(10)
-        val after = System.currentTimeMillis()
         val times = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }
-        assertEquals(2, times.size)
-        assertTrue(daily in times)
-        assertTrue(times.any { it in before + 10_000..after + 10_000 })
+        assertEquals(setOf(daily, now + 10_000), times.toSet())
     }
 
     @Test fun ringSchedulesTomorrowAndStartsService() {
         runBlocking { scheduler.enable(6, 45) }
-        shadowOf(am).scheduledAlarms.clear() // it has fired
+        forgetAlarms() // it has fired
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
         AlarmReceiver().onReceive(app, Intent())
         awaitAppWork()
         assertNotNull(shadowOf(am).peekNextScheduledAlarm())
@@ -211,9 +225,8 @@ class SchedulingTest {
         assertEquals(8, settings.now().snoozeMinutes)
         runBlocking { settings.setSnoozeMinutes(12) }
         assertEquals(12, settings.now().snoozeMinutes)
-        val before = System.currentTimeMillis()
         val at = runBlocking { scheduler.snooze() }
-        assertTrue(at in before + 12 * 60_000..System.currentTimeMillis() + 12 * 60_000)
+        assertEquals(now + 12 * 60_000, at)
         assertEquals(at, am.nextAlarmClock!!.triggerTime)
         assertEquals(AlarmReceiver::class.java.name, firedReceiver())
     }
@@ -227,18 +240,32 @@ class SchedulingTest {
 
     @Test fun bootRestoresSnooze() {
         val at = runBlocking { scheduler.snooze() }
-        shadowOf(am).scheduledAlarms.clear() // the reboot forgot it
-        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
-        awaitAppWork()
+        reboot()
         assertEquals(at, am.nextAlarmClock!!.triggerTime)
     }
 
-    @Test fun bootForgetsSnoozeWhoseTimePassed() {
-        settings.editSaved { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() - 60_000 }
+    /** A reboot, after which Android has forgotten every alarm. */
+    private fun reboot() {
+        forgetAlarms()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
         BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         awaitAppWork()
+    }
+
+    @Test fun bootForgetsSnoozeWhoseTimePassed() {
+        val at = runBlocking { scheduler.snooze() }
+        now = at + 60_000
+        reboot()
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertEquals(0L, settings.now().snoozedUntil)
+    }
+
+    @Test fun bootRestoresSnoozeDueInAMillisecond() {
+        val at = runBlocking { scheduler.snooze() }
+        now = at - 1
+        reboot()
+        assertEquals(at, am.nextAlarmClock!!.triggerTime)
+        assertEquals(at, settings.now().snoozedUntil)
     }
 
     /** Rings as the alarm firing does: AlarmReceiver starts the service (which Robolectric only records). */
@@ -254,7 +281,7 @@ class SchedulingTest {
 
     /** The service forgets the snooze that's ringing as it starts, before it chooses the video. */
     @Test fun snoozeRingingForgetsIt() {
-        settings.editSaved { it[longPreferencesKey("snooze_until")] = System.currentTimeMillis() }
+        settings.editSaved { it[longPreferencesKey("snooze_until")] = now }
         ring()
         assertEquals(0L, settings.now().snoozedUntil)
     }
@@ -285,7 +312,7 @@ class SchedulingTest {
      * Returns when it began.
      */
     private fun cutOffRing(ago: Long, video: String = "cccccccccc1"): Long {
-        val since = System.currentTimeMillis() - ago
+        val since = now - ago
         settings.editSaved {
             it[ringingSince] = since
             it[ringingVideo] = video
@@ -293,9 +320,7 @@ class SchedulingTest {
         return since
     }
 
-    /** [time] is now, give or take the few milliseconds Robolectric's clock moves during a test. */
-    private fun assertNow(time: Long?) =
-        assertTrue("$time isn't now", time != null && Math.abs(System.currentTimeMillis() - time) < 2_000)
+    private fun assertNow(time: Long?) = assertEquals(now, time)
 
     @Test fun ringingRecordsItAndStopForgetsIt() {
         ring()
@@ -333,13 +358,27 @@ class SchedulingTest {
         assertNow(am.nextAlarmClock!!.triggerTime)
     }
 
-    @Test fun ringCutOffLongAgoIsForgotten() {
-        cutOffRing(ago = AlarmRules.RESUME_MS)
-        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+    /** The process ends while ringing; the app starts again after [later] (an app update). */
+    private fun cutOffAndRestartAfter(later: Long) {
+        cutOffRing(ago = 0)
+        now += later
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         awaitAppWork()
+    }
+
+    @Test fun ringCutOffJustUnderAnHourAgoRingsAgain() {
+        cutOffAndRestartAfter(AlarmRules.RESUME_MS - 1)
+        assertNow(am.nextAlarmClock!!.triggerTime)
+        ring()
+        assertEquals("cccccccccc1", AlarmService.instance!!.ringingVideo)
+    }
+
+    @Test fun ringCutOffAnHourAgoIsForgotten() {
+        cutOffAndRestartAfter(AlarmRules.RESUME_MS)
         assertNull(shadowOf(am).peekNextScheduledAlarm())
         assertNull(settings.saved()[ringingSince])
     }
+
 
     @Test fun timeChangeWhileRingingDoesNotRingAgain() {
         ring()
