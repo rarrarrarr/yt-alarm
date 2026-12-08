@@ -241,3 +241,9 @@ web management, several devices ringing one alarm, a stop two devices confirm, p
   still cancels the banner itself until step 4 moves it into `Ringing`. Checks: unit tests (304), lint and the
   release build pass. Lint crashed once when run in the same Gradle call as the tests (the stale-build-files bug);
   after `gradlew clean`, run separately, it passed.
+- Step 2 done 2026-12-08: `WalkToStop`, a `@Singleton` that `start(settings, ringStartedAt, onChange)` sets up
+  afresh for each ring; it owns the sensors, the count and the escape's timer (which had been on the service's
+  handler). The service keeps `stepsLeft`, `stopAllowed` and `snoozeAllowed` as one-line reads of it until step 4.
+  Not built: the `StepSensors` module. No test needs it (Robolectric's shadow accelerometer still drives
+  `walkToStopCountsAccelerometerSteps`), so it waits for a test that does. Checks: unit tests (304), lint, release
+  build. `AlarmService.kt` is 525 lines (671 before step 1).

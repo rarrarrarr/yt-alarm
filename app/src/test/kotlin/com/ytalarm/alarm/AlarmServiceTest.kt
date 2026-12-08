@@ -60,6 +60,7 @@ class AlarmServiceTest {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var ringNotifications: RingNotifications
+    @Inject lateinit var walk: WalkToStop
     // Finds the ring screen's Compose buttons, in whichever activity shows them.
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -418,11 +419,11 @@ class AlarmServiceTest {
         button("Walk 3 more steps").assertIsNotEnabled().performClick()
         assertSame(s, AlarmService.instance)
         // Each step shows at once (AlarmService.ring), with no time passing.
-        s.stepTaken()
-        s.stepTaken()
+        walk.stepTaken()
+        walk.stepTaken()
         compose.waitForIdle()
         button("Walk 1 more step").assertIsNotEnabled()
-        s.stepTaken()
+        walk.stepTaken()
         compose.waitForIdle()
         button("STOP").assertIsEnabled().performClick()
         assertNull(AlarmService.instance)
@@ -459,8 +460,8 @@ class AlarmServiceTest {
         s.onStartCommand(Intent(app, AlarmService::class.java).setAction("com.ytalarm.SNOOZE"), 0, 2)
         assertSame(s, AlarmService.instance)
         assertEquals(0L, settings.now().snoozedUntil)
-        s.stepTaken()
-        s.stepTaken()
+        walk.stepTaken()
+        walk.stepTaken()
         pass(1)
         button("Snooze 8 min").assertIsEnabled().performClick()
         awaitAppWork() // saving the snooze, then stopping

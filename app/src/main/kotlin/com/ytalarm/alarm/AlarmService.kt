@@ -7,12 +7,7 @@ import android.content.Context
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -53,6 +48,7 @@ class AlarmService : Service() {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var players: PlayerMaker
     @Inject lateinit var notifications: RingNotifications
+    @Inject lateinit var walk: WalkToStop
 
     private val handler = Handler(Looper.getMainLooper())
     // Created when the alarm begins, from the sounds set at that moment.
@@ -68,12 +64,6 @@ class AlarmService : Service() {
     private var raisedAgain = false
     private var startedAt = 0L
     private var stopped = false
-    // Walk to stop: the steps needed (0 when it's off, set when the alarm begins) and walked so far.
-    private var stepsNeeded = 0
-    private var stepsTaken = 0
-    private var snoozeNeedsSteps = false
-    private var walkEscape = false
-    private var accelSteps: AccelSteps? = null
     // The saved video, playing from when the alarm begins; null when there's none and the WebView streams it.
     private var player: VideoPlayback? = null
     /** The video this alarm plays (AlarmSettingsRepository.startRing): saved, or streamed in the ring screen. Set once [ready]. */
@@ -182,16 +172,7 @@ class AlarmService : Service() {
     }
 
     private fun ready(s: AlarmSettings, video: String) {
-        if (s.walkToStop) {
-            stepsNeeded = s.walkSteps
-            stepsTaken = 0
-            snoozeNeedsSteps = s.walkToSnooze
-            walkEscape = s.walkEscape
-            // With no sensor to count them, steps could never be walked: don't ask for any.
-            if (!countSteps()) stepsNeeded = 0
-            // "Unlock without walking": STOP turns on after a while with no step to announce it.
-            if (walkEscape && stepsNeeded > 0) handler.postDelayed(::publish, AlarmRules.WALK_ESCAPE_MS)
-        }
+        walk.start(s, startedAt) { publish() }
         ringingVideo = video
         // With "Save videos on the phone" off, it streams as it did before saved videos.
         val files = if (s.saveVideos) VideoFiles.find(this, video) else null
@@ -288,7 +269,7 @@ class AlarmService : Service() {
         stopTone()
         player?.release()
         player = null
-        getSystemService(SensorManager::class.java)?.unregisterListener(stepListener)
+        walk.stop()
         val am = getSystemService(AudioManager::class.java)
         focus?.let { am.abandonAudioFocusRequest(it) }
         focus = null
@@ -307,51 +288,14 @@ class AlarmService : Service() {
         super.onDestroy()
     }
 
-    /** Steps still to walk before STOP works; 0 when walk to stop is off. */
-    val stepsLeft get() = AlarmRules.stepsLeft(stepsNeeded, stepsTaken, SystemClock.elapsedRealtime() - startedAt, walkEscape)
+    /** Steps still to walk before STOP works; 0 when walk to stop is off (WalkToStop). */
+    val stepsLeft get() = walk.stepsLeft
 
     /** Whether STOP works yet: once [ready], with no steps left. */
     val stopAllowed get() = ready && stepsLeft == 0
 
     /** Whether Snooze works yet: once [ready], unless "Snooze needs walking too" is on and steps are left. */
-    val snoozeAllowed get() = ready && (!snoozeNeedsSteps || stepsLeft == 0)
-
-    /**
-     * Counts steps while ringing, here rather than on the ring screen so that walking with the screen
-     * off counts too (a foreground service gets sensor readings). The step detector is the accurate
-     * way, but needs a sensor some phones lack and the "Physical activity" permission; otherwise
-     * steps are counted from the accelerometer (AccelSteps). Returns false if neither could be used.
-     */
-    private fun countSteps(): Boolean {
-        val sm = getSystemService(SensorManager::class.java) ?: return false
-        val allowed = checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-        val detector = if (allowed) sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) else null
-        if (detector != null && sm.registerListener(stepListener, detector, SensorManager.SENSOR_DELAY_FASTEST)) return true
-        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
-        accelSteps = AccelSteps()
-        return sm.registerListener(stepListener, accel, SensorManager.SENSOR_DELAY_GAME)
-    }
-
-    private val stepListener = object : SensorEventListener {
-        override fun onSensorChanged(e: SensorEvent) {
-            when (e.sensor.type) {
-                Sensor.TYPE_STEP_DETECTOR -> stepTaken()
-                Sensor.TYPE_ACCELEROMETER -> {
-                    val (x, y, z) = e.values
-                    val magnitude = Math.sqrt((x * x + y * y + z * z).toDouble())
-                    if (accelSteps?.add(e.timestamp / 1_000_000, magnitude) == true) stepTaken()
-                }
-            }
-        }
-
-        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
-    }
-
-    /** A step walked (from the sensor; tests call it too). */
-    internal fun stepTaken() {
-        stepsTaken++
-        publish()
-    }
+    val snoozeAllowed get() = ready && (!walk.snoozeNeedsSteps || stepsLeft == 0)
 
     private fun mediaMuted(): Boolean {
         val am = getSystemService(AudioManager::class.java)
