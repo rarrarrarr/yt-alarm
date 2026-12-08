@@ -26,6 +26,8 @@ import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.alarm.AlarmService
 import com.ytalarm.alarm.Ringing
+import com.ytalarm.videos.VideoLibrary
+import com.ytalarm.videos.VideoRules
 
 /**
  * Shows the video and the buttons. The alarm itself (tone, stall check, volume, a saved video's player)
@@ -39,6 +41,7 @@ import com.ytalarm.alarm.Ringing
 class RingActivity : ComponentActivity() {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var ringing: Ringing
+    @Inject lateinit var library: VideoLibrary
     // This screen's token for its reports to Ringing; null if it closed at once.
     private var token: Any? = null
     private var web: WebView? = null
@@ -113,7 +116,7 @@ class RingActivity : ComponentActivity() {
                 addJavascriptInterface(Bridge(), "Alarm")
                 setBackgroundColor(Color.BLACK)
                 // An https base URL gives the embed an origin/Referer; YouTube refuses embeds without one (error 153).
-                loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId, play = !hidden), "text/html", "utf-8", null)
+                loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId, VideoRules.startOf(library.get(videoId)), play = !hidden), "text/html", "utf-8", null)
             }
         } catch (_: Exception) {
             ringing.videoFailed()
@@ -162,8 +165,11 @@ class RingActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** The page that streams video [id]; [play]: whether the screen is showing, for window.wantPlay. */
-    private fun playerHtml(id: String, play: Boolean) = """
+    /**
+     * The page that streams video [id] from [start] seconds, and back there each time it ends; [play]: whether the
+     * screen is showing, for window.wantPlay.
+     */
+    private fun playerHtml(id: String, start: Int, play: Boolean) = """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html,body{margin:0;height:100%;background:#000}#p{width:100%;height:100%}</style>
@@ -175,9 +181,12 @@ class RingActivity : ComponentActivity() {
           function onYouTubeIframeAPIReady() {
             window.player = new YT.Player('p', {
               videoId: '$id',
-              playerVars: { autoplay: 1, playsinline: 1, loop: 1, playlist: '$id', origin: 'https://github.com' },
+              // No loop: 1 (with playlist: id): it would loop back to 0:00. onStateChange loops it to the start.
+              playerVars: { autoplay: 1, playsinline: 1, start: $start, origin: 'https://github.com' },
               events: {
                 onReady: function (e) { e.target.unMute(); e.target.setVolume(100); e.target.playVideo(); },
+                // 0: ended. Back to the start and on.
+                onStateChange: function (e) { if (e.data == 0) { e.target.seekTo($start, true); e.target.playVideo(); } },
                 onError: function () { Alarm.failed(); }
               }
             });
@@ -189,6 +198,8 @@ class RingActivity : ComponentActivity() {
               // the video stayed paused), so keep asking while it's paused, cued or not started.
               var s = player.getPlayerState();
               if (window.wantPlay && (s == -1 || s == 2 || s == 5)) player.playVideo();
+              // Ended and onStateChange's loop didn't take: loop it from here.
+              if (s == 0) { player.seekTo($start, true); player.playVideo(); }
               Alarm.position(player.getPlayerState(), player.getCurrentTime(), player.isMuted(), player.getVolume());
             }, 1000);
           }

@@ -105,4 +105,13 @@ class VideoRulesTest {
         assertFalse(VideoRules.canLeaveShuffle("a", listOf("a"), emptySet()))
         assertTrue("not saved, so not in it", VideoRules.canLeaveShuffle("z", listOf("a"), emptySet()))
     }
+
+    @Test fun startOf() {
+        val e = VideoLibrary.Entry("aaaaaaaaaaa", lengthSeconds = 200)
+        assertEquals(0, VideoRules.startOf(null))
+        assertEquals(0, VideoRules.startOf(e))
+        assertEquals(57, VideoRules.startOf(e.copy(startSeconds = 57)))
+        assertEquals("past the end", 0, VideoRules.startOf(e.copy(startSeconds = 200)))
+        assertEquals("length not known yet", 500, VideoRules.startOf(e.copy(startSeconds = 500, lengthSeconds = null)))
+    }
 }

@@ -17,6 +17,8 @@ import android.provider.Settings
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoFiles
+import com.ytalarm.videos.VideoLibrary
+import com.ytalarm.videos.VideoRules
 import com.ytalarm.videos.VideoPlayback
 import com.ytalarm.videos.PlayerMaker
 import com.ytalarm.AppWork
@@ -38,6 +40,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var players: PlayerMaker
+    @Inject lateinit var library: VideoLibrary
     @Inject lateinit var notifications: RingNotifications
     @Inject lateinit var walk: WalkToStop
     @Inject lateinit var tone: AlarmTone
@@ -168,7 +171,7 @@ class AlarmService : Service(), RingControl {
         val files = if (s.saveVideos) VideoFiles.find(this, video) else null
         player = files?.let { files ->
             try {
-                players.make(this, files) {
+                players.make(this, files, VideoRules.startOf(library.get(video))) {
                     playerFailed = true
                     check()
                 }

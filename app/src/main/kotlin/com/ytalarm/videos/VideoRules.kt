@@ -17,6 +17,27 @@ object VideoRules {
     }
 
     /**
+     * Where a link says to start, in seconds: its `t=` (or `start=`), as YouTube writes it: `57`, `57s`, `1m30s`,
+     * `1h2m3s`. Null when it has none, or says 0.
+     */
+    fun parseStartSeconds(input: String): Int? {
+        val t = Regex("""[?&#](?:t|start)=([0-9hms]+)""").find(input.trim())?.groupValues?.get(1) ?: return null
+        val m = Regex("""^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$""").find(t) ?: return null
+        fun part(i: Int) = m.groupValues[i].toLongOrNull() ?: 0L
+        val seconds = part(1) * 3600 + part(2) * 60 + part(3)
+        return seconds.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+    }
+
+    /**
+     * Where the alarm starts video [e], in seconds: its start, unless that's at or past its end (when its length is
+     * known), where there'd be nothing to play. 0 for the beginning.
+     */
+    fun startOf(e: VideoLibrary.Entry?): Int {
+        val start = e?.startSeconds ?: return 0
+        return if (e.lengthSeconds != null && start >= e.lengthSeconds) 0 else start
+    }
+
+    /**
      * Which saved video to wake to, from [saved] (the ids that can play now). Null when none of them
      * should: the alarm then streams [selected] instead.
      * - Shuffle off: [selected], if it's saved.

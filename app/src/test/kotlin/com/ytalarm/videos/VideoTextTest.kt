@@ -32,6 +32,14 @@ class VideoTextTest {
         assertEquals("Waiting to save", VideoText.state(Entry("abc"), saving = true, progress = null))
     }
 
+    @Test fun startTimeShows() {
+        val late = full.copy(startSeconds = 57)
+        assertEquals("Birds · 3:42 · starts at 0:57", VideoText.byline(late))
+        assertEquals("3:42 · 45 MB · starts at 0:57", VideoText.state(late, saving = true))
+        assertEquals("Streams from YouTube · starts at 0:57", VideoText.state(Entry("abc", startSeconds = 57), saving = false))
+        assertEquals("past the end: not shown", "Birds · 3:42", VideoText.byline(full.copy(startSeconds = 300)))
+    }
+
     @Test fun durations() {
         assertEquals("0:05", VideoText.duration(5))
         assertEquals("3:42", VideoText.duration(222))

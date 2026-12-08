@@ -44,6 +44,8 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         val quality: Int? = null,
         val state: State = State.SAVING,
         val error: String? = null,
+        /** Where the alarm starts it, in seconds, from the `t=` of the link it was added with; null: from the beginning. */
+        val startSeconds: Int? = null,
     )
 
     private val version = MutableStateFlow(0L)
@@ -81,10 +83,24 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         write(list + Entry(id))
     }
 
-    /** Replaces the entry with the same id (for the downloader to record its progress). */
+    /**
+     * Video [id] starts at [seconds] (null: from the beginning). Each link pasted sets it, so pasting the same video
+     * again with another `t=`, or none, changes where it starts.
+     */
+    @Synchronized
+    fun setStart(id: String, seconds: Int?) {
+        val list = all()
+        if (list.none { it.id == id && it.startSeconds != seconds }) return
+        write(list.map { if (it.id == id) it.copy(startSeconds = seconds) else it })
+    }
+
+    /**
+     * Replaces the entry with the same id (for the downloader to record its progress). Its start stays as the list
+     * has it: the downloader's copy of the entry can be minutes old, from before a link changed it ([setStart]).
+     */
     @Synchronized
     fun update(entry: Entry) {
-        write(all().map { if (it.id == entry.id) entry else it })
+        write(all().map { if (it.id == entry.id) entry.copy(startSeconds = it.startSeconds) else it })
     }
 
     /** Takes video [id] out of the list and deletes its files. Callers check VideoRules.canDelete first. */
@@ -155,6 +171,7 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         .putOpt("quality", e.quality)
         .put("state", e.state.name.lowercase())
         .putOpt("error", e.error)
+        .putOpt("start", e.startSeconds)
 
     private fun fromJson(o: JSONObject) = Entry(
         id = o.getString("id"),
@@ -169,6 +186,7 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         quality = if (o.has("quality")) o.getInt("quality") else null,
         state = State.entries.find { it.name.equals(o.optString("state"), ignoreCase = true) } ?: State.SAVING,
         error = o.optStringOrNull("error"),
+        startSeconds = if (o.has("start")) o.getInt("start") else null,
     )
 
     private fun JSONObject.optStringOrNull(key: String) = if (has(key) && !isNull(key)) getString(key) else null

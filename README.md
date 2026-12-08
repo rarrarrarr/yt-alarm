@@ -24,6 +24,8 @@ Until a video is saved, the alarm streams it. The card on the main screen shows 
 
 You can save several videos. **Change** opens the list: paste a link and tap **Add**, then pick the wake-up video. With **Shuffle** on, the alarm picks a different saved video each time, never the one it played last (unless only one is in the shuffle). Uncheck videos to leave them out; newly saved ones join automatically, and one always has to stay in.
 
+A link with a start time, such as YouTube's **Share › Start at** (`...&t=57s`), makes the alarm play that video from there, and loop back to there rather than to the beginning; the list shows "starts at 0:57". Pasting the same video again with another start time, or none, changes it.
+
 **Settings > Offline video:**
 
 - **Save videos on the phone:** turn it off and the alarm streams the wake-up video as before; downloads stop, shuffle is off, and saved files are kept.

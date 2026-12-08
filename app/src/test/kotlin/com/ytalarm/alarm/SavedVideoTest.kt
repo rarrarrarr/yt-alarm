@@ -31,6 +31,7 @@ import java.io.File
 import java.time.Duration
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoFiles
+import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoPlayback
 import com.ytalarm.videos.VideoPlayer
 import com.ytalarm.videos.PlayerMaker
@@ -53,10 +54,11 @@ class SavedVideoTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     // Makes the saved video's player, through AlarmService's PlayerMaker: the real one, unless a test sets a fake
     // (Robolectric can't decode video).
-    private var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
-    @BindValue val players = PlayerMaker { c, files, onError -> makePlayer(c, files, onError) }
+    private var makePlayer: (Context, VideoFiles.Files, Int, () -> Unit) -> VideoPlayback = ::VideoPlayer
+    @BindValue val players = PlayerMaker { c, files, start, onError -> makePlayer(c, files, start, onError) }
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var ringing: Ringing
+    @Inject lateinit var library: VideoLibrary
     private val app: Application = RuntimeEnvironment.getApplication()
     private val fakes = mutableListOf<FakePlayback>()
 
@@ -88,8 +90,12 @@ class SavedVideoTest {
         return File(dir, VideoFiles.VIDEO).apply { writeBytes(ByteArray(videoBytes)) }
     }
 
+    // Where the last player made was told to start.
+    private var madeStart: Int? = null
+
     private fun useFakePlayer() {
-        makePlayer = { _: Context, _: VideoFiles.Files, onError: () -> Unit ->
+        makePlayer = { _: Context, _: VideoFiles.Files, start: Int, onError: () -> Unit ->
+            madeStart = start
             FakePlayback(onError).also { fakes += it }
         }
     }
@@ -134,6 +140,21 @@ class SavedVideoTest {
         assertFalse(s.tonePlaying)
     }
 
+    @Test fun savedVideoStartsAtItsStart() {
+        save()
+        library.setStart(settings.now().wakeVideo, 57)
+        useFakePlayer()
+        ring()
+        assertEquals(57, madeStart)
+    }
+
+    @Test fun savedVideoWithoutStartStartsAtTheBeginning() {
+        save()
+        useFakePlayer()
+        ring()
+        assertEquals(0, madeStart)
+    }
+
     @Test fun savedVideoStallsThenRecovers() {
         save()
         useFakePlayer()
@@ -158,7 +179,7 @@ class SavedVideoTest {
 
     @Test fun playerThatCantBeMadeLeavesTheWebView() {
         save()
-        makePlayer = { _: Context, _: VideoFiles.Files, _: () -> Unit -> throw IllegalStateException() }
+        makePlayer = { _: Context, _: VideoFiles.Files, _: Int, _: () -> Unit -> throw IllegalStateException() }
         val s = ring()
         assertNull(s.videoPlayer)
     }

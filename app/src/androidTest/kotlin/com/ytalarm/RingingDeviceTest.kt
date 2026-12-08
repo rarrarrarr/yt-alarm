@@ -3,6 +3,13 @@ package com.ytalarm
 import android.app.AlarmManager
 import android.content.Intent
 import android.media.AudioManager
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -16,6 +23,7 @@ import org.junit.runner.RunWith
 import java.time.ZoneId
 import java.util.regex.Pattern
 import com.ytalarm.alarm.AlarmRules
+import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.ui.main.MainActivity
 import com.ytalarm.ui.ring.RingActivity
 
@@ -44,12 +52,50 @@ class RingingDeviceTest : DeviceTest() {
 
     private fun ringCardInRecents() = cardInRecents(RingActivity::class.java)
 
+    /** Runs [script] in the ring screen's streaming page and returns its result, as JSON. */
+    private fun js(script: String): String {
+        val done = CountDownLatch(1)
+        var result = ""
+        onMain {
+            val screen = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .single { it is RingActivity }
+            fun find(v: View): WebView? = v as? WebView ?: (v as? ViewGroup)?.let { g ->
+                (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) }
+            }
+            find(screen.window.decorView)!!.evaluateJavascript(script) { result = it; done.countDown() }
+        }
+        assertTrue("the page didn't answer", done.await(10, TimeUnit.SECONDS))
+        return result
+    }
+
+    private val videoTime get() = onMain { alarmRing.videoTime }
+
     // --- tests ---
 
     @Test fun alarmOpensRingScreenAndVideoPlays() {
         ring()
         waitUntil("video playing", 45_000) { videoAdvances() }
         assertTrue("tone still on while the video plays", !tonePlaying)
+    }
+
+    // A link with t=30s: it plays from 0:30, and at its end goes back to 0:30, not 0:00.
+    @Test fun streamedVideoStartsAtItsStartAndLoopsBackThere() {
+        val start = 30
+        library.setStart(AlarmSettings.DEFAULT_VIDEO, start)
+        try {
+            ring()
+            waitUntil("video playing", 45_000) { videoAdvances() }
+            assertTrue("playing at ${videoTime} s, before its start", videoTime >= start)
+            val length = js("player.getDuration()").toDouble()
+            assertTrue("the video is only $length s long", length > start + 20)
+            // Near its end, then wait for it to come round.
+            js("player.seekTo(${length - 4}, true)")
+            waitUntil("near the end", 10_000) { videoTime > length - 6 }
+            waitUntil("back at its start", 30_000) { videoTime in start.toDouble()..start + 10.0 }
+            assertTrue("tone on while the video plays", !tonePlaying)
+        } finally {
+            library.setStart(AlarmSettings.DEFAULT_VIDEO, null)
+        }
     }
 
     // Seen on the emulator before the fix: back from Home the video stayed paused.

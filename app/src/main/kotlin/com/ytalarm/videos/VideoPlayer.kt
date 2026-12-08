@@ -11,6 +11,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ClippingMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
@@ -19,7 +21,7 @@ import java.io.File
 interface VideoPlayback {
     val isPlaying: Boolean
 
-    /** The position in seconds. It goes back to 0 each time the video loops. */
+    /** The position in seconds, in the whole video. It goes back to where the video starts each time it loops. */
     val position: Double
 
     /** The player for the ring screen to show the picture of; null if there's no picture. */
@@ -28,20 +30,24 @@ interface VideoPlayback {
     fun release()
 }
 
-/** Makes a saved video's player (AlarmService), calling [onError] if it fails while playing. */
+/**
+ * Makes a saved video's player (AlarmService), starting at [startSeconds] (and back there each loop), calling
+ * [onError] if it fails while playing.
+ */
 fun interface PlayerMaker {
-    fun make(c: Context, files: VideoFiles.Files, onError: () -> Unit): VideoPlayback
+    fun make(c: Context, files: VideoFiles.Files, startSeconds: Int, onError: () -> Unit): VideoPlayback
 }
 
 /**
- * Plays a saved video, looping, from the moment the alarm begins. It lives in AlarmService, so its sound
+ * Plays a saved video, looping, from the moment the alarm begins. With a [startSeconds] it plays from there, and
+ * loops back to there rather than to the beginning: both files are clipped to start there, not just seeked. It lives in AlarmService, so its sound
  * keeps going whatever happens to the ring screen, which only shows its picture.
  *
  * The sound plays as an alarm (USAGE_ALARM), not as media: at the alarm volume the service raises, through
  * the speaker even with headphones connected, and when Do Not Disturb lets alarms through.
  */
 @OptIn(UnstableApi::class)
-class VideoPlayer(c: Context, files: VideoFiles.Files, onError: () -> Unit) : VideoPlayback {
+class VideoPlayer(c: Context, files: VideoFiles.Files, private val startSeconds: Int, onError: () -> Unit) : VideoPlayback {
     private val exo: ExoPlayer = ExoPlayer.Builder(c)
         // The service already holds audio focus as an alarm; the player asking for its own would take it back.
         .setAudioAttributes(
@@ -54,7 +60,10 @@ class VideoPlayer(c: Context, files: VideoFiles.Files, onError: () -> Unit) : Vi
 
     init {
         val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(c))
-        fun source(f: File) = factory.createMediaSource(MediaItem.fromUri(Uri.fromFile(f)))
+        fun source(f: File): MediaSource {
+            val whole = factory.createMediaSource(MediaItem.fromUri(Uri.fromFile(f)))
+            return if (startSeconds > 0) ClippingMediaSource.Builder(whole).setStartPositionMs(startSeconds * 1000L).build() else whole
+        }
         val video = source(files.video)
         exo.setMediaSource(files.audio?.let { MergingMediaSource(video, source(it)) } ?: video)
         exo.repeatMode = Player.REPEAT_MODE_ONE
@@ -66,7 +75,7 @@ class VideoPlayer(c: Context, files: VideoFiles.Files, onError: () -> Unit) : Vi
     }
 
     override val isPlaying get() = exo.isPlaying
-    override val position get() = exo.currentPosition / 1000.0
+    override val position get() = startSeconds + exo.currentPosition / 1000.0
     override val view: Player get() = exo
 
     /** Can take a moment, and if it takes too long ExoPlayer reports it as an error (onError). */

@@ -136,13 +136,16 @@ class MainViewModel @Inject constructor(
 
     /**
      * Adds the video [link] points to: with shuffle on it joins the shuffle once saved; otherwise it's the new
-     * wake-up video. False if [link] isn't a YouTube link.
+     * wake-up video. It starts where the link's `t=` says, or from the beginning without one. False if [link] isn't
+     * a YouTube link.
      */
     fun addVideo(link: String): Boolean {
         val id = VideoRules.parseVideoId(link) ?: return false
+        val start = VideoRules.parseStartSeconds(link)
         viewModelScope.launch {
             val s = settings.current()
             if (s.saveVideos && s.shuffle) library.add(id) else settings.setVideo(id)
+            library.setStart(id, start)
             downloads.queueAll()
         }
         return true

@@ -49,8 +49,8 @@ class VideoLibraryTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     // Makes the saved video's player, through AlarmService's PlayerMaker: the real one, unless a test sets a fake
     // (Robolectric can't decode video).
-    private var makePlayer: (Context, VideoFiles.Files, () -> Unit) -> VideoPlayback = ::VideoPlayer
-    @BindValue val players = PlayerMaker { c, files, onError -> makePlayer(c, files, onError) }
+    private var makePlayer: (Context, VideoFiles.Files, Int, () -> Unit) -> VideoPlayback = ::VideoPlayer
+    @BindValue val players = PlayerMaker { c, files, start, onError -> makePlayer(c, files, start, onError) }
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var ringing: Ringing
@@ -80,10 +80,31 @@ class VideoLibraryTest {
         library.add("aaaaaaaaaaa")
         val e = VideoLibrary.Entry(
             id = "aaaaaaaaaaa", title = "Morning", channel = "Someone", lengthSeconds = 185,
-            quality = 720, state = State.FAILED, error = "HTTP Error 403: Forbidden",
+            quality = 720, state = State.FAILED, error = "HTTP Error 403: Forbidden", startSeconds = 57,
         )
+        library.setStart("aaaaaaaaaaa", 57)
         library.update(e)
         assertEquals(e, library.get("aaaaaaaaaaa"))
+    }
+
+    @Test fun setStartChangesOrClearsIt() {
+        library.add("aaaaaaaaaaa")
+        assertNull(library.get("aaaaaaaaaaa")!!.startSeconds)
+        library.setStart("aaaaaaaaaaa", 57)
+        assertEquals(57, library.get("aaaaaaaaaaa")!!.startSeconds)
+        library.setStart("aaaaaaaaaaa", null)
+        assertNull(library.get("aaaaaaaaaaa")!!.startSeconds)
+        library.setStart("bbbbbbbbbbb", 30) // not in the list: nothing happens
+        assertEquals(listOf("aaaaaaaaaaa"), ids())
+    }
+
+    @Test fun downloaderUpdateKeepsTheStart() {
+        library.add("aaaaaaaaaaa")
+        val old = library.get("aaaaaaaaaaa")!!
+        library.setStart("aaaaaaaaaaa", 57)
+        library.update(old.copy(title = "Morning"))
+        assertEquals(57, library.get("aaaaaaaaaaa")!!.startSeconds)
+        assertEquals("Morning", library.get("aaaaaaaaaaa")!!.title)
     }
 
     @Test fun addKeepsOrderAndSkipsDuplicates() {
@@ -190,7 +211,7 @@ class VideoLibraryTest {
         threeSaved()
         runBlocking { settings.setShuffle(true) }
         // Robolectric can't decode video: a player that does nothing.
-        makePlayer = { _, _, _ ->
+        makePlayer = { _, _, _, _ ->
             object : VideoPlayback {
                 override val isPlaying = true
                 override val position = 0.0
@@ -261,7 +282,7 @@ class VideoLibraryTest {
         threeSaved()
         runBlocking { settings.setSaveVideos(false) }
         var made = 0
-        makePlayer = { _, _, _ ->
+        makePlayer = { _, _, _, _ ->
             made++
             object : VideoPlayback {
                 override val isPlaying = true

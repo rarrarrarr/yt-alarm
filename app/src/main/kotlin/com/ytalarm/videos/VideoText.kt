@@ -5,14 +5,21 @@ object VideoText {
     /** The video's title, or its link until the download has found the title. */
     fun title(e: VideoLibrary.Entry) = e.title ?: "youtu.be/${e.id}"
 
-    /** "Channel · 3:42", with whichever parts are known. */
-    fun byline(e: VideoLibrary.Entry) = listOfNotNull(e.channel, e.lengthSeconds?.let(::duration)).joinToString(" · ")
+    /** "Channel · 3:42 · starts at 0:57", with whichever parts are known. */
+    fun byline(e: VideoLibrary.Entry) =
+        listOfNotNull(e.channel, e.lengthSeconds?.let(::duration), startsAt(e)).joinToString(" · ")
+
+    /** "starts at 0:57" for a video the alarm doesn't start from the beginning (VideoRules.startOf), else null. */
+    fun startsAt(e: VideoLibrary.Entry) = VideoRules.startOf(e).takeIf { it > 0 }?.let { "starts at ${duration(it)}" }
 
     /**
      * The state of one video for a list row: its length and size once saved, else how saving is going.
      * [progress] is the download's percentage, if it's downloading (Downloads.progress).
      */
-    fun state(e: VideoLibrary.Entry, saving: Boolean, progress: Int? = null): String = when {
+    fun state(e: VideoLibrary.Entry, saving: Boolean, progress: Int? = null): String =
+        listOfNotNull(saveState(e, saving, progress), startsAt(e)).joinToString(" · ")
+
+    private fun saveState(e: VideoLibrary.Entry, saving: Boolean, progress: Int?): String = when {
         !saving -> e.lengthSeconds?.let(::duration) ?: "Streams from YouTube"
         e.state == VideoLibrary.State.SAVED ->
             listOfNotNull(e.lengthSeconds?.let(::duration), size(e.bytes)).joinToString(" · ")

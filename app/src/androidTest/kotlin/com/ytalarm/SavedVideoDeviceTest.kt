@@ -79,6 +79,19 @@ class SavedVideoDeviceTest : DeviceTest() {
         assertFalse("the tone is playing", tonePlaying)
     }
 
+    // The clip is 6 s; starting at 0:03, the player sees the 3 s from there, and loops within them.
+    @Test fun savedVideoStartsAtItsStart() {
+        library.setStart(id, 3)
+        ringSaved()
+        val length = onMain { alarmRing.current?.videoPlayer?.duration ?: -1L }
+        assertTrue("the player has $length ms, not the last 3 s", length in 2_500L..3_500L)
+        // Sampled across more than one loop: it keeps moving, always within those 3 s.
+        val positions = (1..12).map { playerPosition.also { Thread.sleep(500) } }
+        assertTrue("not playing: $positions", positions.toSet().size > 3)
+        assertTrue("past the clip: $positions", positions.all { it in 0L..3_500L })
+        assertFalse("the tone is playing", tonePlaying)
+    }
+
     @Test fun savedVideoKeepsPlayingAfterHome() {
         ringSaved()
         device.pressHome()
