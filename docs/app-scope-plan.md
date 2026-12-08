@@ -5,6 +5,12 @@ Plan written 2026-12-08, from the tech debt review. Nothing built yet.
 **Order:** after docs/ring-split-plan.md (it moves most of `AppWork`'s callers, and turns `Volumes` into an
 injected class) and after docs/first-read-plan.md (step 2 here depends on the main thread never blocking).
 
+Update 2026-12-08: the first-read plan ended at step 1 (the reads take 2-6 ms), so `ScreenViewModel` still makes
+its first read with `runBlocking` on the main thread. Steps 1 and 2 here don't care. Step 3a does: with
+`@IoDispatcher` bound to `Dispatchers.Main` in tests, that `runBlocking` would wait on the main thread for DataStore
+work queued on that same thread, and deadlock. So 3a means also doing first-read-plan step 2 (state starts `null`,
+splash), or taking 3b.
+
 ## Why
 
 Hilt makes nearly everything in the app since the architecture plan, but three `object`s still hold state of

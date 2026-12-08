@@ -9,8 +9,7 @@ some of them.
 | Plan | What | Depends on |
 | --- | --- | --- |
 | [alarm-log-plan.md](alarm-log-plan.md) | A log on the phone of what each alarm did; then "report an issue" (steps 1-6 done; step 7's device checks pass; mornings on the main phone left) | — (the ring split it waited for is done) |
-| [first-read-plan.md](first-read-plan.md) | The screens' first settings read off the main thread, behind the splash screen | — (measure first; may end at step 1) |
-| [app-scope-plan.md](app-scope-plan.md) | `AppWork` and `Stores` into Hilt | first read |
+| [app-scope-plan.md](app-scope-plan.md) | `AppWork` and `Stores` into Hilt | — (step 3a: see its note on the first read) |
 
 Any time, independent of the above:
 
@@ -25,6 +24,7 @@ Any time, independent of the above:
 
 | Plan | What |
 | --- | --- |
+| [first-read-plan.md](first-read-plan.md) | Measured the screens' blocking first read: 2-6 ms on the OnePlus 8, so it stays |
 | [ring-split-plan.md](ring-split-plan.md) | `AlarmService` split into `RingNotifications`, `WalkToStop`, `AlarmTone`, `RingAudio` and `Ringing`; no static state (main phone check still open) |
 | [offline-video-plan.md](offline-video-plan.md) | Saved videos with yt-dlp, shuffle, signature-checked yt-dlp updates |
 | [compose-plan.md](compose-plan.md) | Views to Compose |

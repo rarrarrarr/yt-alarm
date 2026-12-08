@@ -102,4 +102,23 @@ it to say the state starts `null`, the splash covers it, and every read runs on 
 
 ## Status
 
-Nothing built yet.
+**Done at step 1 (2026-12-08): the reads are fast enough, so the blocking stays.** Measured on the OnePlus 8
+(Android 13 / OxygenOS 13.1), release build 1.0.95-34dd690 plus temporary timing (`SystemClock.elapsedRealtimeNanos`
+around each `runBlocking`, logged; not committed), after `pm clear`, one launch, notifications allowed and "Set
+alarm (daily)" tapped so the settings file had real contents; one saved video. Each run started cold (`am force-stop`).
+
+| Read | Runs | Time |
+| --- | --- | --- |
+| Main screen's first read (`ScreenViewModel`), cold start | 10 | 2.1-3.1 ms |
+| Settings, the yt-dlp line (`SettingsViewModel`) | 9 | 1.0-3.1 ms |
+| Settings' own first read | 5 | 4.2-5.8 ms |
+| Cold start, `am start -W` `TotalTime` | 10 | 179-210 ms |
+
+All under the 16 ms bar, on the slower of the two phones: the cold read is about 1.5% of the cold start.
+Settings' two reads together are at most about 9 ms. Steps 2-4 aren't needed.
+Not measured: the emulator (out, the host lacks the RAM); a phone with a long video list (the read lists the
+saved videos; one here). Look again if either screen opens slowly. The Perfetto trace the plan suggested
+was replaced by the logged timing, which measures the same span.
+
+One consequence: `ScreenViewModel` still blocks the main thread for its first read, which matters to
+docs/app-scope-plan.md step 3a (see its Order note).
