@@ -247,3 +247,9 @@ web management, several devices ringing one alarm, a stop two devices confirm, p
   Not built: the `StepSensors` module. No test needs it (Robolectric's shadow accelerometer still drives
   `walkToStopCountsAccelerometerSteps`), so it waits for a test that does. Checks: unit tests (304), lint, release
   build. `AlarmService.kt` is 525 lines (671 before step 1).
+- Step 3 done 2026-12-08: `AlarmTone` (with `SoundSource`, its real `RingtoneSounds` and `SoundModule` in the same
+  file), `RingAudio`, and `Volumes` as an injected `@Singleton` that `AlarmScheduler` also injects. `RingAudio.raise`
+  takes a `stopped` lambda for the two checks the service made around its suspensions. The sound-order test
+  pins `RingtoneSounds.uris()` (Robolectric's `RingtoneManager`) rather than going through a fake `SoundSource`:
+  the order lives in that list, and `Tone`'s moving on from a silent sound is already `ToneTest`'s. 4 new tests in
+  `RingtoneSoundsTest`. Checks: unit tests (308), lint, release build. `AlarmService.kt` is 407 lines.

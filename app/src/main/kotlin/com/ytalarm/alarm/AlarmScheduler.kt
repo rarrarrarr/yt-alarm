@@ -26,6 +26,7 @@ class AlarmScheduler @Inject constructor(
     private val clock: WallClock,
     private val settings: AlarmSettingsRepository,
     private val library: VideoLibrary,
+    private val volumes: Volumes,
 ) {
     private val c = context.applicationContext
 
@@ -90,7 +91,7 @@ class AlarmScheduler @Inject constructor(
         val raised = settings.raisedVolumes() // before interruptedRing forgets them with a ring too old
         if (!settings.interruptedRing()) {
             if (raised.isNotEmpty()) {
-                Volumes.putBackLater(c, raised)
+                volumes.putBackLater(raised)
                 settings.ringEnded()
             }
             return false

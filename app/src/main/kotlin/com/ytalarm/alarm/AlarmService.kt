@@ -8,14 +8,6 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.media.RingtoneManager
-import android.media.ToneGenerator
-import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -39,8 +31,8 @@ import com.ytalarm.ui.ring.RingActivity
  * A saved video (VideoFiles) plays here, in a VideoPlayer, so its sound carries on when the ring screen
  * is left; the screen only shows its picture. Without one, the video streams in the ring screen's
  * WebView, which can't play here (a WebView that isn't on screen gets paused): it reports each second
- * whether it's playing, and leaving the screen plays the tone instead. Everything else lives here: the
- * tone, the stall check, audio focus and the volumes.
+ * whether it's playing, and leaving the screen plays the tone instead. The stall check (the watchdog) lives
+ * here; the tone, the audio and walk to stop are AlarmTone, RingAudio and WalkToStop.
  */
 @AndroidEntryPoint
 class AlarmService : Service() {
@@ -49,19 +41,10 @@ class AlarmService : Service() {
     @Inject lateinit var players: PlayerMaker
     @Inject lateinit var notifications: RingNotifications
     @Inject lateinit var walk: WalkToStop
+    @Inject lateinit var tone: AlarmTone
+    @Inject lateinit var audio: RingAudio
 
     private val handler = Handler(Looper.getMainLooper())
-    // Created when the alarm begins, from the sounds set at that moment.
-    private var tone: Tone? = null
-    // Whether the watchdog wants the tone, even if nothing could be played (Tone retries each second).
-    private var toneWanted = false
-    // When the tone last started (elapsedRealtime), while it's on.
-    private var toneSince: Long? = null
-    private var focus: AudioFocusRequest? = null
-    // Volumes raised while ringing, to put back on STOP. Also saved in the settings (see raiseVolumes).
-    private var raisedVolumes = emptyList<RaisedVolume>()
-    // Whether the volumes were raised again with the ring screen in front ([screenShown]).
-    private var raisedAgain = false
     private var startedAt = 0L
     private var stopped = false
     // The saved video, playing from when the alarm begins; null when there's none and the WebView streams it.
@@ -150,12 +133,11 @@ class AlarmService : Service() {
         instance = this
         stopped = false
         ready = false
-        raisedAgain = false
         startedAt = SystemClock.elapsedRealtime()
         lastProgressAt = startedAt
-        tone = Tone(toneCandidates(this).map { uri -> { ringtone(uri) } }, ::beep)
+        tone.reset()
         notifications.cancelFallback()
-        takeAudioFocus()
+        audio.start()
         playerFailed = false
         handler.post(watchdog)
         publish()
@@ -164,7 +146,7 @@ class AlarmService : Service() {
             // before startRing, rather than in AlarmReceiver, which would race the service to it.
             settings.snoozeRang()
             val s = settings.current()
-            raiseVolumes(s)
+            audio.raise(s) { stopped }
             val video = settings.startRing()
             // Stopped while startRing was saving: its record of the ring would outlive the ring.
             if (!stopped) ready(s, video) else settings.ringEnded()
@@ -246,11 +228,11 @@ class AlarmService : Service() {
         val needed = if (p != null) {
             videoPosition(if (p.isPlaying) AlarmRules.PLAYING else 0, p.position, false)
             // The screen isn't needed: the sound plays here.
-            AlarmRules.toneNeeded(SystemClock.elapsedRealtime(), startedAt, lastProgressAt, true, playerFailed, false, toneSince)
+            AlarmRules.toneNeeded(SystemClock.elapsedRealtime(), startedAt, lastProgressAt, true, playerFailed, false, tone.since)
         } else {
-            val silenced = headphonesConnected() || DoNotDisturb.blocksMediaNow(this) || videoMuted || mediaMuted()
+            val silenced = videoMuted || audio.silenced()
             AlarmRules.toneNeeded(
-                SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced, toneSince,
+                SystemClock.elapsedRealtime(), startedAt, lastProgressAt, screenVisible, videoFailed, silenced, tone.since,
             )
         }
         if (needed) startTone() else stopTone()
@@ -270,11 +252,7 @@ class AlarmService : Service() {
         player?.release()
         player = null
         walk.stop()
-        val am = getSystemService(AudioManager::class.java)
-        focus?.let { am.abandonAudioFocusRequest(it) }
-        focus = null
-        Volumes.putBack(this, raisedVolumes)
-        raisedVolumes = emptyList()
+        audio.stop()
         if (instance === this) instance = null
         publish()
         // AndRemoveTask: also takes the ring screen's card out of Recent apps.
@@ -297,117 +275,32 @@ class AlarmService : Service() {
     /** Whether Snooze works yet: once [ready], unless "Snooze needs walking too" is on and steps are left. */
     val snoozeAllowed get() = ready && (!walk.snoozeNeedsSteps || stepsLeft == 0)
 
-    private fun mediaMuted(): Boolean {
-        val am = getSystemService(AudioManager::class.java)
-        return am.isStreamMute(AudioManager.STREAM_MUSIC) || am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
-    }
-
-    private fun headphonesConnected(): Boolean =
-        getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADPHONES }
-
-    /**
-     * With "Raise the volume" on, raises the media volume (the streamed video) and the alarm volume (the tone, a
-     * saved video) to at least its minimum for the length of the alarm: a low volume would be too quiet to wake
-     * you. A louder setting is left alone. What it changes is saved before it changes it, so that should the
-     * process end mid-ring they're put back all the same (AlarmScheduler.resumeRing); a ring resumed after that
-     * keeps the volumes it had saved.
-     */
-    private suspend fun raiseVolumes(s: AlarmSettings) {
-        val raised = Volumes.plan(this, s.volumeFloor.takeIf { s.raiseVolume }, settings.raisedVolumes())
-        // Stopped already: what a ring cut off had raised goes back now (begin's ringEnded forgets the record).
-        if (stopped) return Volumes.putBack(this, raised)
-        if (raised.isEmpty()) return
-        settings.saveRaisedVolumes(raised)
-        if (stopped) return Volumes.putBack(this, raised)
-        Volumes.raise(this, raised)
-        raisedVolumes = raised
-    }
-
-    /**
-     * The ring screen is in front. The volumes are raised as the ring begins, a moment before its screen opens,
-     * and some phones (OnePlus, Oppo, Realme) silently refuse volume changes from an app that isn't in front: so
-     * raise again any still below what they were raised to. Once per ring, so a volume turned down while it rings
-     * stays down. Should the phone refuse again, the tone covers a muted video (mediaMuted).
-     */
+    /** The ring screen is in front: raise the volumes again, if the phone refused them before (RingAudio.screenShown). */
     private fun screenShown() {
-        if (raisedAgain || stopped || raisedVolumes.isEmpty()) return
-        raisedAgain = true
-        Volumes.raiseAgain(this, raisedVolumes)
-    }
-
-    /** Pauses whatever else is playing (the video you fell asleep to) so the alarm is heard over it. */
-    private fun takeAudioFocus() {
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-            .setOnAudioFocusChangeListener { }
-            .build()
-        getSystemService(AudioManager::class.java).requestAudioFocus(req)
-        focus = req
+        if (!stopped) audio.screenShown()
     }
 
     /** Plays the tone, or checks it's still heard and moves to the next sound if not (see Tone). */
     private fun startTone() {
-        if (!toneWanted) toneSince = SystemClock.elapsedRealtime()
-        toneWanted = true
-        tone?.keepPlaying(SystemClock.elapsedRealtime())
+        tone.keepPlaying(SystemClock.elapsedRealtime())
         publish()
     }
 
     private fun stopTone() {
-        toneWanted = false
-        toneSince = null
-        tone?.stop()
+        tone.stop()
         publish()
     }
 
-    /** A ringtone, looping, played as an alarm at the alarm volume; null if it can't be loaded. */
-    private fun ringtone(uri: Uri): Sound? {
-        val r = RingtoneManager.getRingtone(this, uri) ?: return null
-        r.audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
-        r.isLooping = true
-        return object : Sound {
-            override fun play() = r.play()
-            override fun stop() = r.stop()
-            override val isPlaying get() = r.isPlaying
-        }
-    }
-
-    /** The last resort: a generated beep on the alarm volume, which needs no sound file. Plays until stopped. */
-    private fun beep(): Sound {
-        val g = ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
-        return object : Sound {
-            override fun play() {
-                g.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK)
-            }
-            override fun stop() {
-                g.stopTone()
-                g.release()
-            }
-            override val isPlaying get() = true // can't be asked; trusted
-        }
-    }
-
     /** For tests: whether the watchdog has the tone on. Robolectric has no alarm sound to actually play. */
-    internal val tonePlaying get() = toneWanted
+    internal val tonePlaying get() = tone.isOn
 
     /** For tests: whether the tone is the generated beep, because no sound could be heard. */
-    internal val beeping get() = tone?.beeping == true
+    internal val beeping get() = tone.beeping
 
     companion object {
         /** The ringing alarm, or null when nothing is ringing. */
         var instance: AlarmService? = null
             private set
-
-        private val HEADPHONES = buildSet {
-            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
-            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
-            add(AudioDeviceInfo.TYPE_USB_HEADSET)
-            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-            add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-            add(AudioDeviceInfo.TYPE_HEARING_AID)
-            // Bluetooth LE Audio headsets exist from Android 12; older versions never report one.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
-        }
 
         // What the ring screen reports. Kept here rather than on the service so that a screen opened
         // before the service started (the fallback banner) isn't lost. Main thread only.
@@ -510,16 +403,5 @@ class AlarmService : Service() {
             instance?.check()
             publish()
         }
-
-        /**
-         * Sounds for the tone, in order: your alarm sound; the "default alarm" link, which Android resolves
-         * itself and may replace with a built-in sound; your ringtone; your notification sound.
-         */
-        private fun toneCandidates(c: Context): List<Uri> = listOfNotNull(
-            RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_ALARM),
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-            RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_RINGTONE),
-            RingtoneManager.getActualDefaultRingtoneUri(c, RingtoneManager.TYPE_NOTIFICATION),
-        ).distinct()
     }
 }
