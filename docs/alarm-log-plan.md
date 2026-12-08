@@ -272,7 +272,14 @@ page (signed out there) with `return_to` the new-issue link. The filled-in issue
   Android 13 also cancelled the alarm the ring had just set for tomorrow (force stop is now only the fallback).
   The rerun was cut short: adb's server died mid-run, the script couldn't STOP, and the alarm rang 2+ minutes on
   the locked OnePlus until recovered by hand (adb server restart, force stop, PIN removed, app data cleared).
-  **Next session: rerun `ANDROID_SERIAL=d158807a bash scripts/reboot-test.sh --pin` and watch it**; then a few
-  real mornings on the main phone, reading Recent alarms after.
+- Rerun on the OnePlus, 2026-12-08 (1.0.94-125af88). The first try failed: not set and no ring before the
+  first unlock, and the log had no `BOOT` line at all (nor the `update` one after the install). The app had been
+  cleared with `pm clear` after the cut-short run, which leaves it "stopped": Android sends a stopped app no
+  broadcasts, the boot ones included, until one of its activities is opened, and `am instrument` doesn't count.
+  A real user always opens the app to set the alarm, so the app isn't at fault. Opened from the launcher once,
+  the second try **passed** to the end: `update`, `locked boot`, `FIRED` 87 ms late while locked, `RANG` as
+  `USAGE_ALARM` (the tone: the cleared app had no saved video), the ring screen's buttons, STOP by tap,
+  tomorrow's `SET`, and `afterReboot` OK. The script now opens the app after installing it.
+- Left: a few real mornings on the main phone, reading Recent alarms after.
 
 Remaining open questions: 500 lines or by age; downloads.

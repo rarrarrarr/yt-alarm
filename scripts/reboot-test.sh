@@ -78,6 +78,12 @@ trap remove_pin EXIT
 
 echo "Installing the app and its tests..."
 ./gradlew -q installDebug installDebugAndroidTest
+# Open the app once, as a user would. After its data is cleared (pm clear) an app is "stopped" and gets no
+# broadcasts, the boot ones included, until one of its activities is opened; instrumenting it doesn't count.
+# Seen on the OnePlus 2026-12-08: no BOOT line in the log, no alarm before the first unlock.
+sh monkey -p com.ytalarm -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 3
+sh input keyevent HOME
 
 ahead=()
 if [ -n "$pin" ]; then
