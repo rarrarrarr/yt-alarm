@@ -2,6 +2,12 @@ package com.ytalarm.alarm
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.DayOfWeek.FRIDAY
+import java.time.DayOfWeek.MONDAY
+import java.time.DayOfWeek.SATURDAY
+import java.time.DayOfWeek.SUNDAY
+import java.time.DayOfWeek.WEDNESDAY
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -15,8 +21,41 @@ class NextRingTest {
     private fun millis(local: String, zone: ZoneId = ny) = LocalDateTime.parse(local).atZone(zone).toInstant().toEpochMilli()
 
     /** The ring time as wall-clock time in [zone], with the UTC offset so a clock change shows. */
-    private fun ring(hour: Int, minute: Int, now: Long, zone: ZoneId = ny): String =
-        ZonedDateTime.ofInstant(Instant.ofEpochMilli(AlarmRules.nextRing(hour, minute, now, zone)), zone).toOffsetDateTime().toString()
+    private fun ring(hour: Int, minute: Int, now: Long, zone: ZoneId = ny, days: Set<DayOfWeek> = AlarmRules.EVERY_DAY): String =
+        ZonedDateTime.ofInstant(Instant.ofEpochMilli(AlarmRules.nextRing(hour, minute, now, zone, days)), zone).toOffsetDateTime().toString()
+
+    // --- ringing days (2026-06-10 is a Wednesday) ---
+    private val weekdays = DayOfWeek.entries.toSet() - SATURDAY - SUNDAY
+
+    @Test fun weekdaysFromFridayMorningIsMonday() =
+        assertEquals("2026-06-15T07:00-04:00", ring(7, 0, millis("2026-06-12T08:00"), days = weekdays))
+
+    @Test fun weekdaysBeforeTheTimeOnFridayIsToday() =
+        assertEquals("2026-06-12T07:00-04:00", ring(7, 0, millis("2026-06-12T06:00"), days = weekdays))
+
+    @Test fun skipsToTheNextDayOn() =
+        assertEquals("2026-06-12T07:00-04:00", ring(7, 0, millis("2026-06-10T06:00"), days = setOf(MONDAY, FRIDAY)))
+
+    @Test fun onlyTodaysWeekdayAfterTheTimeIsNextWeek() =
+        assertEquals("2026-06-17T07:00-04:00", ring(7, 0, millis("2026-06-10T08:00"), days = setOf(WEDNESDAY)))
+
+    @Test fun onlyTodaysWeekdayBeforeTheTimeIsToday() =
+        assertEquals("2026-06-10T07:00-04:00", ring(7, 0, millis("2026-06-10T06:00"), days = setOf(WEDNESDAY)))
+
+    // The screen never sets no days; if it happened, ringing every day beats a silent alarm.
+    @Test fun noDaysRingsEveryDay() =
+        assertEquals("2026-06-11T07:00-04:00", ring(7, 0, millis("2026-06-10T08:00"), days = emptySet()))
+
+    // The day is found in local time: a Monday-only alarm at 00:30 after clocks go forward is still Monday's.
+    @Test fun dayIsLocalAcrossClockChange() =
+        assertEquals("2026-03-09T00:30-04:00", ring(0, 30, millis("2026-03-07T12:00"), days = setOf(MONDAY)))
+
+    @Test fun daysRoundTripAndMondayIsTheLowestBit() {
+        assertEquals(1, AlarmRules.encodeDays(setOf(MONDAY)))
+        assertEquals(127, AlarmRules.encodeDays(AlarmRules.EVERY_DAY))
+        assertEquals(weekdays, AlarmRules.decodeDays(AlarmRules.encodeDays(weekdays)))
+        assertEquals(emptySet<DayOfWeek>(), AlarmRules.decodeDays(0))
+    }
 
     @Test fun laterToday() = assertEquals("2026-06-10T07:00-04:00", ring(7, 0, millis("2026-06-10T06:00")))
 

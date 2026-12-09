@@ -31,6 +31,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
+import java.time.DayOfWeek
+import java.time.Instant
 import java.time.ZoneId
 import java.util.TimeZone
 import com.ytalarm.ui.main.MainActivity
@@ -99,6 +101,24 @@ class SchedulingTest {
         assertEquals(next, am.nextAlarmClock!!.triggerTime)
         assertEquals(AlarmReceiver::class.java.name, firedReceiver())
         assertTrue(settings.now().enabled)
+    }
+
+    @Test fun enableWithDaysSetsTheNextOfThem() {
+        val weekdays = DayOfWeek.entries.toSet() - DayOfWeek.SATURDAY - DayOfWeek.SUNDAY
+        val next = runBlocking { scheduler.enable(6, 45, weekdays) }
+        assertEquals(AlarmRules.nextRing(6, 45, now, ZoneId.systemDefault(), weekdays), next)
+        assertEquals(next, am.nextAlarmClock!!.triggerTime)
+        assertEquals(weekdays, settings.now().days)
+        val day = Instant.ofEpochMilli(next).atZone(ZoneId.systemDefault()).dayOfWeek
+        assertTrue(day in weekdays)
+    }
+
+    // An alarm set before ringing days came in has no days saved: it keeps ringing every day.
+    @Test fun noDaysSavedMeansEveryDay() {
+        runBlocking { scheduler.enable(6, 45) }
+        settings.editSaved { it.remove(intPreferencesKey("days")) }
+        assertEquals(AlarmRules.EVERY_DAY, settings.now().days)
+        assertEquals(expected(6, 45), runBlocking { scheduler.scheduleNext() })
     }
 
     @Test fun disableCancels() {

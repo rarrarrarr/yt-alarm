@@ -79,6 +79,11 @@ is locked.
 - **Opening the app sets the daily alarm and a future snooze again** (a force stop or reinstall cancels them),
   but never rings a past one: you're awake.
 - **Sudden and loud on purpose**: no fade-in.
+- **Ringing days** (2026-12-08): a row of day buttons under the time, in the phone's week order, filled in the
+  card colour (salmon was too much there). Changed days show "Not set yet" until Set alarm, as a changed time does.
+  Saved as one number, a bit per day; an alarm saved before days existed has none and rings every day. No days
+  can't be set from the screen; if the rule ever gets none it rings every day, since a silent alarm is the worse
+  mistake. A snooze and a late ring follow the ring that started them, not the days.
 
 ## Saved videos and yt-dlp
 

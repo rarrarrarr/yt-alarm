@@ -15,8 +15,10 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import javax.inject.Inject
 import com.ytalarm.IoDispatcher
+import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.alarm.DoNotDisturb
 import com.ytalarm.settings.AlarmSettings
@@ -32,6 +34,8 @@ data class MainState(
     /** The time shown, which Set alarm uses: the alarm's own until another is picked. */
     val hour: Int,
     val minute: Int,
+    /** The days shown, which Set alarm uses: the alarm's own until some are tapped. */
+    val days: Set<DayOfWeek>,
     val alarm: AlarmState,
     val problem: Pair<String, Intent>?,
     /**
@@ -63,6 +67,7 @@ class MainViewModel @Inject constructor(
     // Read through StateFlows: read() runs off the main thread, and a SavedStateHandle's own map isn't safe there.
     private val savedHour = saved.getStateFlow<Int?>(HOUR, null)
     private val savedMinute = saved.getStateFlow<Int?>(MINUTE, null)
+    private val savedDays = saved.getStateFlow<Int?>(DAYS, null)
     private val savedMessage = saved.getStateFlow<String?>(MESSAGE, null)
     private val savedMessageUntil = saved.getStateFlow(MESSAGE_UNTIL, 0L)
 
@@ -72,6 +77,7 @@ class MainViewModel @Inject constructor(
         return MainState(
             hour = savedHour.value ?: s.hour,
             minute = savedMinute.value ?: s.minute,
+            days = savedDays.value?.let(AlarmRules::decodeDays) ?: s.days,
             alarm = AlarmState.from(s, clock.now()),
             problem = permissionProblem(app, scheduler),
             message = message(),
@@ -100,12 +106,27 @@ class MainViewModel @Inject constructor(
         refresh()
     }
 
-    /** The time picked, or else the alarm's: as the state shows it, without waiting for pickTime's read. */
+    /** A day button tapped: that day on or off. Not saved until Set alarm, as a time picked isn't. */
+    fun toggleDay(day: DayOfWeek) {
+        // From the days as tapped so far, not the state: a second quick tap may come before the state is read again.
+        val days = shownDays()
+        saved[DAYS] = AlarmRules.encodeDays(if (day in days) days - day else days + day)
+        refresh()
+    }
+
+    private fun shownDays() = savedDays.value?.let(AlarmRules::decodeDays) ?: state.value.days
+
+    /**
+     * The time and days picked, or else the alarm's: as the state shows them, without waiting for a read. Does
+     * nothing with no day picked (the button is off then).
+     */
     fun setAlarm() {
         val hour = savedHour.value ?: state.value.hour
         val minute = savedMinute.value ?: state.value.minute
+        val days = shownDays()
+        if (days.isEmpty()) return
         viewModelScope.launch {
-            val at = scheduler.enable(hour, minute)
+            val at = scheduler.enable(hour, minute, days)
             if (at > 0) showMessage("Alarm set for " + DateFormat.format("EEE HH:mm", at), until = at)
             refresh()
         }
@@ -175,6 +196,7 @@ class MainViewModel @Inject constructor(
     companion object {
         private const val HOUR = "hour"
         private const val MINUTE = "minute"
+        private const val DAYS = "days"
         private const val MESSAGE = "message"
         private const val MESSAGE_UNTIL = "message_until"
         private const val TEST_SECONDS = 10
@@ -182,10 +204,10 @@ class MainViewModel @Inject constructor(
 }
 
 /** The alarm as the settings have it, [now] (epoch millis). [snoozedUntil] is 0 unless a snooze is still to ring. */
-data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val snoozedUntil: Long) {
+data class AlarmState(val enabled: Boolean, val hour: Int, val minute: Int, val days: Set<DayOfWeek>, val snoozedUntil: Long) {
     companion object {
         fun from(s: AlarmSettings, now: Long) =
-            AlarmState(s.enabled, s.hour, s.minute, s.snoozedUntil.takeIf { it > now } ?: 0L)
+            AlarmState(s.enabled, s.hour, s.minute, s.days, s.snoozedUntil.takeIf { it > now } ?: 0L)
     }
 }
 

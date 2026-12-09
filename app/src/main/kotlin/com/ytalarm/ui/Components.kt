@@ -293,7 +293,7 @@ private fun RowsPreview() = PreviewFrame {
 @Preview(widthDp = 400)
 @Composable
 private fun ButtonsPreview() = PreviewFrame {
-    Pill("Set alarm (daily)", filled = true, onClick = {}, Modifier.fillMaxWidth(), height = 52.dp, fontSize = 16.sp)
+    Pill("Set alarm", filled = true, onClick = {}, Modifier.fillMaxWidth(), height = 52.dp, fontSize = 16.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Pill("Turn off", filled = false, onClick = {}, Modifier.weight(1f), height = 48.dp)
         Pill("Test in 10 s", filled = false, onClick = {}, Modifier.weight(1f), height = 48.dp)

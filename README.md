@@ -2,7 +2,7 @@
 
 An Android alarm clock that wakes you with a YouTube video.
 
-Set a daily time (tap the time to change it, then **Set alarm**) and choose a YouTube video: tap **Change** on the wake-up video card and paste a link. The app saves the video on the phone (see [Saved videos](#saved-videos)). When the alarm goes off, the video plays full screen with SNOOZE and STOP buttons. Snooze rings again after the snooze length (8 minutes unless you change it in Settings) and replays the same video. If the video isn't playing within 20 seconds (a saved file that won't play, or, while streaming, no internet or a blocked embed), the normal alarm tone plays instead.
+Set a time (tap the time to change it), pick the days it rings on (every day unless you turn some off), tap **Set alarm**, and choose a YouTube video: tap **Change** on the wake-up video card and paste a link. The app saves the video on the phone (see [Saved videos](#saved-videos)). When the alarm goes off, the video plays full screen with SNOOZE and STOP buttons. Snooze rings again after the snooze length (8 minutes unless you change it in Settings) and replays the same video. If the video isn't playing within 20 seconds (a saved file that won't play, or, while streaming, no internet or a blocked embed), the normal alarm tone plays instead.
 
 Only STOP or Snooze ends the alarm, on the ring screen or on its notification. If you leave the ring screen any other way (Back, Home, the power button), a saved video's sound keeps playing; a streamed video pauses and the alarm tone plays until you come back to it or tap STOP.
 

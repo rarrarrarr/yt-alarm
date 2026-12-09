@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.time.DayOfWeek
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -36,6 +37,8 @@ data class AlarmSettings(
     val enabled: Boolean,
     val hour: Int,
     val minute: Int,
+    /** The days the alarm rings on: every day unless some were turned off. Never empty once set. */
+    val days: Set<DayOfWeek>,
     /** The chosen wake-up video. With shuffle on it's what streams when no saved video is in the shuffle. */
     val wakeVideo: String,
     /** Shuffle: a different saved video each time the alarm rings. */
@@ -150,6 +153,8 @@ class AlarmSettingsRepository @Inject constructor(
         enabled = this[ENABLED] ?: false,
         hour = this[HOUR] ?: 7,
         minute = this[MINUTE] ?: 0,
+        // Saved only since ringing days came in (2026-12): an alarm set before then rings every day, as it did.
+        days = this[DAYS]?.let(AlarmRules::decodeDays) ?: AlarmRules.EVERY_DAY,
         wakeVideo = this[WAKE_VIDEO] ?: AlarmSettings.DEFAULT_VIDEO,
         shuffle = this[SHUFFLE] ?: false,
         shuffleExcluded = this[SHUFFLE_EXCLUDED] ?: emptySet(),
@@ -306,11 +311,12 @@ class AlarmSettingsRepository @Inject constructor(
         }
     }
 
-    /** For AlarmScheduler: the daily alarm on, at [hour]:[minute]. */
-    internal suspend fun saveAlarm(hour: Int, minute: Int) = write {
+    /** For AlarmScheduler: the alarm on, at [hour]:[minute] on [days]. */
+    internal suspend fun saveAlarm(hour: Int, minute: Int, days: Set<DayOfWeek>) = write {
         it[ENABLED] = true
         it[HOUR] = hour
         it[MINUTE] = minute
+        it[DAYS] = AlarmRules.encodeDays(days)
     }
 
     /** For AlarmScheduler: the daily alarm off. */
@@ -360,6 +366,7 @@ class AlarmSettingsRepository @Inject constructor(
         val ENABLED = booleanPreferencesKey("enabled")
         val HOUR = intPreferencesKey("hour")
         val MINUTE = intPreferencesKey("minute")
+        val DAYS = intPreferencesKey("days")
         val WAKE_VIDEO = stringPreferencesKey("wake_video")
         val SHUFFLE = booleanPreferencesKey("shuffle")
         val SHUFFLE_EXCLUDED = stringSetPreferencesKey("shuffle_excluded")

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -37,6 +39,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlinx.coroutines.Dispatchers
 import java.io.File
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
+import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.THUMBNAIL_TAG
@@ -79,7 +85,7 @@ class MainScreenTest {
         show()
         compose.onNodeWithText("Alarm off").assertExists()
 
-        compose.onNodeWithText("Set alarm (daily)").performScrollTo().performClick()
+        compose.onNodeWithText("Set alarm").performScrollTo().performClick()
         assertTrue(settings.now().enabled)
         compose.onNodeWithText("Alarm set for", substring = true).assertExists()
 
@@ -89,6 +95,32 @@ class MainScreenTest {
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()
         compose.onNodeWithText("Test alarm in 10 seconds", substring = true).assertExists()
+    }
+
+    @Test fun daysTappedAreSetWithSetAlarm() {
+        runBlocking { scheduler.enable(6, 45) }
+        show()
+        compose.onNodeWithText("Every day").assertExists()
+        compose.onNodeWithContentDescription("Saturday").assertIsOn().performClick()
+        compose.onNodeWithContentDescription("Sunday").performClick()
+        compose.onNodeWithContentDescription("Saturday").assertIsOff()
+        compose.onNodeWithText("Weekdays").assertExists()
+        compose.onNodeWithText(" · Not set yet").assertExists()
+        // Not saved until Set alarm, as a time picked isn't.
+        assertEquals(AlarmRules.EVERY_DAY, settings.now().days)
+
+        compose.onNodeWithText("Set alarm").performScrollTo().performClick()
+        assertEquals(DayOfWeek.entries.toSet() - DayOfWeek.SATURDAY - DayOfWeek.SUNDAY, settings.now().days)
+        compose.onNodeWithText(" · Not set yet").assertDoesNotExist()
+    }
+
+    @Test fun noDaysPickedTurnsSetAlarmOff() {
+        show()
+        DayOfWeek.entries.forEach { compose.onNodeWithContentDescription(it.getDisplayName(TextStyle.FULL, Locale.US)).performClick() }
+        compose.onNodeWithText("No days picked").assertExists()
+        compose.onNodeWithText("Set alarm").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Pick at least one day", substring = true).assertExists()
+        assertFalse(settings.now().enabled)
     }
 
     @Test fun testMessageGoesOnceTheTestAlarmHasRung() {

@@ -1,5 +1,6 @@
 package com.ytalarm.alarm
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -29,19 +30,35 @@ object AlarmRules {
      */
     fun ringsLate(since: Long, now: Long) = since > 0 && now - since in 0 until LATE_MS
 
+    /** Every day of the week: the alarm's ringing days unless some are turned off. */
+    val EVERY_DAY: Set<DayOfWeek> = DayOfWeek.entries.toSet()
+
     /**
-     * When the daily alarm rings next, in epoch millis: today at hour:minute if that's still more than
-     * a second away, otherwise tomorrow. Each day's time is worked out separately from its own date, so
+     * When the alarm rings next, in epoch millis: at hour:minute on the first of [days] (in [zone]) whose time is
+     * still more than a second away, today included. With no days at all it rings every day: the screen won't set
+     * that, and a silent alarm is the worse mistake. Each day's time is worked out separately from its own date, so
      * a clock change on one day doesn't shift the next. A time skipped when clocks go forward rings
      * that much later (2:30 becomes 3:30); a time that happens twice when they go back rings the first time.
      */
-    fun nextRing(hour: Int, minute: Int, nowMillis: Long, zone: ZoneId): Long {
+    fun nextRing(hour: Int, minute: Int, nowMillis: Long, zone: ZoneId, days: Set<DayOfWeek> = EVERY_DAY): Long {
         val time = LocalTime.of(hour, minute)
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        val todayAt = ZonedDateTime.of(today, time, zone).toInstant().toEpochMilli()
-        if (todayAt > nowMillis + 1000) return todayAt
-        return ZonedDateTime.of(today.plusDays(1), time, zone).toInstant().toEpochMilli()
+        val ringDays = days.ifEmpty { EVERY_DAY }
+        // Up to a week ahead: with only today's weekday left on and today's time gone, that's next week's.
+        for (ahead in 0L..7L) {
+            val date = today.plusDays(ahead)
+            if (date.dayOfWeek !in ringDays) continue
+            val at = ZonedDateTime.of(date, time, zone).toInstant().toEpochMilli()
+            if (at > nowMillis + 1000) return at
+        }
+        error("no ring within a week") // can't happen: day 7 is today's weekday, a week on
     }
+
+    /** [days] as saved in the settings: one bit each, Monday the lowest. */
+    fun encodeDays(days: Set<DayOfWeek>): Int = days.fold(0) { bits, d -> bits or (1 shl (d.value - 1)) }
+
+    /** What [encodeDays] made. */
+    fun decodeDays(bits: Int): Set<DayOfWeek> = DayOfWeek.entries.filter { bits and (1 shl (it.value - 1)) != 0 }.toSet()
 
     /**
      * Whether the alarm tone has to play because the video isn't doing the job; see AlarmService's

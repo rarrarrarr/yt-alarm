@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.DayOfWeek
 import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
@@ -147,9 +148,9 @@ class AlarmScheduler @Inject constructor(
         alarmManager().cancel(firePending(SNOOZE))
     }
 
-    /** Saves the daily time and schedules its next occurrence; returns when that is. */
-    suspend fun enable(hour: Int, minute: Int): Long {
-        settings.saveAlarm(hour, minute)
+    /** Saves the alarm's time and days and schedules its next ring; returns when that is. */
+    suspend fun enable(hour: Int, minute: Int, days: Set<DayOfWeek> = AlarmRules.EVERY_DAY): Long {
+        settings.saveAlarm(hour, minute, days)
         return scheduleNext()
     }
 
@@ -161,11 +162,11 @@ class AlarmScheduler @Inject constructor(
         alarmManager().cancel(firePending(LATE))
     }
 
-    /** Called at enable, after each ring and after a reboot: an alarm fires once, so the next day is set each time. */
+    /** Called at enable, after each ring and after a reboot: an alarm fires once, so the next ringing day is set each time. */
     suspend fun scheduleNext(): Long {
         val s = settings.current()
         if (!s.enabled) return -1
-        val next = AlarmRules.nextRing(s.hour, s.minute, clock.now(), ZoneId.systemDefault())
+        val next = AlarmRules.nextRing(s.hour, s.minute, clock.now(), ZoneId.systemDefault(), s.days)
         // The same alarm set again (after a reboot, on opening the app) keeps its ID, and isn't logged again.
         val saved = settings.dailyRing()?.takeIf { settings.dailyDue() == next }
         val ring = saved ?: newRing()
