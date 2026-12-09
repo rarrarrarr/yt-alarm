@@ -90,6 +90,11 @@ is locked.
 - **The test alarm is an alarm like the others** (the user's call, 2026-12-09: parity): saved with its ring ID like
   a snooze, set again after a reboot or on opening the app, rung late if it came due during a reboot, and
   forgotten once it rings (`AlarmSettingsRepository.alarmRang`).
+- **No device administrator to block Force stop** (2026-12-09). No app can come back from a force stop by itself;
+  becoming a device admin would grey out Settings' Force stop button. Not needed: swiping the ring screen or the app
+  away in Recent apps (or Close all) leaves the ring going, on the OnePlus 8 (OxygenOS 13) and a Galaxy S21. A ring
+  cut off by a force stop rings again after an app update or a reboot within the hour.
+  May come back with multi-device control.
 
 ## Saved videos and yt-dlp
 
