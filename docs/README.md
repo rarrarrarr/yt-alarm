@@ -14,7 +14,6 @@ Any time, independent of the above:
 
 | Plan | What |
 | --- | --- |
-| [test-reliability-plan.md](test-reliability-plan.md) | The flaky Home test, the smoke test's single tries, one command for the device checks, headphones and banner tests |
 | [upkeep-plan.md](upkeep-plan.md) | A weekly PR for the bundled yt-dlp; README checklists for updates Dependabot can't judge |
 | [phone-checklist.md](phone-checklist.md) | Not a plan: what's been built but never seen on a real phone |
 

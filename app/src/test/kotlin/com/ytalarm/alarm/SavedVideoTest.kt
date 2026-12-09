@@ -140,6 +140,19 @@ class SavedVideoTest {
         assertFalse(s.tonePlaying)
     }
 
+    // A saved video plays as an alarm, which Android sends to the speaker even with headphones in: no tone.
+    @Test fun savedVideoWithHeadphonesNoTone() {
+        shadowOf(app.getSystemService(android.media.AudioManager::class.java)).setOutputDevices(listOf(
+            org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+                .setType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build(),
+        ))
+        save()
+        useFakePlayer()
+        val s = ring()
+        pass(60)
+        assertFalse(s.tonePlaying)
+    }
+
     @Test fun savedVideoStartsAtItsStart() {
         save()
         library.setStart(settings.now().wakeVideo, 57)

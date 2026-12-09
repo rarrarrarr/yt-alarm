@@ -3,7 +3,7 @@
 Why the app is built the way it is, and what was tried or ruled out, boiled down from the finished plans. The
 plans themselves are gone from the tree: `git log --diff-filter=D --name-only -- docs/` finds the commit that
 removed them, and `git show <that commit>^:docs/<name>.md` shows one whole (offline-video, compose, flows,
-architecture, packages, ring-split, first-read, small-fixes, app-scope).
+architecture, packages, ring-split, first-read, small-fixes, app-scope, test-reliability).
 
 When a plan is finished, add its lasting decisions here and delete it.
 
@@ -144,3 +144,23 @@ is locked.
 - **Device tests don't run against a minified build** (they'd need test-only keep rules);
   `scripts/release-smoke-test.sh` checks the release build instead.
 - **Gradle's configuration cache stays off**: it would store the DPAPI-decrypted signing password on disk.
+- **A flaky device test is explained before it's changed**: widening a timeout hides the cause, which could be a
+  real silent gap. `homeRingsToneAndComingBackResumesVideo` waits 12 s for the tone after Home because Android
+  calls `onStop` only once the launcher reports idle (up to ~10 s on a busy emulator); measured, the video plays
+  on until `onStop`, so the alarm is never silent meanwhile.
+- **The smoke test's UI steps retry themselves** (`screen()`, `tap`, `ytdlp_status`, 3 tries each), so every
+  caller gets it; a `uiautomator dump` taken while the keyboard opens can come back empty.
+- **`scripts/device-checks.sh` is the one command for device checks**; `--wipe` marks a test device and adds the
+  locked reboot test and the smoke test. It never waits for a missing device (the OnePlus's USB is finicky): it
+  restarts adb once, then stops with a message.
+- **Headphones are tested in Robolectric** (`ShadowAudioManager.setOutputDevices`): no binding was needed. On a
+  real phone it stays a manual check (phone-checklist.md).
+- **The fallback banner has a device test**: the `START_FOREGROUND` app op set to `deny` makes
+  `startForegroundService` throw, as a real refusal does; the test allows it again before tapping the banner,
+  since a real refusal applies only in the background (denied in the foreground too, the ring screen would keep
+  retrying the service).
+- **Device tests stay out of CI** (the user's choice of 2026-12-05). Most of them stream YouTube, which blocks
+  CI's datacenter addresses; what would work there (`SavedVideoDeviceTest`, `LockScreenDeviceTest`, the banner and
+  reboot tests) is a handful of tests for an emulator job of 10+ minutes. Worth it once the app has other users, or
+  the tests that don't need YouTube grow into a meaningful set: then a `@NeedsYouTube` annotation to skip the
+  streaming tests, and a nightly or `workflow_dispatch` emulator job with actions pinned to SHAs.

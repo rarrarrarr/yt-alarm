@@ -81,7 +81,7 @@ Tests run on the computer, with no phone or emulator. Plain unit tests cover the
 ./gradlew test
 ```
 
-Device tests (`app/src/androidTest`) ring a real alarm on a connected phone or emulator, with internet: the video plays, Home switches to the tone and coming back resumes the video, STOP, Snooze and the notification's Stop end it, Do Not Disturb, and a time zone change. These stream the video, with saving videos turned off while they run. The saved-video tests make a short clip with the phone's video encoder, save it as the wake-up video, turn on airplane mode, and check from screenshots that it plays, also after Home. They use the test alarm, put back Do Not Disturb, the time zone, airplane mode, your wake-up video and your daily alarm afterwards, and leave the app installed. They grant the app notifications and "Display over other apps".
+Device tests (`app/src/androidTest`) ring a real alarm on a connected phone or emulator, with internet: the video plays, Home switches to the tone and coming back resumes the video, STOP, Snooze and the notification's Stop end it, Do Not Disturb, a time zone change, and the banner the alarm rings with when Android refuses its foreground service. These stream the video, with saving videos turned off while they run. The saved-video tests make a short clip with the phone's video encoder, save it as the wake-up video, turn on airplane mode, and check from screenshots that it plays, also after Home. They use the test alarm, put back Do Not Disturb, the time zone, airplane mode, your wake-up video and your daily alarm afterwards, and leave the app installed. They grant the app notifications and "Display over other apps".
 
 ```shell
 ./gradlew connectedDebugAndroidTest

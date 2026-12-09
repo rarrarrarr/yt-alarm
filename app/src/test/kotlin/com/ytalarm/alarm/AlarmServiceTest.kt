@@ -117,6 +117,11 @@ class AlarmServiceTest {
         }
     }
 
+    private fun plugInHeadphones() = shadowOf(audio).setOutputDevices(listOf(
+        org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+            .setType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build(),
+    ))
+
     private fun volume(stream: Int) = audio.getStreamVolume(stream) to audio.getStreamMaxVolume(stream)
 
     // --- starting ---
@@ -363,6 +368,19 @@ class AlarmServiceTest {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
         pass(1, playing = true)
         assertTrue(s.tonePlaying)
+    }
+
+    // Wired headphones: the streamed video's sound goes only to them, so the tone plays (on the speaker too)
+    // although the video plays on. The log says why.
+    @Test fun headphonesTone() {
+        val s = ring()
+        openScreen()
+        pass(2, playing = true)
+        assertFalse(s.tonePlaying)
+        plugInHeadphones()
+        pass(1, playing = true)
+        assertTrue(s.tonePlaying)
+        assertEquals("headphones", lines(TONE).single()["why"])
     }
 
     // --- stopping ---
