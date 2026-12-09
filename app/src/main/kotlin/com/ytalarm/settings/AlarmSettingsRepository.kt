@@ -107,11 +107,29 @@ class AlarmSettingsRepository @Inject constructor(
             return PreferenceDataStoreFactory.create(
                 // A damaged file reads as a new install's: the alarm off, the app usable.
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                migrations = listOf(AddDefaultVideo(library)),
+                migrations = listOf(ForgetOtherPhone(context.applicationContext), AddDefaultVideo(library)),
                 // Not preferencesDataStoreFile(): it puts the file in the application context's folder, in normal
                 // storage, whichever context it's called on.
                 produceFile = { File(device.filesDir, "datastore/$PREFS.preferences_pb") },
             )
+        }
+    }
+
+    /**
+     * After a restore (Auto Backup, or a transfer to a new phone; SettingsBackupAgent marks it): keeps the
+     * settings, and forgets what the old phone's alarms were doing: a ring under way and the volumes it raised,
+     * a snooze, the test alarm, the daily alarm's due time, all with their ring IDs. On this phone they'd ring
+     * late or put volumes back that it never raised. The alarm is set again from the settings
+     * (AlarmScheduler.scheduleNext) the first time the app runs.
+     */
+    internal class ForgetOtherPhone(private val c: Context) : DataMigration<Preferences> {
+        override suspend fun shouldMigrate(currentData: Preferences) = Restored.file(c).exists()
+
+        override suspend fun migrate(currentData: Preferences): Preferences =
+            currentData.toMutablePreferences().apply { OTHER_PHONE.forEach { remove(it) } }
+
+        override suspend fun cleanUp() {
+            Restored.file(c).delete()
         }
     }
 
@@ -428,5 +446,11 @@ class AlarmSettingsRepository @Inject constructor(
         val RING_ID = stringPreferencesKey("ring_id")
         val TEST_DUE = longPreferencesKey("test_due")
         val TEST_RING = stringPreferencesKey("test_ring")
+
+        /** What a restore forgets (ForgetOtherPhone): about the old phone's alarms, not settings. */
+        val OTHER_PHONE: List<Preferences.Key<*>> = listOf(
+            RINGING_SINCE, RINGING_VIDEO, RING_ID, RAISED_VOLUMES, REPLAY_VIDEO,
+            SNOOZE_UNTIL, SNOOZE_VIDEO, SNOOZE_RING, TEST_DUE, TEST_RING, DAILY_DUE, DAILY_RING,
+        )
     }
 }

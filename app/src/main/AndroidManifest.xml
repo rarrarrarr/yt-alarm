@@ -43,7 +43,12 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="YT Alarm"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:backupAgent=".settings.SettingsBackupAgent"
+        android:fullBackupOnly="true">
 
         <activity
             android:name=".ui.main.MainActivity"

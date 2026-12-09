@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 10-11: the same as data_extraction_rules.xml (which Android 12+ reads instead). -->
+<full-backup-content>
+    <include domain="device_file" path="datastore/alarm.preferences_pb" />
+    <include domain="device_file" path="videos/library.json" />
+</full-backup-content>

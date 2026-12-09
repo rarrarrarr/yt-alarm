@@ -173,4 +173,25 @@ Each is recorded with what would make it worth doing.
 
 ## Status
 
-Nothing built yet.
+**Step 1 done 2026-12-09.** `res/xml/data_extraction_rules.xml` (Android 12+) and `backup_rules.xml` (10-11) include
+only the settings and `videos/library.json`. The old phone's records are forgotten as decided above, by a marker:
+`SettingsBackupAgent` (manifest, `fullBackupOnly`) only creates `files/restored` in `onRestoreFinished`; the settings'
+first read runs the `ForgetOtherPhone` migration, which removes the ring, snooze, test alarm and daily due-time keys
+(`OTHER_PHONE`) and deletes the marker. A migration, so it happens before anything (BootReceiver included) reads them.
+Checked on the OnePlus with the local transport (put back to Google after):
+- Before, with no rules: `bmgr backupnow` gave "Size quota exceeded" (32 MB of saved videos): nothing of the app's was
+  being backed up. With the rules: success, 5.6 KB.
+- `pm clear`, then `bmgr restore 1 com.ytalarm`: the settings, `library.json` and the marker came back; no videos, no
+  log. The settings held a pending snooze; on opening the app it was gone, every setting kept, and the marker deleted.
+- `pm clear` also cancels the app's alarms (dumpsys alarm: "data_cleared"), and takes its runtime permissions.
+Not yet seen: a real Google restore (a reinstall or a new phone), and whether the alarm is set before the app is
+first opened after one. Videos are downloaded again when the app is opened (queueAll), as before.
+
+**Found during step 1's check, fixed:** Snooze with the app's main screen behind the ring screen (Test in 10 s, or the
+app open when the alarm went off) rang again at once. Snooze closed the ring screen at once but rang on until the
+snooze was saved; the main screen, back in front, saw the ring still under way and reopened the ring screen
+(MainActivity.onResume); by then the ring had ended, so that screen took itself for the fallback banner's and
+started the service: a new ring. Now Snooze leaves closing the screen to the ring (Ringing.ended), a second tap while
+saving is ignored, and a ring screen started the service only when the banner opened it
+(`AlarmService.ringIntent(fromBanner = true)`); otherwise, with nothing ringing, it closes. Regression tests fail on
+the old code. Checked on the OnePlus: the same steps snooze once.
