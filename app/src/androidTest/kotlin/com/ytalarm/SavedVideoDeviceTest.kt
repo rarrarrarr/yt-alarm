@@ -57,7 +57,7 @@ class SavedVideoDeviceTest : DeviceTest() {
 
     /** Fires the test alarm and waits for it to ring and the ring screen to show the video. */
     private fun ringSaved() {
-        scheduler.testIn(2)
+        runBlocking { scheduler.testIn(2) }
         waitUntil("alarm ringing", 25_000) { ringing }
         Thread.sleep(3_000)
     }

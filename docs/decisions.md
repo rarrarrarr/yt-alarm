@@ -87,6 +87,9 @@ is locked.
 - **Vibration** (2026-12-09): on by default, a switch in Settings. 0.8 s on, 0.6 s off until the ring ends, as an
   alarm vibration (so silent mode and Do Not Disturb treat it as the alarm). It doesn't count as steps for walk to
   stop: on the OnePlus 8T, 30 s of it with the phone lying still counted none, with the step sensor or from motion.
+- **The test alarm is an alarm like the others** (the user's call, 2026-12-09: parity): saved with its ring ID like
+  a snooze, set again after a reboot or on opening the app, rung late if it came due during a reboot, and
+  forgotten once it rings (`AlarmSettingsRepository.alarmRang`).
 
 ## Saved videos and yt-dlp
 

@@ -301,17 +301,24 @@ class AlarmSettingsRepository @Inject constructor(
     }
 
     /**
-     * An alarm is ringing: a snooze due by now is the one ringing, so forget it, and have [startRing]
-     * replay the snoozed video.
+     * An alarm is ringing: a snooze or test alarm due by now is the one ringing, so forget it, and have
+     * [startRing] replay the snoozed video.
      */
-    suspend fun snoozeRang() {
+    suspend fun alarmRang() {
         val p = read()
-        val at = p[SNOOZE_UNTIL] ?: 0L
-        if (at == 0L || at > clock.now() + 1000) return
+        val due = clock.now() + 1000
+        val snooze = p[SNOOZE_UNTIL] ?: 0L
+        val test = p[TEST_DUE] ?: 0L
+        val snoozeRang = snooze != 0L && snooze <= due
+        val testRang = test != 0L && test <= due
+        if (!snoozeRang && !testRang) return
         val video = p[SNOOZE_VIDEO]
         write {
-            clearSnooze(it)
-            if (video != null) it[REPLAY_VIDEO] = video
+            if (snoozeRang) {
+                clearSnooze(it)
+                if (video != null) it[REPLAY_VIDEO] = video
+            }
+            if (testRang) clearTest(it)
         }
     }
 
@@ -363,6 +370,28 @@ class AlarmSettingsRepository @Inject constructor(
         p.remove(SNOOZE_RING)
     }
 
+    /**
+     * For AlarmScheduler: when the test alarm is due (epoch millis), or 0 if none is waiting. Saved, as a snooze
+     * is, so that a reboot meanwhile sets it again (AlarmScheduler.restoreTest).
+     */
+    internal suspend fun testDue(): Long = read()[TEST_DUE] ?: 0L
+
+    /** For AlarmScheduler: the ring ID (AlarmLog) of the test alarm waiting, or null. */
+    internal suspend fun testRing(): String? = read()[TEST_RING]
+
+    internal suspend fun saveTest(at: Long, ring: String) = write {
+        it[TEST_DUE] = at
+        it[TEST_RING] = ring
+    }
+
+    /** For AlarmScheduler: no test alarm waiting. */
+    internal suspend fun clearTest() = write(::clearTest)
+
+    private fun clearTest(p: MutablePreferences) {
+        p.remove(TEST_DUE)
+        p.remove(TEST_RING)
+    }
+
     private companion object {
         const val PREFS = "alarm"
 
@@ -397,5 +426,7 @@ class AlarmSettingsRepository @Inject constructor(
         val DAILY_RING = stringPreferencesKey("daily_ring")
         val SNOOZE_RING = stringPreferencesKey("snooze_ring")
         val RING_ID = stringPreferencesKey("ring_id")
+        val TEST_DUE = longPreferencesKey("test_due")
+        val TEST_RING = stringPreferencesKey("test_ring")
     }
 }

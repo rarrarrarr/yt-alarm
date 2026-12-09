@@ -13,7 +13,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
 import com.ytalarm.WallClock
-import com.ytalarm.AppWork
 import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.ui.main.MainActivity
@@ -37,7 +36,6 @@ class AlarmScheduler @Inject constructor(
     private val library: VideoLibrary,
     private val volumes: Volumes,
     private val log: AlarmLog,
-    private val appWork: AppWork,
 ) {
     private val c = context.applicationContext
 
@@ -69,28 +67,37 @@ class AlarmScheduler @Inject constructor(
     /**
      * After a reboot or clock change: sets a snooze that hasn't rung yet again. One that came due while Android
      * had forgotten it rings now, if that was less than AlarmRules.LATE_MS ago, as a missed daily alarm does
-     * ([ringMissed]); it replays its video, as on time (AlarmSettingsRepository.snoozeRang). Older, it's forgotten.
+     * ([ringMissed]); it replays its video, as on time (AlarmSettingsRepository.alarmRang). Older, it's forgotten.
      *
      * With [ringLate] false (opening the app, after a force stop), only a snooze still to come is set again: a past
      * one is left alone, neither rung nor forgotten. It may be ringing this moment, or just stopped, and someone
      * opening the app is awake anyway.
      */
     suspend fun restoreSnooze(ringLate: Boolean = true) {
-        val at = settings.current().snoozedUntil
+        // A snooze set by a version before the log has no ID.
+        restore(settings.current().snoozedUntil, settings.snoozeRing(), SNOOZE, ALARM_SNOOZE, ringLate) { settings.clearSnooze() }
+    }
+
+    /** After a reboot or clock change, or on opening the app: the test alarm, as [restoreSnooze] does a snooze. */
+    suspend fun restoreTest(ringLate: Boolean = true) {
+        restore(settings.testDue(), settings.testRing(), TEST, ALARM_TEST, ringLate) { settings.clearTest() }
+    }
+
+    /** A saved alarm due [at] (0: none), set again, rung late or forgotten ([forget]): see [restoreSnooze]. */
+    private suspend fun restore(at: Long, savedRing: String?, requestCode: Int, alarm: String, ringLate: Boolean, forget: suspend () -> Unit) {
         if (at == 0L) return
         val now = clock.now()
-        // A snooze set by a version before the log has no ID.
-        val ring = settings.snoozeRing() ?: newRing()
+        val ring = savedRing ?: newRing()
         when {
-            at > now -> setAt(at, SNOOZE, ALARM_SNOOZE, ring, at)
+            at > now -> setAt(at, requestCode, alarm, ring, at)
             !ringLate -> {}
             AlarmRules.ringsLate(at, now) -> {
-                setAt(now, LATE, ALARM_SNOOZE, ring, at)
-                log.add(LogKind.LATE, ring, "alarm" to ALARM_SNOOZE, "lateMs" to now - at)
+                setAt(now, LATE, alarm, ring, at)
+                log.add(LogKind.LATE, ring, "alarm" to alarm, "lateMs" to now - at)
             }
             else -> {
-                settings.clearSnooze()
-                log.add(LogKind.DROPPED, ring, "alarm" to ALARM_SNOOZE, "lateMs" to now - at)
+                forget()
+                log.add(LogKind.DROPPED, ring, "alarm" to alarm, "lateMs" to now - at)
             }
         }
     }
@@ -176,11 +183,16 @@ class AlarmScheduler @Inject constructor(
         return next
     }
 
-    fun testIn(seconds: Int) {
+    /**
+     * The test alarm, in [seconds]. It's an alarm like the others: saved, so that a reboot meanwhile sets it again
+     * or rings it late ([restoreTest]).
+     */
+    suspend fun testIn(seconds: Int) {
         val at = clock.now() + seconds * 1000L
         val ring = newRing()
+        settings.saveTest(at, ring)
         setAt(at, TEST, ALARM_TEST, ring, at)
-        appWork.launch { log.add(LogKind.SET, ring, "alarm" to ALARM_TEST, "for" to at) }
+        log.add(LogKind.SET, ring, "alarm" to ALARM_TEST, "for" to at)
     }
 
     // Before Android 12 exact alarms needed no permission (and this call doesn't exist).
@@ -223,7 +235,7 @@ class AlarmScheduler @Inject constructor(
         private const val DAILY = 0
         private const val SNOOZE = 8
         private const val TEST = 9
-        // Every alarm set for now, to ring late: a ring resumed, a missed daily alarm or snooze. One code, so
+        // Every alarm set for now, to ring late: a ring resumed, a missed daily alarm, snooze or test. One code, so
         // that if a reboot leaves more than one, each replaces the last and the alarm rings once.
         private const val LATE = 10
     }

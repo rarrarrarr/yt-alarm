@@ -1,5 +1,6 @@
 package com.ytalarm
 
+import kotlinx.coroutines.runBlocking
 import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,7 +42,7 @@ class FallbackBannerDeviceTest : DeviceTest() {
     }
 
     @Test fun refusedServiceRingsBannerThatOpensTheRingScreen() {
-        scheduler.testIn(2)
+        runBlocking { scheduler.testIn(2) }
         waitUntil("the fallback banner", 15_000) { bannerShowing }
         assertFalse("the service started although refused", ringing)
 

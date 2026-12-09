@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         appWork.launch {
             scheduler.scheduleNext()
             scheduler.restoreSnooze(ringLate = false)
+            scheduler.restoreTest(ringLate = false)
             downloads.queueAll()
         }
     }

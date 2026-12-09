@@ -135,7 +135,7 @@ class SchedulingTest {
 
     @Test fun testAlarmDoesNotReplaceDaily() {
         val daily = runBlocking { scheduler.enable(6, 45) }
-        scheduler.testIn(10)
+        runBlocking { scheduler.testIn(10) }
         val times = shadowOf(am).scheduledAlarms.map { it.triggerAtMs }
         assertEquals(setOf(daily, now + 10_000), times.toSet())
     }
@@ -441,6 +441,54 @@ class SchedulingTest {
         assertEquals(at, settings.now().snoozedUntil)
     }
 
+    // --- the test alarm: saved like a snooze, so a reboot doesn't lose it ---
+
+    @Test fun bootRestoresTestAlarm() {
+        runBlocking { scheduler.testIn(10) }
+        now += 5_000
+        reboot()
+        assertEquals(setOf(now + 5_000), alarmTimes())
+    }
+
+    @Test fun testAlarmDueDuringARebootRingsLate() {
+        runBlocking { scheduler.testIn(10) }
+        val ring = logged(LogKind.SET).single().ring
+        now += 60_000
+        reboot()
+        assertEquals(setOf(now), alarmTimes())
+        assertEquals(LogEntry(now, LogKind.LATE, ring, mapOf("alarm" to "test", "lateMs" to 50_000L)), logged(LogKind.LATE).single())
+        val s = fireNext()
+        assertEquals(ring, s.ringId)
+    }
+
+    @Test fun testAlarmAnHourLateIsDropped() {
+        runBlocking { scheduler.testIn(10) }
+        now += 10_000 + AlarmRules.LATE_MS
+        reboot()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+        assertEquals("test", logged(LogKind.DROPPED).single().detail["alarm"])
+        // Forgotten, so the next reboot doesn't log it again.
+        reboot()
+        assertEquals(1, logged(LogKind.DROPPED).size)
+    }
+
+    // Once rung, it's forgotten: a reboot after doesn't ring it again.
+    @Test fun testAlarmRingingForgetsIt() {
+        runBlocking { scheduler.testIn(10) }
+        fireNext()
+        ringing.current!!.stopAlarm()
+        awaitAppWork()
+        reboot()
+        assertNull(shadowOf(am).peekNextScheduledAlarm())
+    }
+
+    @Test fun openingTheAppSetsTheTestAlarmAgain() {
+        runBlocking { scheduler.testIn(10) }
+        forgetAlarms() // a force stop, say
+        openApp()
+        assertEquals(setOf(now + 10_000), alarmTimes())
+    }
+
     @Test fun turnOffCancelsSnooze() {
         runBlocking { scheduler.enable(6, 45) }
         runBlocking { scheduler.snooze() }
@@ -635,7 +683,7 @@ class SchedulingTest {
     }
 
     @Test fun testAlarmIsLoggedAsATest() {
-        scheduler.testIn(10)
+        runBlocking { scheduler.testIn(10) }
         awaitAppWork()
         assertEquals(mapOf("alarm" to "test", "for" to now + 10_000), logged(LogKind.SET).single().detail)
     }

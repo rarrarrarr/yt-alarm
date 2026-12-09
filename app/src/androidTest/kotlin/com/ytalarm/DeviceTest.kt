@@ -130,7 +130,7 @@ abstract class DeviceTest {
 
     /** Fires the test alarm in [seconds] and waits for the ring screen. */
     protected fun ring(seconds: Int = 2) {
-        scheduler.testIn(seconds)
+        runBlocking { scheduler.testIn(seconds) }
         assertTrue("ring screen didn't appear", device.wait(Until.hasObject(By.text("STOP")), 20_000L + seconds * 1000))
         // Started, with its settings read and video chosen (RingControl.ready): STOP works from then on.
         waitUntil("alarm service running", 5_000) { onMain { alarmRing.current?.ready == true } }

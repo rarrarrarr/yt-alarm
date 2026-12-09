@@ -43,18 +43,18 @@ class AlarmReceiver : BroadcastReceiver() {
             log.add(LogKind.FIRED, ring, "alarm" to alarm, *listOfNotNull(due.takeIf { it > 0 }?.let { "lateMs" to now - it }).toTypedArray())
             if (!started) log.add(LogKind.BANNER, ring)
             scheduler.scheduleNext()
-            // A snooze due now is the one ringing: the service forgets it before choosing its video. Without the
-            // service, this does.
-            if (!started) settings.snoozeRang()
+            // A snooze or test alarm due now is the one ringing: the service forgets it before choosing its video.
+            // Without the service, this does.
+            if (!started) settings.alarmRang()
         }
     }
 }
 
 /**
- * Alarms are forgotten on reboot and on app update; set the next one again, and a snoozed one. Also on a time zone or
+ * Alarms are forgotten on reboot and on app update; set the next one again, a snoozed one and the test alarm. Also on a time zone or
  * clock change: the alarm is a fixed moment, so after travelling it would ring at the old local time. A ring the
- * update or reboot cut off rings again (AlarmScheduler.resumeRing), and an alarm or snooze that came due during
- * it rings late (AlarmScheduler.ringMissed, restoreSnooze), up to AlarmRules.LATE_MS late.
+ * update or reboot cut off rings again (AlarmScheduler.resumeRing), and an alarm, snooze or test alarm that came due
+ * during it rings late (AlarmScheduler.ringMissed, restoreSnooze, restoreTest), up to AlarmRules.LATE_MS late.
  */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
@@ -80,6 +80,7 @@ class BootReceiver : BroadcastReceiver() {
             if (!ringingNow) scheduler.ringMissed()
             scheduler.scheduleNext()
             scheduler.restoreSnooze()
+            scheduler.restoreTest()
             // An update or reboot while ringing ended the ring: ring again. (A time change while ringing doesn't.)
             if (!ringingNow) scheduler.resumeRing()
             // After an app update: the old video setting has just moved into the list, to be saved.

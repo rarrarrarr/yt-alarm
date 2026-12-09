@@ -141,12 +141,14 @@ class MainViewModel @Inject constructor(
     }
 
     fun testIn10s() {
-        scheduler.testIn(TEST_SECONDS)
-        showMessage(
-            "Test alarm in $TEST_SECONDS seconds. Lock the screen, or open a video and leave it playing.",
-            until = clock.now() + TEST_SECONDS * 1000L,
-        )
-        refresh()
+        viewModelScope.launch {
+            scheduler.testIn(TEST_SECONDS)
+            showMessage(
+                "Test alarm in $TEST_SECONDS seconds. Lock the screen, or open a video and leave it playing.",
+                until = clock.now() + TEST_SECONDS * 1000L,
+            )
+            refresh()
+        }
     }
 
     /** The card's Try again: every video the alarm uses that failed to save. */

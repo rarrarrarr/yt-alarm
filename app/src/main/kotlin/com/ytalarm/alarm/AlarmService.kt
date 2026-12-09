@@ -117,7 +117,7 @@ class AlarmService : Service(), RingControl {
                 val ring = intent.getStringExtra(EXTRA_RING)
                 appWork.launch {
                     log.add(LogKind.BANNER, ring)
-                    settings.snoozeRang() // as AlarmReceiver, without a service
+                    settings.alarmRang() // as AlarmReceiver, without a service
                 }
                 stopSelf()
             }
@@ -127,7 +127,7 @@ class AlarmService : Service(), RingControl {
             begin(intent.getStringExtra(EXTRA_RING) ?: UUID.randomUUID().toString())
         } else {
             // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
-            appWork.launch { settings.snoozeRang() }
+            appWork.launch { settings.alarmRang() }
         }
         return sticky()
     }
@@ -157,7 +157,7 @@ class AlarmService : Service(), RingControl {
         appWork.launch {
             // A snooze due now is the one ringing: forget it, and have startRing replay its video. Here, just
             // before startRing, rather than in AlarmReceiver, which would race the service to it.
-            settings.snoozeRang()
+            settings.alarmRang()
             val s = settings.current()
             audio.raise(s) { stopped }
             val video = settings.startRing(ring = ring)
