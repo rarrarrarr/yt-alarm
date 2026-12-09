@@ -108,6 +108,8 @@ is locked.
 - **The bundled yt-dlp is pinned** (`app/ytdlp.properties`, version and SHA-256, written after a gpg check by
   `scripts/update-bundled-ytdlp.sh`). Writing into the library's folder depends on its internals: test the swap
   again with each library upgrade.
+- **No workflow updates the bundled yt-dlp pin** (considered 2026-12-09): the app updates yt-dlp itself, so an
+  old pin costs only one failed first download on a fresh install. Run the script by hand when releasing.
 - **Python 3.12 (bundled) works with yt-dlp until about late 2028**; after that the library needs an update.
 - **Sideload only**: downloading from YouTube rules out Google Play. Real downloads can't run in CI (YouTube blocks
   datacenter IPs).

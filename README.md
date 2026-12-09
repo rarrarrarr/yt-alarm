@@ -114,6 +114,11 @@ bash scripts/device-checks.sh --wipe   # a test phone or emulator: also the lock
 
 `--wipe` lets it clear the app's data, set a PIN and reboot, so never use it on the phone you rely on. It stops at once if the device isn't connected, and clears the app at the end so nothing the checks set rings later.
 
+### Updates CI can't judge
+
+- **youtubedl-android**: before merging its Dependabot PR, run the release smoke test on its branch. The app writes yt-dlp updates into the library's folder, and R8 may strip what it reaches by reflection; neither shows in debug builds.
+- **targetSdk**: Dependabot never moves it. Before raising it, read that Android version's behavior changes for alarms, foreground services, full-screen intents and notifications.
+
 ## Signing
 
 Without a key, `assembleRelease` makes unsigned APKs (`app-arm64-v8a-release-unsigned.apk` and the x86_64 one) and debug builds use the SDK's debug key. To sign with your own key, make one once, outside the repo, and keep it backed up: an update installs only if it's signed with the same key, so losing it means uninstalling the app (and its alarm and saved videos) to install a new build.

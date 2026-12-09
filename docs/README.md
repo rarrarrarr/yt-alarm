@@ -14,7 +14,6 @@ Any time, independent of the above:
 
 | Plan | What |
 | --- | --- |
-| [upkeep-plan.md](upkeep-plan.md) | A weekly PR for the bundled yt-dlp; README checklists for updates Dependabot can't judge |
 | [phone-checklist.md](phone-checklist.md) | Not a plan: what's been built but never seen on a real phone |
 
 ## Done
