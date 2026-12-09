@@ -180,6 +180,21 @@ class AlarmServiceTest {
         assertTrue(runBlocking { settings.raisedVolumes() }.isEmpty())
     }
 
+    @Test fun vibratesWhileRinging() {
+        val s = ring()
+        assertTrue(vibrator().isVibrating)
+        s.stopAlarm()
+        assertFalse(vibrator().isVibrating)
+    }
+
+    @Test fun vibrateOffStaysStill() {
+        runBlocking { settings.setVibrate(false) }
+        ring()
+        assertFalse(vibrator().isVibrating)
+    }
+
+    private fun vibrator() = shadowOf(app.getSystemService(android.os.VibratorManager::class.java).defaultVibrator)
+
     @Test fun raisesToTheChosenMinimum() {
         runBlocking { settings.setVolumeFloor(50) }
         val s = ring()

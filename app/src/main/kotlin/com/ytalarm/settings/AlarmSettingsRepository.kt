@@ -70,6 +70,8 @@ data class AlarmSettings(
     val raiseVolume: Boolean,
     /** The lowest volume the alarm rings at with [raiseVolume] on, as a percentage of the maximum. */
     val volumeFloor: Int,
+    /** Vibrate while ringing (RingVibration). On unless turned off. */
+    val vibrate: Boolean,
 ) {
     companion object {
         const val DEFAULT_VIDEO = "2N0ShfOOEq4"
@@ -170,6 +172,7 @@ class AlarmSettingsRepository @Inject constructor(
         walkToSnooze = this[WALK_TO_SNOOZE] ?: false,
         raiseVolume = this[RAISE_VOLUME] ?: true,
         volumeFloor = this[VOLUME_FLOOR] ?: AlarmSettings.DEFAULT_VOLUME_FLOOR,
+        vibrate = this[VIBRATE] ?: true,
     )
 
     /** Makes [id] the wake-up video, adding it to the video list if it isn't there. */
@@ -190,6 +193,7 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun setWalkSteps(steps: Int) = write { it[WALK_STEPS] = steps }
     suspend fun setRaiseVolume(on: Boolean) = write { it[RAISE_VOLUME] = on }
     suspend fun setVolumeFloor(percent: Int) = write { it[VOLUME_FLOOR] = percent }
+    suspend fun setVibrate(on: Boolean) = write { it[VIBRATE] = on }
 
     /**
      * The volumes the ringing alarm raised, to put back when it ends. Saved as they're raised, so that a ring the
@@ -386,6 +390,7 @@ class AlarmSettingsRepository @Inject constructor(
         val WALK_ESCAPE = booleanPreferencesKey("walk_escape")
         val WALK_TO_SNOOZE = booleanPreferencesKey("walk_to_snooze")
         val RAISE_VOLUME = booleanPreferencesKey("raise_volume")
+        val VIBRATE = booleanPreferencesKey("vibrate")
         val VOLUME_FLOOR = intPreferencesKey("volume_floor")
         val RAISED_VOLUMES = stringSetPreferencesKey("raised_volumes")
         // Ring IDs (AlarmLog): the daily alarm's and the snooze's, saved with their due times; the ring's, with ringing_since.

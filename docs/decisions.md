@@ -84,6 +84,9 @@ is locked.
   Saved as one number, a bit per day; an alarm saved before days existed has none and rings every day. No days
   can't be set from the screen; if the rule ever gets none it rings every day, since a silent alarm is the worse
   mistake. A snooze and a late ring follow the ring that started them, not the days.
+- **Vibration** (2026-12-09): on by default, a switch in Settings. 0.8 s on, 0.6 s off until the ring ends, as an
+  alarm vibration (so silent mode and Do Not Disturb treat it as the alarm). It doesn't count as steps for walk to
+  stop: on the OnePlus 8T, 30 s of it with the phone lying still counted none, with the step sensor or from motion.
 
 ## Saved videos and yt-dlp
 

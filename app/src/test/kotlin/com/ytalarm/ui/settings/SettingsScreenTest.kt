@@ -84,6 +84,14 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Lowest volume").assertDoesNotExist()
     }
 
+    @Test fun vibrateOnByDefault() {
+        show()
+        compose.onNodeWithText("While ringing").assertIsDisplayed()
+        compose.onNodeWithText("Vibrate").performClick()
+        assertFalse(settings.now().vibrate)
+        compose.onNodeWithText("Vibrate").assertIsDisplayed()
+    }
+
     @Test fun walkToStopShowsItsSettingsWhileOn() {
         show()
         compose.onNodeWithText("Steps").assertDoesNotExist()

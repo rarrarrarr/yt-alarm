@@ -8,7 +8,7 @@ Only STOP or Snooze ends the alarm, on the ring screen or on its notification. I
 
 **Walk to stop** (in Settings, off by default): STOP stays off until you've walked a number of steps (6 unless you change it, about 12 feet), so you have to get out of bed. Steps count with the screen off too. The phone's step sensor counts them if it has one and you allow "Physical activity"; otherwise they're counted from the phone's motion, which shaking it can fool. The notification has no Stop button then. Snooze still works unless you also turn on "Snooze needs walking too". If you turn on "Unlock without walking", STOP (and Snooze) work anyway after 10 minutes of ringing; it's off unless you choose it. Without it, if step counting fails, STOP stays off until you force-stop the app (Settings > Apps > YT Alarm > Force stop); Snooze still works unless it needs walking too. A phone with no sensor to count steps at all doesn't ask for any.
 
-While it rings, media and alarm volume are raised to at least 80%, and put back when you stop it.
+While it rings, media and alarm volume are raised to at least 80%, and put back when you stop it. It also vibrates, unless you turn off "Vibrate" in Settings.
 
 The alarm rings whether the phone is locked or in use. If you fell asleep watching a video, that video pauses and the alarm takes over the screen.
 

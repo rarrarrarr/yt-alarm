@@ -81,6 +81,11 @@ fun SettingsScreen(
             )
             if (s.raiseVolume) VolumeFloorRow(s.volumeFloor, onSet = vm::setVolumeFloor)
             SwitchRow(
+                "Vibrate", if (s.vibrate) "While ringing" else "Off", s.vibrate,
+                onChange = vm::setVibrate,
+                Modifier.padding(top = 2.dp),
+            )
+            SwitchRow(
                 "Walk to stop", if (s.walk) "On · ${s.steps} ${if (s.steps == 1) "step" else "steps"}" else "Off", s.walk,
                 onChange = { on ->
                     if (vm.setWalkToStop(on)) stepPermission.launch(Manifest.permission.ACTIVITY_RECOGNITION)

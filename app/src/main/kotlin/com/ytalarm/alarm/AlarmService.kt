@@ -45,6 +45,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var walk: WalkToStop
     @Inject lateinit var tone: AlarmTone
     @Inject lateinit var audio: RingAudio
+    @Inject lateinit var vibration: RingVibration
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
@@ -167,6 +168,7 @@ class AlarmService : Service(), RingControl {
 
     private fun ready(s: AlarmSettings, video: String) {
         walk.start(s, startedAt) { ringing.publish() }
+        if (s.vibrate) vibration.start()
         ringingVideo = video
         // With "Save videos on the phone" off, it streams as it did before saved videos.
         val files = if (s.saveVideos) VideoFiles.find(this, video) else null
@@ -285,6 +287,7 @@ class AlarmService : Service(), RingControl {
         player?.release()
         player = null
         walk.stop()
+        vibration.stop()
         audio.stop()
         // Closes the ring screen too.
         ringing.ended(this)
