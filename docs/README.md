@@ -14,7 +14,7 @@ Any time, independent of the above:
 
 | Plan | What |
 | --- | --- |
-| [modern-standards-plan.md](modern-standards-plan.md) | Backup rules, crashes in the alarm log, a baseline profile if measured slow; practices that wait, and risks to watch |
+| [modern-standards-plan.md](modern-standards-plan.md) | Backup rules, crashes and process deaths in the alarm log, a baseline profile if measured slow; practices that wait, and risks to watch |
 | [phone-checklist.md](phone-checklist.md) | Not a plan: three checks to stage once on a real phone |
 
 ## Done

@@ -17,7 +17,9 @@ What's missing:
   skips the app's whole backup, so the settings aren't backed up either: a new phone or a reinstall starts
   empty.
 - **A crash leaves no trace.** The alarm log records what each alarm did, but an uncaught exception ends the
-  process with nothing written. The log is where a bad morning gets explained.
+  process with nothing written, and so does everything else that ends it: a crash in native code (WebView,
+  ExoPlayer's decoders, the bundled Python), a freeze Android kills (ANR), low memory, a force stop. The log is
+  where a bad morning gets explained, and these are what a silent one would come from.
 - **No baseline profile.** It makes the release build's cold start faster. The cold start that matters is the
   ring screen's, when the alarm fires with the app not running.
 - **Some common practices aren't used**: text in string resources, screenshot tests, a formatter, coverage
@@ -27,8 +29,12 @@ What's missing:
 
 - **Backups keep the settings and the video list, not what can be fetched again**: the saved videos, yt-dlp and
   its update state, and the alarm log (it describes the old phone's mornings).
-- **Crashes go to the local alarm log**, as everything else does. No crash-reporting service and nothing leaves the
-  phone (docs/decisions.md, long-term direction: local first). The log's "Report an issue" then carries them.
+- **Crashes and process deaths go to the local alarm log**, as everything else does. No crash-reporting service and
+  nothing leaves the phone (long-term direction: local first). The log's "Report an issue" then carries them.
+- **Two sources, because each misses what the other sees.** An uncaught-exception handler catches a Java/Kotlin
+  crash as it happens, with its full stack trace. Android's record of how the app's processes ended
+  (`ApplicationExitInfo`, Android 11+) is read on the next start and covers what the handler can't: native
+  crashes, ANRs (with their stack traces), low memory, force stops. On Android 10 only the handler runs.
 - **Measure before building a baseline profile**, as the first-read plan did: the release build's cold start was
   already 179-210 ms on the OnePlus 8 (2026-12-08, the main screen). Build it only if the ring screen's is slow.
 - **Step 4's items wait for a reason that would change**: another user, a translation, a second contributor. Each
@@ -68,19 +74,53 @@ Where things are today (all in device-protected storage unless noted):
 - Tests: a Robolectric test that the rules XML parses and names the right paths is of little use; check it for
   real instead (Checks).
 
-### 2. Crashes in the alarm log
+### 2. Crashes and process deaths in the alarm log
+
+**a. The uncaught-exception handler (as it happens)**
 
 - `App.onCreate` installs a default uncaught-exception handler that writes a `CRASH` line (the exception's class,
-  message and the top of the stack, with the ring ID if one is ringing), then calls the previous handler so the
-  process still ends as Android expects.
+  message and the top of the stack, with the ring ID if one is ringing), then calls the previous handler, Android's,
+  so the process still ends as Android expects ("keeps stopping", then killed).
 - The write must finish before the process dies: a blocking append on the crashing thread, not the usual
-  `AppWork` launch. Keep it short and guard it, so a failure while logging never hides the crash.
-- The Recent alarms screen shows `CRASH` lines in plain words, as `LogText` does for the rest, and Copy and
-  "Report an issue" include them.
-- Lines hold no personal data, as the log's rule says: exception text can include a video ID or a file path, which
-  is fine; nothing else is added.
-- Tests: Robolectric, throw on a thread with the handler installed and read the line back; the previous handler is
-  still called.
+  `AppWork` launch. Keep it short and guard it, so a failure while logging never hides the crash. Out of memory,
+  the write may fail too; (b) still records the death.
+- The line includes the process ID, so (b) can recognize the same death and not log it twice.
+
+**b. How the last processes ended (on the next start), Android 11+**
+
+- On start (`App`, in `AppWork`, off the main thread), read
+  `ActivityManager.getHistoricalProcessExitReasons(packageName, 0, 0)` and log each exit newer than the last one
+  logged as an `EXIT` line: the reason, Android's description, the importance the process had (foreground, a
+  foreground service, cached...) and its time. Save the newest exit's timestamp (a settings key, device-protected
+  like the log) so each is logged once; skip one whose process ID a `CRASH` line already has.
+- **Not every exit is news.** Android kills cached background processes for memory all the time. Log a
+  `LOW_MEMORY` or similar exit only when the process was in the foreground or running a foreground service (that
+  is, likely ringing or downloading); always log crashes, native crashes, ANRs, `INITIALIZATION_FAILURE`, and force
+  stops (`USER_STOPPED`, `USER_REQUESTED`: a force stop can cancel the app's alarms). Skip `EXIT_SELF`. Decide on
+  the rest after seeing real ones.
+- **The ring ID survives the process.** `ActivityManager.setProcessStateSummary` stores a few bytes that come
+  back in that process's `ApplicationExitInfo`. Set it to the ring ID when a ring starts and clear it when it ends,
+  so a death mid-ring is tied to its ring in the log, next to the `RESUMED` line the resumed ring writes.
+- **ANRs come with stack traces** (`getTraceInputStream`). Keep only the main thread's top frames in the line; the
+  log stays small (its 500-line cap).
+- A native crash's tombstone is also available (`getTraceInputStream` for `REASON_CRASH_NATIVE`, Android 12+), but
+  it's a binary protobuf; log only the reason and description at first.
+
+**c. Showing them**
+
+- The Recent alarms screen shows `CRASH` and `EXIT` lines in plain words, as `LogText` does for the rest ("The app
+  crashed: …", "Android stopped the app: low memory, while ringing"), and Copy and "Report an issue" include them.
+- Lines hold no personal data, as the log's rule says: exception text can include a video ID or a file path,
+  which is fine; nothing else is added.
+
+**Tests**
+
+- Robolectric: throw on a thread with the handler installed and read the `CRASH` line back; the previous handler
+  is still called.
+- Exit reasons: put the `ActivityManager` read behind a small binding in its own Hilt module (per the testing
+  habit), so tests feed it exits: logged once, filtered by reason and importance, deduplicated against a `CRASH`
+  line, ring ID read from the summary. Robolectric's `ShadowActivityManager.addApplicationExitInfo` may do without
+  the binding; try it first.
 
 ### 3. Baseline profile: measure first
 
@@ -123,8 +163,12 @@ Each is recorded with what would make it worth doing.
   report for the size (well under 25 MB) and the files. Clear the app's data, `adb shell bmgr restore com.ytalarm`,
   and check the settings and video list came back and the videos didn't. Then see what the alarm does until the
   app is opened, and what a restored ring record does.
-- Step 2: Robolectric tests; on the OnePlus, a debug-only way to crash (or `adb shell am crash com.ytalarm`), then
-  the line on the Recent alarms screen.
+- Step 2, on the OnePlus (Android 13), each followed by opening the app and reading Recent alarms:
+  - A crash: `adb shell am crash com.ytalarm` → one `CRASH` line, and no duplicate `EXIT` line for it.
+  - A death mid-ring: Test in 10 s, then kill the app's process while it rings (debug build:
+    `adb shell run-as com.ytalarm kill -9 <pid>`, the pid from `adb shell pidof com.ytalarm`) → an `EXIT` line with the ring's ID, next to `RESUMED`.
+  - A force stop: `adb shell am force-stop com.ytalarm` → an `EXIT` line saying so.
+  - An ANR, if a debug-only way to freeze the main thread is easy to add; otherwise left to the unit tests.
 - Step 3: the measurements, recorded in "Status".
 
 ## Status
