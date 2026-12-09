@@ -14,7 +14,7 @@ Any time, independent of the above:
 
 | Plan | What |
 | --- | --- |
-| [phone-checklist.md](phone-checklist.md) | Not a plan: what's been built but never seen on a real phone |
+| [phone-checklist.md](phone-checklist.md) | Not a plan: three checks to stage once on a real phone |
 
 ## Done
 
