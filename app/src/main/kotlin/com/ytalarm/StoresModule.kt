@@ -8,10 +8,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import com.ytalarm.settings.AlarmSettingsRepository
@@ -43,27 +39,4 @@ object StoresModule {
 
     @Provides @Singleton @YtDlpStatusStore
     fun ytDlpStatus(@ApplicationContext c: Context): DataStore<Preferences> = YtDlpUpdater.openStore(c)
-}
-
-/** Counts the settings' reads and writes under way, for tests to wait on (docs/app-scope-plan.md, step 3). */
-internal object Stores {
-    private val busy = ConcurrentHashMap<Context, AtomicInteger>()
-
-    /**
-     * How many reads and writes ([onIo]) are under way, until their callers have resumed: tests wait for none
-     * (settingsIdling, awaitSettings). By Application, a new one in each test: a test that ends mid-read never
-     * resumes (Robolectric drops the main thread's waiting messages), and mustn't hold up the next.
-     */
-    fun busy(c: Context): Int = busy[c.applicationContext]?.get() ?: 0
-
-    /** Runs [block], a read or write of [c]'s settings, on [io] (the injected IoDispatcher), counted in [busy]. */
-    suspend fun <T> onIo(c: Context, io: CoroutineDispatcher, block: suspend () -> T): T {
-        val count = busy.getOrPut(c.applicationContext) { AtomicInteger() }
-        count.incrementAndGet()
-        try {
-            return withContext(io) { block() }
-        } finally {
-            count.decrementAndGet()
-        }
-    }
 }

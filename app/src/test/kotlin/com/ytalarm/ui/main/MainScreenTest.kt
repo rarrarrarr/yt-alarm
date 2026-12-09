@@ -66,7 +66,7 @@ class MainScreenTest {
         // Adding a video, Try again and Set alarm queue downloads.
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         // Compose's idling waits for the settings' reads and writes too, which run on IO.
-        compose.registerIdlingResource(settingsIdling(app))
+        compose.registerIdlingResource(settingsIdling())
     }
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.

@@ -14,8 +14,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
@@ -27,8 +25,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
 import com.ytalarm.AlarmSettingsStore
-import com.ytalarm.IoDispatcher
-import com.ytalarm.Stores
 import com.ytalarm.WallClock
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.alarm.RaisedVolume
@@ -87,15 +83,12 @@ data class AlarmSettings(
  */
 @Singleton
 class AlarmSettingsRepository @Inject constructor(
-    @ApplicationContext context: Context,
     private val clock: WallClock,
-    @IoDispatcher private val io: CoroutineDispatcher,
+    private val settingsIo: SettingsIo,
     private val library: VideoLibrary,
     /** The settings' file ([Store]), from StoresModule. internal: tests set up settings through it. */
     @AlarmSettingsStore internal val store: DataStore<Preferences>,
 ) {
-    private val c = context.applicationContext
-
     /**
      * Makes the settings' file, for StoresModule: one per app, as DataStore allows only one per file. It lives in
      * device-protected storage, which Android lets the app read after a reboot before the phone's first unlock:
@@ -141,12 +134,12 @@ class AlarmSettingsRepository @Inject constructor(
     // On IO, whoever calls: DataStore runs part of a read in the caller's coroutine, and from the main thread
     // its next step would wait for the main thread. The screens' first read blocks the main thread
     // (ScreenViewModel), so that would wait for good. Seen in tests: MainActivity.onResume's AppWork against
-    // the main screen's first read. Counted in Stores.busy, which tests wait on.
-    private suspend fun read(): Preferences = Stores.onIo(c, io) { store.data.first() }
+    // the main screen's first read. Counted in SettingsIo.busy, which tests wait on.
+    private suspend fun read(): Preferences = settingsIo.run { store.data.first() }
 
     /** Saves [changes]: edit returns once the file is written, as commit() did. apply() once lost the alarm time when the process ended right after. */
     private suspend fun write(changes: (MutablePreferences) -> Unit) {
-        Stores.onIo(c, io) { store.edit { changes(it) } }
+        settingsIo.run { store.edit { changes(it) } }
         version.update { it + 1 }
     }
 

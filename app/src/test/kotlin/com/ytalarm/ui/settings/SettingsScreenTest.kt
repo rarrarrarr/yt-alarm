@@ -55,7 +55,7 @@ class SettingsScreenTest {
         // Saving on and off, Try again and Delete queue or cancel downloads.
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         // Compose's idling waits for the settings' reads and writes too, which run on IO.
-        compose.registerIdlingResource(settingsIdling(app))
+        compose.registerIdlingResource(settingsIdling())
     }
 
     private var logOpened = 0
@@ -138,7 +138,7 @@ class SettingsScreenTest {
 
         compose.onNodeWithContentDescription("Delete youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
         compose.onNodeWithText("Delete").performClick()
-        awaitSettings(app)
+        awaitSettings()
         assertNull(library.get("bbbbbbbbbbb"))
         compose.onNodeWithText("youtu.be/bbbbbbbbbbb").assertDoesNotExist()
     }

@@ -1,6 +1,6 @@
 # App-wide singletons into Hilt
 
-Plan written 2026-12-08, from the tech debt review. Steps 1 and 2 built; see Status.
+Plan written 2026-12-08, from the tech debt review. Done (step 3 as 3b); see Status.
 
 **Order:** after docs/ring-split-plan.md (it moves most of `AppWork`'s callers, and turns `Volumes` into an
 injected class) and after docs/first-read-plan.md (step 2 here depends on the main thread never blocking).
@@ -132,3 +132,13 @@ check on the OnePlus (no emulator): v1.0.101 installed fresh, daily alarm set fo
 installed over it with `adb install -r` without opening it: AlarmManager held a new AlarmReceiver alarm for the same
 07:00, so the new code read "Alarm on" from the old file. Left: the main phone, after a release (alarm time and
 settings come through).
+
+**Step 3 built 2026-12-08, as 3b.** 3a wasn't tried: the screens' first read still blocks the main thread
+(first-read-plan ended at step 1), and the note at the top says 3a would deadlock against it. `SettingsIo`
+(`settings/SettingsIo.kt`, `@Singleton`) runs the settings' reads and writes on `@IoDispatcher` and counts them;
+`AlarmSettingsRepository` takes it in place of the dispatcher (and no longer needs a Context). Since Hilt makes one
+per test, the count is no longer kept per Application. `Stores.kt` became `StoresModule.kt` (module and
+qualifiers only). `awaitSettings()` and `settingsIdling()` lost their Context parameter and find `SettingsIo`
+through `AppEntryPoint.settingsIo()`.
+Checks: unit tests 3 runs, 408 pass each; lint, `assembleRelease`; on the OnePlus (`device-checks.sh --wipe`) device
+tests, `reboot-test.sh --pin` and the release smoke test pass. Left: the main phone after the release.

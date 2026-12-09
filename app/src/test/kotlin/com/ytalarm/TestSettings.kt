@@ -49,9 +49,11 @@ fun AlarmSettingsRepository.saved(): Preferences = runBlocking { store.data.firs
 fun awaitAppWork() = awaitMain("AppWork") { appWork().job.children.any { it.isActive } }
 
 /** The test's AppWork: Hilt makes a new one for each test. */
-private fun appWork(): AppWork =
+private fun appWork(): AppWork = entryPoint().appWork()
+
+/** The test's app objects, made again by Hilt for each test. */
+private fun entryPoint(): AppEntryPoint =
     EntryPointAccessors.fromApplication(ApplicationProvider.getApplicationContext<Context>(), AppEntryPoint::class.java)
-        .appWork()
 
 /**
  * Runs the main thread's messages until [busy] is false, for up to about 5 s. Counted in sleeps, not by the
@@ -86,14 +88,14 @@ fun AlarmSettingsRepository.startRingNow(random: Random = Random.Default) = runB
  * AlarmSettingsRepository.current.
  */
 fun AlarmSettingsRepository.now(): AlarmSettings {
-    awaitSettings(ApplicationProvider.getApplicationContext())
+    awaitSettings()
     return runBlocking { current() }
 }
 
-/** Waits for [c]'s settings' reads and writes under way (Stores.busy), running the main thread's messages. */
-fun awaitSettings(c: Context) = awaitMain("A settings read or write") { Stores.busy(c) > 0 }
+/** Waits for the settings' reads and writes under way (SettingsIo.busy), running the main thread's messages. */
+fun awaitSettings() = awaitMain("A settings read or write") { entryPoint().settingsIo().busy > 0 }
 
-/** For Compose tests: idle only once none of [c]'s settings is being read or written, on IO, off Compose's watch. */
-fun settingsIdling(c: Context) = object : androidx.compose.ui.test.IdlingResource {
-    override val isIdleNow get() = Stores.busy(c) == 0
+/** For Compose tests: idle only once none of the settings is being read or written, on IO, off Compose's watch. */
+fun settingsIdling() = object : androidx.compose.ui.test.IdlingResource {
+    override val isIdleNow get() = entryPoint().settingsIo().busy == 0
 }
