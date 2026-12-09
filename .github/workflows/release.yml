@@ -52,10 +52,13 @@ jobs:
         run: ./gradlew test assembleRelease
       - name: Check the signatures
         run: |
-          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner
+          # apksigner's jar, run with the JDK set up above, so --enable-native-access goes straight to Java (Conscrypt
+          # loads a native library, which JDK 25 wants allowed rather than warned about). Its wrapper script mangles
+          # the flag, on Windows at least.
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)lib/apksigner.jar
           for apk in app/build/outputs/apk/release/*.apk; do
             case "$apk" in *-unsigned.apk) echo "::error::$apk is unsigned"; exit 1 ;; esac
-            certs=$("$apksigner" verify --print-certs "$apk")
+            certs=$(java --enable-native-access=ALL-UNNAMED -jar "$apksigner" verify --print-certs "$apk")
             # Every signer's digest, whatever apksigner's version labels the line ("Signer #1", "V2 Signer").
             digests=$(printf '%s\n' "$certs" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
             if [ "$digests" != "$EXPECTED_CERT_SHA256" ]; then

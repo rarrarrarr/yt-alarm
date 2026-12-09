@@ -17,7 +17,7 @@ import javax.inject.Singleton
  * safe before the phone's first unlock.
  */
 @Singleton
-class RingVibration @Inject constructor(@param:ApplicationContext context: Context) {
+class RingVibration @Inject constructor(@ApplicationContext context: Context) {
     private val c = context.applicationContext
     private val vibrator: Vibrator?
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

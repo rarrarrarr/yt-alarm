@@ -136,6 +136,11 @@ android {
 
     // Robolectric reads the merged manifest and resources to run the app's components in tests.
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Robolectric loads its native Android runtime: allowed outright, as JDK 25 asks, rather than warned about.
+    // The sun.misc.Unsafe warning stays on purpose: DataStore's bundled protobuf needs Unsafe (with
+    // --sun-misc-unsafe-memory-access=deny, 177 tests fail, 2026-12-09). A JDK that denies it by default breaks these
+    // tests until DataStore moves off it. Only the JVM that runs them: the app on the phone is unaffected.
+    testOptions.unitTests.all { it.jvmArgs("--enable-native-access=ALL-UNNAMED") }
 
     // The release key, kept out of the repo (README, "Signing"): from Gradle properties (~/.gradle/gradle.properties)
     // or environment variables of the same names (CI). Without them, release builds are unsigned and debug builds
