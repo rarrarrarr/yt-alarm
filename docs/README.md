@@ -1,8 +1,8 @@
 # Plans
 
 Each plan says why, what was decided, and the steps, with a "Status" section at the end that records what was
-done and found. A finished plan stays as written: it records what was true then, and code comments point at
-some of them.
+done and found. When a plan is finished, its lasting decisions go into [decisions.md](decisions.md) and the plan is
+deleted; code comments point at decisions.md, not at plans.
 
 ## To do, in this order
 
@@ -20,14 +20,5 @@ Any time, independent of the above:
 
 ## Done
 
-| Plan | What |
-| --- | --- |
-| [app-scope-plan.md](app-scope-plan.md) | `AppWork`, the DataStores and the settings' read counter (`SettingsIo`) into Hilt (main phone check open) |
-| [small-fixes-plan.md](small-fixes-plan.md) | A snooze kept across a force stop or reinstall (the icon fix dropped) |
-| [first-read-plan.md](first-read-plan.md) | Measured the screens' blocking first read: 2-6 ms on the OnePlus 8, so it stays |
-| [ring-split-plan.md](ring-split-plan.md) | `AlarmService` split into `RingNotifications`, `WalkToStop`, `AlarmTone`, `RingAudio` and `Ringing`; no static state (main phone check still open) |
-| [offline-video-plan.md](offline-video-plan.md) | Saved videos with yt-dlp, shuffle, signature-checked yt-dlp updates |
-| [compose-plan.md](compose-plan.md) | Views to Compose |
-| [flows-plan.md](flows-plan.md) | Polling to flows |
-| [architecture-plan.md](architecture-plan.md) | Reads off the main thread, DataStore, Hilt |
-| [packages-plan.md](packages-plan.md) | Packages by feature (the phone check after step 4 is still open) |
+Finished plans are deleted. Their lasting decisions, and how to get a deleted plan back from git, are in
+[decisions.md](decisions.md).

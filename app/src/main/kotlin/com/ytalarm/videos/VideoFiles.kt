@@ -6,7 +6,8 @@ import java.io.File
 /**
  * Where a saved video's files live: `videos/<id>/` in device-protected storage, so the alarm can play
  * them before the phone's first unlock after a restart. The video and audio are separate files, as
- * YouTube serves them (docs/offline-video-plan.md); a video file with its own sound needs no audio file.
+ * YouTube serves them (docs/decisions.md, "Saved videos and yt-dlp"); a video file with its own sound needs no
+ * audio file.
  */
 object VideoFiles {
     class Files(val video: File, val audio: File?)

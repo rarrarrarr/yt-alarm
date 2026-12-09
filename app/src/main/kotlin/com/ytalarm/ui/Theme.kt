@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * The mockups' colours (docs/offline-video-plan.md has the link). The Compose theme is built from them.
+ * The mockups' colours (docs/decisions.md has the link). The Compose theme is built from them.
  * res/values/themes.xml repeats some for the window, which shows before Compose draws.
  */
 object Palette {

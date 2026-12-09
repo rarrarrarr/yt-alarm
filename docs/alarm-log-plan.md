@@ -3,7 +3,7 @@
 Plan written 2026-12-07, after the late ring (an alarm or snooze due during a reboot rings up to an hour
 late, `AlarmRules.LATE_MS`). Steps 1-6 built; see Status.
 
-**Order (decided 2026-12-08):** after docs/ring-split-plan.md steps 1-5. That plan gives each event below one
+**Order (decided 2026-12-08):** after the ring split (done; docs/decisions.md, "Ringing"). It gives each event below one
 owner (`Ringing`, `AlarmTone`, `RingAudio`), so steps 2-3 here add each line in one place instead of in
 `AlarmService`. Step 1 (`AlarmLog` itself) doesn't touch the service and can go first.
 

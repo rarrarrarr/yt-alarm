@@ -68,7 +68,7 @@ import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.R
 
 /*
- * The pieces every Compose screen builds from, in the mockups' look (docs/compose-plan.md).
+ * The pieces every Compose screen builds from, in the mockups' look (docs/decisions.md, "UI").
  */
 
 /** A screen's title bar, 64 dp: the title, after a back arrow calling [onBack] if given. */

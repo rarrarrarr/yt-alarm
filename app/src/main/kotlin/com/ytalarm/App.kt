@@ -12,9 +12,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The app, and Hilt's root (@HiltAndroidApp): what's injected lives as long as it does (docs/architecture-plan.md,
- * step 4). Making it touches no storage, so the process can start before the phone's first unlock after a
- * restart, to ring the alarm.
+ * The app, and Hilt's root (@HiltAndroidApp): what's injected lives as long as it does. Making it touches no
+ * storage, so the process can start before the phone's first unlock after a restart, to ring the alarm.
  *
  * Starts WorkManager on demand, the first time Downloads uses it, rather than with the app (the manifest turns
  * its automatic start off): WorkManager can't open its records before the first unlock. Hilt makes the workers

@@ -1,7 +1,7 @@
 # Test reliability
 
 Plan written 2026-12-08, from the tech debt review. Nothing built yet. Steps 1-3 can go any time. Step 4 is
-easiest after docs/ring-split-plan.md.
+easiest after the ring split (done).
 
 ## Why
 
