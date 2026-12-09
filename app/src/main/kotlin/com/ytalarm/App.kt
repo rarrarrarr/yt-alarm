@@ -34,7 +34,7 @@ class App : Application(), Configuration.Provider {
  * new one for each test.
  */
 @Singleton
-class AppWork @Inject constructor(@ApplicationScope private val scope: CoroutineScope) {
+class AppWork @Inject constructor(@param:ApplicationScope private val scope: CoroutineScope) {
 
     /** For tests: the work still running is this job's children. */
     internal val job: Job get() = scope.coroutineContext[Job]!!

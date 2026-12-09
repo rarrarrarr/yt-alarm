@@ -83,8 +83,13 @@ class DownloadWorkerTest {
         TestListenableWorkerBuilder<DownloadWorker>(app)
             // As Hilt makes it (HiltWorkerFactory), with the fakes in place of what it injects.
             .setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(c: Context, name: String, params: WorkerParameters) =
-                    DownloadWorker(c, params, fake, updates, downloads, library, settings, Dispatchers.IO)
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ) = DownloadWorker(
+                    appContext, workerParameters, fake, updates, downloads, library, settings, Dispatchers.IO,
+                )
             })
             .setInputData(workDataOf(DownloadWorker.ID to id))
             .setProgressUpdater(ProgressUpdater { _, _, data -> sent += data; Futures.immediateFuture(null) })

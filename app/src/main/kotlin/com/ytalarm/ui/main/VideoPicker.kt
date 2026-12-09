@@ -17,8 +17,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,7 +29,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,17 +82,20 @@ fun VideoPicker(
 ) {
     val c = LocalContext.current
     // What's being typed stays here: it's the text field's, and goes when the sheet closes.
-    var link by rememberSaveable { mutableStateOf("") }
+    val link = rememberTextFieldState()
     var linkError by rememberSaveable { mutableStateOf(false) }
 
     fun add() {
-        if (onAdd(link)) link = "" else linkError = true
+        if (onAdd(link.text.toString())) link.clearText() else linkError = true
     }
 
     // Open all the way, not half: the list is at the bottom. Swiping down closes it.
     ModalBottomSheet(
         onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         // The mockup's #211F26 (M3's default sheet colour is one step darker).
         containerColor = Palette.Surface,
     ) {
@@ -96,7 +103,7 @@ fun VideoPicker(
             Text("Wake-up video", fontSize = 22.sp)
             Text("Add a video", Modifier.padding(top = 14.dp), color = Palette.TextDim, fontSize = 13.sp)
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LinkField(link, error = linkError, onChange = { link = it; linkError = false }, onDone = ::add, Modifier.weight(1f))
+                LinkField(link, error = linkError, onEdit = { linkError = false }, onDone = ::add, Modifier.weight(1f))
                 Pill("Add", filled = true, onClick = ::add, height = 48.dp)
             }
             if (linkError) {
@@ -145,10 +152,16 @@ fun VideoPicker(
 
 /** The link to add: one line, 48 dp tall, as in the mockups (M3's text field is 56). */
 @Composable
-private fun LinkField(value: String, error: Boolean, onChange: (String) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+private fun LinkField(
+    state: TextFieldState,
+    error: Boolean,
+    onEdit: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(8.dp)
     BasicTextField(
-        value, onChange,
+        state,
         modifier.height(48.dp)
             .background(Palette.Field, shape)
             .border(1.dp, if (error) Palette.Error else Palette.OutlineDim, shape)
@@ -156,14 +169,16 @@ private fun LinkField(value: String, error: Boolean, onChange: (String) -> Unit,
                 contentDescription = "Add a video"
                 if (error) error("That doesn't look like a YouTube link")
             },
-        singleLine = true,
+        // Typing or pasting clears the error; clearing the field after an add doesn't come through here.
+        inputTransformation = { onEdit() },
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = TextStyle(color = Palette.Text, fontSize = 15.sp),
         cursorBrush = SolidColor(Palette.Accent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        decorationBox = { field ->
+        onKeyboardAction = { onDone() },
+        decorator = { field ->
             Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text("Paste a YouTube link", color = Palette.TextDim, fontSize = 15.sp)
+                if (state.text.isEmpty()) Text("Paste a YouTube link", color = Palette.TextDim, fontSize = 15.sp)
                 field()
             }
         },

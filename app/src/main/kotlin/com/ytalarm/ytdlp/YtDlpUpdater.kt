@@ -86,12 +86,12 @@ data class YtDlpStatus(val version: String, val channel: String, val updatedAt: 
 class YtDlpUpdater @Inject constructor(
     @ApplicationContext context: Context,
     private val clock: WallClock,
-    @IoDispatcher private val io: CoroutineDispatcher,
+    @param:IoDispatcher private val io: CoroutineDispatcher,
     private val http: Http,
     private val signature: SignatureCheck,
     private val log: AlarmLog,
     /** The status's file ([openStore]), from StoresModule. internal: tests set up a status through it. */
-    @YtDlpStatusStore internal val store: DataStore<Preferences>,
+    @param:YtDlpStatusStore internal val store: DataStore<Preferences>,
 ) : YtDlpUpdates {
     private val c = context.applicationContext
 
@@ -100,7 +100,7 @@ class YtDlpUpdater @Inject constructor(
         fun verify(sums: ByteArray, sig: ByteArray): Boolean
 
         /** The real check, with the key built into the app (YtDlpSignature). */
-        class Real @Inject constructor(@ApplicationContext private val c: Context) : SignatureCheck {
+        class Real @Inject constructor(@param:ApplicationContext private val c: Context) : SignatureCheck {
             override fun verify(sums: ByteArray, sig: ByteArray) =
                 c.resources.openRawResource(R.raw.ytdlp_signing_key).use { YtDlpSignature.verify(sums, sig, it) }
         }

@@ -2,9 +2,8 @@ package com.ytalarm.ui.log
 
 import android.app.Application
 import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.ResolveInfo
-import androidx.core.net.toUri
+import android.content.ComponentName
+import android.content.IntentFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -21,9 +20,17 @@ class BrowserTest {
 
     /** Installs an app that opens web addresses: a browser. */
     private fun installBrowser(pkg: String) {
-        val web = Intent(Intent.ACTION_VIEW, "https://example.com/".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
-        val info = ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.Main" } }
-        shadowOf(app.packageManager).addResolveInfoForIntent(web, info)
+        val main = ComponentName(pkg, "$pkg.Main")
+        // What a browser declares in its manifest: it views https links.
+        val web = IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addDataScheme("https")
+        }
+        shadowOf(app.packageManager).run {
+            addActivityIfNotPresent(main)
+            addIntentFilterForActivity(main, web)
+        }
     }
 
     @Test fun opensInTheBrowser() {

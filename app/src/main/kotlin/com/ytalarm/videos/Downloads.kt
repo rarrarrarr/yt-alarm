@@ -265,7 +265,7 @@ class DownloadWorker @AssistedInject constructor(
     private val downloads: Downloads,
     private val library: VideoLibrary,
     private val settings: AlarmSettingsRepository,
-    @IoDispatcher private val io: CoroutineDispatcher,
+    @param:IoDispatcher private val io: CoroutineDispatcher,
 ) : CoroutineWorker(context, params) {
     private val id = inputData.getString(ID).orEmpty()
 

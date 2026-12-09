@@ -73,7 +73,8 @@ class AlarmServiceTest {
     private var videoTime = 0.0
 
     private val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
-    private val accel = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_ACCELEROMETER)
+    private val accel = org.robolectric.shadows.SensorBuilder.newBuilder()
+        .setType(android.hardware.Sensor.TYPE_ACCELEROMETER).build()
 
     // Robolectric's phone has no sensors unless given one; walk to stop needs one to ask for steps.
     @Before fun giveAccelerometer() = shadowOf(sensors).addSensor(accel)
@@ -630,8 +631,8 @@ class AlarmServiceTest {
         // Two seconds of walking, 50 readings a second.
         for (i in 0 until 100) {
             val g = (AccelSteps.GRAVITY + 3 * Math.sin(2 * Math.PI * 2 * i / 50.0)).toFloat()
-            val e = org.robolectric.shadows.SensorEventBuilder.newBuilder()
-                .setSensor(accel).setTimestamp(i * 20_000_000L).setValues(floatArrayOf(0f, 0f, g)).build()
+            val e = org.robolectric.shadows.SensorEventBuilder.newBuilder(accel, floatArrayOf(0f, 0f, g))
+                .setTimestamp(i * 20_000_000L).build()
             shadowOf(sensors).sendSensorEventToListeners(e)
         }
         assertTrue("${ringing.stepsLeft} of $needed left", ringing.stepsLeft <= needed - 3)

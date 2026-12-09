@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,16 +139,23 @@ fun SettingsScreen(
 private fun VolumeFloorRow(percent: Int, onSet: (Int) -> Unit) {
     var dragging by remember { mutableStateOf<Int?>(null) }
     val shown = dragging ?: percent
+    val slider = remember {
+        // steps: the stops between the two ends
+        SliderState(percent.toFloat(), steps = 100 / VOLUME_STEP - 2, VOLUME_STEP.toFloat()..100f)
+    }
+    // Follows the saved value, except while it's being dragged.
+    LaunchedEffect(percent) { if (dragging == null) slider.value = percent.toFloat() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Slider(
-            value = shown.toFloat(),
-            onValueChange = { dragging = (it / VOLUME_STEP).roundToInt() * VOLUME_STEP },
+            slider,
+            onValueChange = {
+                slider.value = it
+                dragging = (it / VOLUME_STEP).roundToInt() * VOLUME_STEP
+            },
             onValueChangeFinished = {
                 dragging?.let(onSet)
                 dragging = null
             },
-            valueRange = VOLUME_STEP.toFloat()..100f,
-            steps = 100 / VOLUME_STEP - 2, // the stops between the two ends
             modifier = Modifier.weight(1f).semantics { contentDescription = "Lowest volume" },
         )
         Text("$shown%", color = Palette.TextDim, fontSize = 16.sp)

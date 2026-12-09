@@ -14,7 +14,7 @@ import com.ytalarm.IoDispatcher
  * never resumes (Robolectric drops the main thread's waiting messages), and mustn't hold up the next.
  */
 @Singleton
-class SettingsIo @Inject constructor(@IoDispatcher private val io: CoroutineDispatcher) {
+class SettingsIo @Inject constructor(@param:IoDispatcher private val io: CoroutineDispatcher) {
     private val count = AtomicInteger()
 
     /** How many reads and writes are under way. */

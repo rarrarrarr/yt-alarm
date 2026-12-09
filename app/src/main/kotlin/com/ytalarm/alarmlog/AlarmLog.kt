@@ -45,7 +45,7 @@ data class LogEntry(
 class AlarmLog @Inject constructor(
     @ApplicationContext context: Context,
     private val clock: WallClock,
-    @IoDispatcher private val io: CoroutineDispatcher,
+    @param:IoDispatcher private val io: CoroutineDispatcher,
 ) {
     private val c = context.applicationContext
     private val mutex = Mutex()

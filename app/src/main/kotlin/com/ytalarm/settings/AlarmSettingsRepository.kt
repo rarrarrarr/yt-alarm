@@ -90,7 +90,7 @@ class AlarmSettingsRepository @Inject constructor(
     private val settingsIo: SettingsIo,
     private val library: VideoLibrary,
     /** The settings' file ([Store]), from StoresModule. internal: tests set up settings through it. */
-    @AlarmSettingsStore internal val store: DataStore<Preferences>,
+    @param:AlarmSettingsStore internal val store: DataStore<Preferences>,
 ) {
     /**
      * Makes the settings' file, for StoresModule: one per app, as DataStore allows only one per file. It lives in

@@ -237,8 +237,11 @@ class YtDlpUpdaterTest {
         val updater = updater()
         TestListenableWorkerBuilder<YtDlpCheckWorker>(app)
             .setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(c: Context, name: String, params: WorkerParameters) =
-                    YtDlpCheckWorker(c, params, updater, clock, alarmLog)
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ) = YtDlpCheckWorker(appContext, workerParameters, updater, clock, alarmLog)
             })
             .build()
             .doWork()
