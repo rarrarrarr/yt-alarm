@@ -187,6 +187,28 @@ Checked on the OnePlus with the local transport (put back to Google after):
 Not yet seen: a real Google restore (a reinstall or a new phone), and whether the alarm is set before the app is
 first opened after one. Videos are downloaded again when the app is opened (queueAll), as before.
 
+**Step 2 done 2026-12-09.** `alarmlog/CrashLog.kt`: `install()` (from `App.onCreate`) writes a `CRASH` line (exception,
+message, root cause, first app frame as `where`, top 8 frames, thread, pid) with a blocking write of at most 2 s, then
+hands the crash to Android's handler. `logExits()` (each start, in AppWork) reads `ProcessExits` (Android's exit records,
+a binding in its own module) and writes an `EXIT` line per new death worth it (`ExitRules.worthLogging`): reason,
+importance, time of death (`exitAt`), pid, Android's description, an ANR's main-thread frames. The first look ever
+only saves where the records stand (`exits_logged_until`, forgotten on restore). Recent alarms says them in words
+(`LogText`). Changed from the plan:
+- **No `setProcessStateSummary`.** WebView, in the same process, writes its own data there (Chromium's version and
+  crash keys), so the ring ID came back as garbage, and writing ours would have overwritten WebView's. The ring is
+  found from the log instead (`ExitRules.ringingAt`): the last ring begun (RANG) and not yet ended by STOPPED or by
+  an earlier death's EXIT line.
+Checked on the OnePlus (Android 13): `am crash` gave one `CRASH` line and no duplicate `EXIT`; a force stop mid-ring
+gave `EXIT` "user requested", "foreground", with that ring's ID; an app install gave `EXIT` "user requested"
+("installPackageLI") with no ring. Not checked on a device: a kill mid-ring (OxygenOS refuses `kill` even through
+`run-as`), an ANR, a native crash, low memory. Their paths are the same code with another reason; the unit tests cover
+the rules.
+
+**Seen during step 2's check (not changed):** a ring cut off by a force stop rings again on the next update or reboot
+within the hour (AlarmScheduler.resumeRing), as one cut off by a crash does: until now the app couldn't tell them
+apart. With the exit reasons it now can ("user requested"). Whether a ring you force-stopped should stay stopped is
+a decision for later.
+
 **Found during step 1's check, fixed:** Snooze with the app's main screen behind the ring screen (Test in 10 s, or the
 app open when the alarm went off) rang again at once. Snooze closed the ring screen at once but rang on until the
 snooze was saved; the main screen, back in front, saw the ring still under way and reopened the ring screen

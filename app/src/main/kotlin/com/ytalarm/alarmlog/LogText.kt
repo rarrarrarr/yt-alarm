@@ -89,6 +89,10 @@ object LogText {
                 else -> "Restart: ${s("broadcast")}"
             }
             LogKind.YTDLP -> ytDlp(d)
+            LogKind.CRASH -> "The app crashed: " + listOfNotNull(
+                s("exception")?.substringAfterLast('.'), s("message"),
+            ).joinToString(": ") + (s("where")?.let { " (at $it)" } ?: "")
+            LogKind.EXIT -> exit(d, zone)
         }.ifEmpty { fallback(e) }
     }
 
@@ -162,6 +166,33 @@ object LogText {
             "bundled" -> "yt-dlp ${d["version"]} from the app update replaced ${d["before"]}"
             else -> ""
         }
+    }
+
+    private fun exit(d: Map<String, Any>, zone: ZoneId): String {
+        val why = when (val r = d["reason"]) {
+            "crash" -> "it crashed"
+            "native crash" -> "it crashed (in native code)"
+            "anr" -> "it froze (not responding)"
+            "low memory" -> "low memory"
+            "user requested" -> "force stopped or swiped away"
+            "user stopped" -> "stopped by the user"
+            "permission change" -> "a permission was changed"
+            "excessive resource usage" -> "it used too much battery or CPU"
+            "initialization failure" -> "it failed to start"
+            "signaled" -> "killed by the system"
+            "dependency died" -> "something it depends on ended"
+            "freezer" -> "frozen in the background"
+            "other" -> "for another reason"
+            else -> r.toString()
+        }
+        val doing = when (d["importance"]) {
+            "foreground" -> ", while in front"
+            "foreground service" -> ", while ringing or downloading"
+            else -> ""
+        }
+        val at = (d["exitAt"] as? Number)?.let { " at ${TIME.format(Instant.ofEpochMilli(it.toLong()).atZone(zone))}" }.orEmpty()
+        val desc = (d["description"] as? String)?.let { " ($it)" }.orEmpty()
+        return "The app was ended$at: $why$doing$desc"
     }
 
     private fun fallback(e: LogEntry) = e.kind.name + " " + e.detail.entries.joinToString(", ") { "${it.key}=${it.value}" }

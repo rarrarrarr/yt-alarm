@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
+import com.ytalarm.alarmlog.CrashLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -22,6 +23,15 @@ import javax.inject.Singleton
 @HiltAndroidApp
 class App : Application(), Configuration.Provider {
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var crashLog: CrashLog
+    @Inject lateinit var appWork: AppWork
+
+    override fun onCreate() {
+        super.onCreate() // Hilt injects here
+        // Crashes from now on, and how the last processes ended, into the alarm log.
+        crashLog.install()
+        appWork.launch { crashLog.logExits() }
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()

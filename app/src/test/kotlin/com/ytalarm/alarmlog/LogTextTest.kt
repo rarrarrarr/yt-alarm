@@ -74,6 +74,26 @@ class LogTextTest {
     }
 
     /** A line this version can't put in words still shows what it holds. */
+    @Test fun crashesAndExits() {
+        assertEquals(
+            "The app crashed: IllegalStateException: boom (at com.ytalarm.alarm.Ringing.stop(Ringing.kt:12))",
+            say(LogKind.CRASH, "exception" to "java.lang.IllegalStateException", "message" to "boom", "where" to "com.ytalarm.alarm.Ringing.stop(Ringing.kt:12)"),
+        )
+        assertEquals("The app crashed: NullPointerException", say(LogKind.CRASH, "exception" to "java.lang.NullPointerException"))
+        assertEquals(
+            "The app was ended at 03:12:00: low memory, while ringing or downloading",
+            say(LogKind.EXIT, "reason" to "low memory", "importance" to "foreground service", "exitAt" to at(3, 12)),
+        )
+        assertEquals(
+            "The app was ended at 03:12:00: it froze (not responding), while in front (Input dispatching timed out)",
+            say(LogKind.EXIT, "reason" to "anr", "importance" to "foreground", "exitAt" to at(3, 12), "description" to "Input dispatching timed out"),
+        )
+        assertEquals(
+            "The app was ended at 03:12:00: force stopped or swiped away",
+            say(LogKind.EXIT, "reason" to "user requested", "importance" to "cached", "exitAt" to at(3, 12)),
+        )
+    }
+
     @Test fun unknownDetailFallsBack() = assertEquals("YTDLP result=new thing", say(LogKind.YTDLP, "result" to "new thing"))
 
     @Test fun daysNewestFirst() {

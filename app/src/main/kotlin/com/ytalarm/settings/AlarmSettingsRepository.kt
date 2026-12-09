@@ -394,6 +394,11 @@ class AlarmSettingsRepository @Inject constructor(
      */
     internal suspend fun testDue(): Long = read()[TEST_DUE] ?: 0L
 
+    /** For CrashLog: the time of the newest process exit already logged, or null before the first look. */
+    internal suspend fun exitsLoggedUntil(): Long? = read()[EXITS_LOGGED_UNTIL]
+
+    internal suspend fun saveExitsLoggedUntil(at: Long) = write { it[EXITS_LOGGED_UNTIL] = at }
+
     /** For AlarmScheduler: the ring ID (AlarmLog) of the test alarm waiting, or null. */
     internal suspend fun testRing(): String? = read()[TEST_RING]
 
@@ -446,11 +451,14 @@ class AlarmSettingsRepository @Inject constructor(
         val RING_ID = stringPreferencesKey("ring_id")
         val TEST_DUE = longPreferencesKey("test_due")
         val TEST_RING = stringPreferencesKey("test_ring")
+        val EXITS_LOGGED_UNTIL = longPreferencesKey("exits_logged_until")
 
         /** What a restore forgets (ForgetOtherPhone): about the old phone's alarms, not settings. */
         val OTHER_PHONE: List<Preferences.Key<*>> = listOf(
             RINGING_SINCE, RINGING_VIDEO, RING_ID, RAISED_VOLUMES, REPLAY_VIDEO,
             SNOOZE_UNTIL, SNOOZE_VIDEO, SNOOZE_RING, TEST_DUE, TEST_RING, DAILY_DUE, DAILY_RING,
+            // The old phone's process records: this phone's start afresh.
+            EXITS_LOGGED_UNTIL,
         )
     }
 }
