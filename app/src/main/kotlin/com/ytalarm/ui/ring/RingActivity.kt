@@ -130,6 +130,12 @@ class RingActivity : ComponentActivity() {
         }
     }
 
+    // singleInstance: a later open (the banner tapped while this shows) arrives here; onResume reads it.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onStart() {
         super.onStart()
         hidden = false
@@ -139,13 +145,19 @@ class RingActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Opened from the fallback banner, because Android wouldn't start the service from the background.
-        // With this screen in front it's allowed.
         if (ringing.current == null && !isFinishing) {
-            try {
-                startForegroundService(Intent(this, AlarmService::class.java))
-            } catch (_: Exception) {
-                // The banner keeps ringing until STOP.
+            if (intent.getBooleanExtra(AlarmService.EXTRA_FROM_BANNER, false)) {
+                // Opened from the fallback banner, because Android wouldn't start the service from the background.
+                // With this screen in front it's allowed.
+                try {
+                    startForegroundService(Intent(this, AlarmService::class.java))
+                } catch (_: Exception) {
+                    // The banner keeps ringing until STOP.
+                }
+            } else {
+                // Nothing rings, and not from the banner: opened as a ring ended (the app behind it reopens the
+                // ring screen while a ring is under way). Starting the service here would ring all over again.
+                finishAndRemoveTask()
             }
         }
     }

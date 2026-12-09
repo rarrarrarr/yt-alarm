@@ -72,7 +72,7 @@ class RingNotifications @Inject constructor(@ApplicationContext context: Context
     fun postFallback() {
         createChannels()
         val ring = PendingIntent.getActivity(
-            c, 4, AlarmService.ringIntent(c),
+            c, 4, AlarmService.ringIntent(c, fromBanner = true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = Notification.Builder(c, FALLBACK_CHANNEL)
@@ -88,7 +88,7 @@ class RingNotifications @Inject constructor(@ApplicationContext context: Context
         manager.notify(FALLBACK_ID, n)
         if (Settings.canDrawOverlays(c)) {
             try {
-                c.startActivity(AlarmService.ringIntent(c))
+                c.startActivity(AlarmService.ringIntent(c, fromBanner = true))
             } catch (_: Exception) {
             }
         }

@@ -118,14 +118,22 @@ class Ringing @Inject constructor(
 
     /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
     fun snooze() {
+        // A second tap (the button or the notification's) while the first is saving: one snooze.
+        if (snoozing) return
+        snoozing = true
         val video = current?.ringingVideo
         val ring = current?.ringId
         // Rings on until the snooze is saved (milliseconds): stopping first, the process could end before it was.
         appWork.launch {
-            scheduler.snooze(video, after = ring)
-            stop(SNOOZE)
+            try {
+                scheduler.snooze(video, after = ring)
+                stop(SNOOZE)
+            } finally {
+                snoozing = false
+            }
         }
     }
+    private var snoozing = false
 
     /**
      * A ring screen opened. Returns its token, for its other reports. [close] closes it; it's called when the

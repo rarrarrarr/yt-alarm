@@ -341,6 +341,15 @@ class AlarmService : Service(), RingControl {
         /** Starts the ring for the alarm with ring ID [ring] (AlarmLog). */
         fun startIntent(c: Context, ring: String): Intent = Intent(c, AlarmService::class.java).putExtra(EXTRA_RING, ring)
 
-        fun ringIntent(c: Context): Intent = Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        /**
+         * Opens the ring screen. [fromBanner]: from the fallback banner (RingNotifications.postFallback), the one
+         * case where the screen starts the ring itself; opened any other way with nothing ringing, it just closes.
+         */
+        fun ringIntent(c: Context, fromBanner: Boolean = false): Intent =
+            Intent(c, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .apply { if (fromBanner) putExtra(EXTRA_FROM_BANNER, true) }
+
+        /** Set on the ring screen's intent when the fallback banner opens it ([ringIntent]). */
+        const val EXTRA_FROM_BANNER = "from_banner"
     }
 }

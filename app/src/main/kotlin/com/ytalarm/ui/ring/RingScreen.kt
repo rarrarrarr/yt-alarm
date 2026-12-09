@@ -36,7 +36,9 @@ import com.ytalarm.ui.YtAlarmTheme
 
 /**
  * The ring screen, from RingViewModel: the video ([content], the activity's player view or WebView), and Snooze
- * and STOP. [onDone] closes the screen once one of them has ended the alarm.
+ * and STOP. [onDone] closes the screen once STOP has ended the alarm. Snooze leaves it to the ring: it rings on until
+ * the snooze is saved, and the ring closes its screen as it ends (Ringing.ended). Closed sooner, the app's main
+ * screen behind it came back while the ring was still under way, and opened the ring screen again.
  */
 @Composable
 fun RingScreen(content: View?, onDone: () -> Unit, vm: RingViewModel = hiltViewModel()) {
@@ -44,7 +46,7 @@ fun RingScreen(content: View?, onDone: () -> Unit, vm: RingViewModel = hiltViewM
     RingScreen(
         content, s,
         onStop = { if (vm.stop()) onDone() },
-        onSnooze = { if (vm.snooze()) onDone() },
+        onSnooze = { vm.snooze() },
     )
 }
 

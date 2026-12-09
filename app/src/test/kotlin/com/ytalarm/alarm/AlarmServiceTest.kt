@@ -98,8 +98,9 @@ class AlarmServiceTest {
         return service.get()
     }
 
-    private fun openScreen(): RingActivity {
-        screen = Robolectric.buildActivity(RingActivity::class.java).setup()
+    /** Opens the ring screen; [fromBanner]: as the fallback banner does (AlarmService.ringIntent). */
+    private fun openScreen(fromBanner: Boolean = false): RingActivity {
+        screen = Robolectric.buildActivity(RingActivity::class.java, AlarmService.ringIntent(app, fromBanner)).setup()
         // Lets Compose attach the screen's content, so the test rule can find it.
         shadowOf(Looper.getMainLooper()).idle()
         return screen!!.get()
@@ -683,7 +684,7 @@ class AlarmServiceTest {
 
     /** Opened from the fallback banner: Android wouldn't start the service, so the screen does. */
     @Test fun screenStartsServiceWhenNotRinging() {
-        openScreen()
+        openScreen(fromBanner = true)
         assertEquals(AlarmService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
     }
 
@@ -692,13 +693,44 @@ class AlarmServiceTest {
      * closes when that ring ends, as any ring screen does (Ringing.ended).
      */
     @Test fun screenOpenedBeforeTheRingClosesWhenItEnds() {
-        val ringScreen = openScreen()
+        val ringScreen = openScreen(fromBanner = true)
         assertFalse(ringScreen.isFinishing)
         val s = ring()
         assertFalse(ringScreen.isFinishing)
         s.onStartCommand(Intent(app, AlarmService::class.java).setAction(RingNotifications.ACTION_STOP), 0, 2)
         assertNull(ringing.current)
         assertTrue(ringScreen.isFinishing)
+    }
+
+    /**
+     * Seen on the OnePlus: the ring screen opened again just as a ring ended (the app's main screen, behind it,
+     * reopens it while a ring is under way). With nothing ringing and not from the banner, it closes, and doesn't
+     * start the service: that rang all over again.
+     */
+    @Test fun screenOpenedWithNothingRingingClosesWithoutRinging() {
+        val ringScreen = openScreen()
+        assertTrue(ringScreen.isFinishing)
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    // Snooze rings on until the snooze is saved; the screen closing before then let the main screen behind it open
+    // the ring screen again while the ring was still under way.
+    @Test fun snoozeClosesTheScreenOnlyOnceTheRingHasEnded() {
+        ring()
+        val ringScreen = openScreen()
+        button("Snooze 8 min").performClick()
+        if (ringScreen.isFinishing) assertNull("closed while still ringing", ringing.current)
+        awaitAppWork()
+        assertNull(ringing.current)
+        assertTrue(ringScreen.isFinishing)
+    }
+
+    @Test fun snoozeTappedTwiceSnoozesOnce() {
+        ring()
+        ringing.snooze()
+        ringing.snooze()
+        awaitAppWork()
+        assertEquals(1, lines(com.ytalarm.alarmlog.LogKind.SET).count { it["alarm"] == "snooze" })
     }
 
     /** The ring screen's button showing [text]. */
