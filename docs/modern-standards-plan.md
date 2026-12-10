@@ -170,6 +170,11 @@ Each is recorded with what would make it worth doing.
 
 ## Status
 
+**Step 3 done 2026-12-10: no baseline profile needed.** Ring screen cold start on the OnePlus 8, release build,
+five runs: "Displayed" 168-178 ms, process start to first frame 376-441 ms (docs/decisions.md, "No baseline
+profile"). Done by killing the process (`am kill`) after Test in 10 s rather than force-stopping, which would have
+cancelled the test alarm.
+
 **Build provenance (from step 4) added 2026-12-10**, by the user's choice though nothing needs it yet: `release.yml`
 attests the APKs and the mapping with `actions/attest` (the newer form of `attest-build-provenance`, which is now a
 wrapper). First runs on the release after v1.0.121; check it there with `gh attestation verify`.

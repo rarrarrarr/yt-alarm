@@ -95,6 +95,11 @@ is locked.
   away in Recent apps (or Close all) leaves the ring going, on the OnePlus 8 (OxygenOS 13) and a Galaxy S21. A ring
   cut off by a force stop rings again after an app update or a reboot within the hour.
   May come back with multi-device control.
+- **No baseline profile** (measured 2026-12-10): the ring screen is fast enough cold. On the OnePlus 8 with the
+  release build (v1.0.122), Test in 10 s with the app's process killed (`am kill`, which keeps alarms): Android's
+  "Displayed" 168-178 ms, and 376-441 ms from the alarm starting the process to the ring screen's first frame
+  (five runs). Under the 500 ms bar, so no `androidx.baselineprofile` module. Measure again if the ring screen
+  grows heavier or the alarm log shows slow rings.
 
 ## Saved videos and yt-dlp
 
