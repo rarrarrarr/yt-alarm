@@ -22,6 +22,8 @@ jobs:
     environment: release
     permissions:
       contents: write # gh release create
+      id-token: write # actions/attest: a Sigstore certificate for this workflow run
+      attestations: write # actions/attest: store the attestation with the repository
     env:
       # The certificate the APKs must be signed with: the key the phone's installed app has. A release signed
       # with any other key couldn't install as an update, so it stops here instead of being published.
@@ -79,21 +81,30 @@ jobs:
             fi
             echo "$apk: signed with the release key"
           done
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+      - name: Name the files
         run: |
           version=$(jq -r '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
           # R8's mapping, to read a crash's stack trace (the source is public, so it gives nothing away).
           cp "mappings/$version-mapping.txt" "$RUNNER_TEMP/yt-alarm-$version-mapping.txt"
           for apk in app/build/outputs/apk/release/*.apk; do
             abi=$(basename "$apk" | sed 's/^app-//; s/-release\.apk$//')
             cp "$apk" "$RUNNER_TEMP/yt-alarm-$version-$abi.apk"
           done
+      # Build provenance: lets anyone check that a file was built by this workflow from the tagged commit, with
+      # `gh attestation verify <file> --repo rarrarrarr/yt-alarm` (README, "Releases").
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/yt-alarm-*
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$VERSION
           gh release create "$TAG" --verify-tag --title "$TAG ($version)" \
             --notes "Version $version. For a phone, the arm64-v8a APK; x86_64 is for the emulator." \
-            "$RUNNER_TEMP"/yt-alarm-*.apk "$RUNNER_TEMP/yt-alarm-$version-mapping.txt"
+            "$RUNNER_TEMP"/yt-alarm-*.apk "$RUNNER_TEMP/yt-alarm-$VERSION-mapping.txt"
       - name: Remove the keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"

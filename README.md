@@ -160,6 +160,12 @@ tag=v1.0.$(git rev-list --count HEAD) && git tag $tag && git push origin $tag
 
 The tag must be the version the commit builds, `1.0.<commit count>`; the workflow stops at once if it isn't.
 
+Each release's files carry build provenance: an attestation, signed through GitHub, that this repository's release workflow built them from the tagged commit. Check a downloaded file with:
+
+```shell
+gh attestation verify yt-alarm-1.0.121-d9d9c03-arm64-v8a.apk --repo rarrarrarr/yt-alarm
+```
+
 The workflow stops before publishing if an APK isn't signed with the key the phone's app has (`EXPECTED_CERT_SHA256` in the workflow; change it only for a new key). The key lives in the repo's `release` environment, which only `v*` tags may use. Set it up once, in PowerShell with the [GitHub CLI](https://cli.github.com/):
 
 ```powershell

@@ -144,9 +144,6 @@ Each is recorded with what would make it worth doing.
   when: someone else contributes. Lint already fails the build on any warning.
 - **Coverage measurement** (Kover). Shows code no test reaches. Worth it when: the test suite stops being written
   test by test with each change, as it is now. A one-off run could still show untested corners; cheap to try once.
-- **Build provenance on releases** (`actions/attest-build-provenance`, pinned to a SHA). Lets anyone check that an
-  APK was built by this repository's workflow from a given commit. Worth it when: others install the app. The
-  certificate check in `release.yml` already covers you.
 
 ### 5. Risks, not work
 
@@ -172,6 +169,10 @@ Each is recorded with what would make it worth doing.
 - Step 3: the measurements, recorded in "Status".
 
 ## Status
+
+**Build provenance (from step 4) added 2026-12-10**, by the user's choice though nothing needs it yet: `release.yml`
+attests the APKs and the mapping with `actions/attest` (the newer form of `attest-build-provenance`, which is now a
+wrapper). First runs on the release after v1.0.121; check it there with `gh attestation verify`.
 
 **Step 1 done 2026-12-09.** `res/xml/data_extraction_rules.xml` (Android 12+) and `backup_rules.xml` (10-11) include
 only the settings and `videos/library.json`. The old phone's records are forgotten as decided above, by a marker:
