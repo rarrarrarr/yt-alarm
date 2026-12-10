@@ -150,9 +150,13 @@ Each is recorded with what would make it worth doing.
 - **YouTube changing its embed player or blocking yt-dlp.** Neither can be tested ahead of time. The tone covers a
   stream that doesn't play, saved videos cover the network, and the weekly yt-dlp update covers most breakage.
   Watch the alarm log's TONE lines ("video failed", "stalled") and YTDLP lines for a pattern.
-- **targetSdk 36, one behind compileSdk 37.** Raising it opts into Android 17's behavior changes. Do it on
-  purpose: read the changes for alarms, exact alarms, foreground services, full-screen intents and notifications,
-  then raise it and run the device checks (README, "Updates CI can't judge").
+- **targetSdk stays 36 (compileSdk 37) until a phone runs Android 17** (decided 2026-12-10). A target only changes
+  behavior on phones running that version or later: the S21 (Android 15, likely its last) and the OnePlus 8
+  (Android 13) would see no difference, and Android 17 runs an app targeting 36 in compatibility mode. Play's
+  yearly target rule doesn't reach Obtainium installs. Raise it when a phone on Android 17 can run the device
+  checks, or a library requires it: read Android 17's changes for apps targeting it (alarms, exact alarms,
+  foreground services, full-screen intents, notifications, showing over the lock screen), raise it, and run the
+  device checks (README, "Updates CI can't judge").
 
 ## Checks
 
