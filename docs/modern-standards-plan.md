@@ -207,8 +207,9 @@ the rules.
 
 **Seen during step 2's check (not changed):** a ring cut off by a force stop rings again on the next update or reboot
 within the hour (AlarmScheduler.resumeRing), as one cut off by a crash does: until now the app couldn't tell them
-apart. With the exit reasons it now can ("user requested"). Whether a ring you force-stopped should stay stopped is
-a decision for later.
+apart. With the exit reasons it now can ("user requested"). **Decided 2026-12-10: it keeps ringing again.** The
+user wants a force-stopped ring back as soon as possible, not left stopped (docs/decisions.md, "No device
+administrator to block Force stop").
 
 **Found during step 1's check, fixed:** Snooze with the app's main screen behind the ring screen (Test in 10 s, or the
 app open when the alarm went off) rang again at once. Snooze closed the ring screen at once but rang on until the
