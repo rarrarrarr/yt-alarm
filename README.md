@@ -155,8 +155,10 @@ Elsewhere, or in CI, give the password itself as `SIGNING_STORE_PASSWORD` instea
 Pushing a tag that starts with `v` makes GitHub Actions build the release APKs signed with the release key and publish them, with R8's mapping, as a GitHub release (`.github/workflows/release.yml`):
 
 ```shell
-git tag v1.0.61 && git push origin v1.0.61
+tag=v1.0.$(git rev-list --count HEAD) && git tag $tag && git push origin $tag
 ```
+
+The tag must be the version the commit builds, `1.0.<commit count>`; the workflow stops at once if it isn't.
 
 The workflow stops before publishing if an APK isn't signed with the key the phone's app has (`EXPECTED_CERT_SHA256` in the workflow; change it only for a new key). The key lives in the repo's `release` environment, which only `v*` tags may use. Set it up once, in PowerShell with the [GitHub CLI](https://cli.github.com/):
 

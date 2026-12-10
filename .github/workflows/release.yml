@@ -1,5 +1,5 @@
 # Builds release APKs signed with the release key and publishes them as a GitHub release, on a pushed v* tag
-# (e.g. `git tag v1.0.61 && git push origin v1.0.61`).
+# named for the version, v1.0.<commit count> (e.g. `git tag v1.0.$(git rev-list --count HEAD)`; checked below).
 #
 # The key and its password are secrets of the "release" environment (README, "Releases"), which only v* tags
 # may deploy to, so a branch or pull request can't run a job that reads them.
@@ -30,6 +30,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the version code counts commits (app/build.gradle.kts)
+      - name: Check the tag matches the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The version is 1.0.<commit count> (app/build.gradle.kts), and Obtainium compares the tag with the
+          # installed version, so a tag that differs would keep offering the update.
+          expected="v1.0.$(git rev-list --count HEAD)"
+          if [ "$TAG" != "$expected" ]; then
+            echo "::error::Tagged $TAG, but this commit builds version ${expected#v}: tag it $expected"
+            exit 1
+          fi
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
