@@ -9,10 +9,12 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
+import leakcanary.DetectLeaksAfterTestSuccess
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.ui.main.MainActivity
 
@@ -23,6 +25,8 @@ import com.ytalarm.ui.main.MainActivity
  * wake-up video is the app's default.
  * After: nothing ringing or snoozed, Do Not Disturb off, the alarm volume, walk to stop, saving
  * videos and the wake-up video (and video list) as they were, and your daily alarm set (if it's on).
+ * Then, if the test passed, a check for memory leaks (LeakCanary): a ring screen, service or view still held after
+ * it was destroyed fails the test, with the chain of references that holds it.
  */
 abstract class DeviceTest {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -36,6 +40,9 @@ abstract class DeviceTest {
     private var saveVideos = true
     private var wakeVideo = AlarmSettings.DEFAULT_VIDEO
     private var defaultInList = true
+
+    // Wraps @Before and @After, so it runs once the test has stopped the ring and gone home.
+    @get:Rule val leaks = DetectLeaksAfterTestSuccess()
 
     @Before fun baseSetUp() {
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")

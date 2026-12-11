@@ -260,4 +260,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.uiautomator)
+    // Memory leaks: debug builds watch destroyed screens and services (LeakCanary turns its own heap dumps and
+    // notifications off while tests run), and each device test fails if one leaked (DeviceTest.leaks).
+    debugImplementation(libs.leakcanary.android)
+    androidTestImplementation(libs.leakcanary.android.instrumentation)
 }
