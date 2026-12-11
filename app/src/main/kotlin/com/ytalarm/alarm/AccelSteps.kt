@@ -9,7 +9,7 @@ package com.ytalarm.alarm
  * movements in bed don't count.
  *
  * Less exact than the step detector: shaking the phone in a rhythm also counts. Free of Android
- * calls, so plain unit tests can feed it readings (StepsTest).
+ * calls, so plain unit tests can feed it readings (AccelStepsTest).
  */
 class AccelSteps {
     private var smoothed = GRAVITY

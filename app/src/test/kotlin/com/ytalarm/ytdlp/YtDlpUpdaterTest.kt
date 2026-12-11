@@ -43,7 +43,7 @@ import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.hiltFor
 
 /**
- * Installing a yt-dlp update, against a fake GitHub. The signature itself is checked in YtDlpCheckTest
+ * Installing a yt-dlp update, against a fake GitHub. The signature itself is checked in YtDlpRulesTest
  * with real files; here a fake stands in for it, since only yt-dlp can sign.
  */
 @HiltAndroidTest

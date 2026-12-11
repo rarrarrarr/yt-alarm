@@ -11,7 +11,7 @@ import java.io.File
  * The checks on a yt-dlp update that need no Android: release names, the checksum file, and the
  * signature, with a real `SHA2-256SUMS` and `SHA2-256SUMS.sig` from yt-dlp's 2026.12.06 release.
  */
-class YtDlpCheckTest {
+class YtDlpRulesTest {
     private val sums = javaClass.getResource("/ytdlp/SHA2-256SUMS")!!.readBytes()
     private val sig = javaClass.getResource("/ytdlp/SHA2-256SUMS.sig")!!.readBytes()
     // Gradle runs unit tests in the module's folder.

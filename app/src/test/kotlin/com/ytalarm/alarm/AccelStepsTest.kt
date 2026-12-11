@@ -7,7 +7,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-class StepsTest {
+class AccelStepsTest {
     /** Feeds [seconds] of readings at 50 a second, as the accelerometer gives them; returns the steps counted. */
     private fun count(seconds: Double, reading: (Double) -> Double): Int {
         val steps = AccelSteps()

@@ -28,13 +28,17 @@ is named after what it tests, with one test class per file.
 | A log line's words | `alarmlog/LogTextTest` |
 | Anything else | the test named after the class it tests; a new one if there's none |
 
+Device tests are the exception to mirroring: they sit in the root package (`com.ytalarm`), named after what they
+check on the phone (`RingingDeviceTest`, `LockScreenDeviceTest`, `RebootDeviceTest`), since each runs a whole
+feature rather than one class.
+
 A test that fits two rows goes where its assertion is: a Snooze tapped on the screen that must not ring again is an
 `AlarmServiceTest`, since what it checks is the ring.
 
 ## How they're built
 
 - **Robolectric tests that use the app's classes are `@HiltAndroidTest`**, with `hiltFor(this)` as the first rule
-  (`TestSettings.kt`). Hilt makes every object new for each test.
+  (`app/src/test`'s `TestSettings.kt`). Hilt makes every object new for each test.
 - **Replace a binding with a fake through Hilt**: `@UninstallModules` the module and `@BindValue` the fake, as
   `CrashLogTest` does with `ProcessExits` and `SchedulingTest` with the clock. No mocking library.
 - **Waiting**: settings and the alarm log read and write on IO, which Robolectric doesn't see. `awaitSettings()` waits
@@ -43,6 +47,7 @@ A test that fits two rows goes where its assertion is: a Snooze tapped on the sc
 - **Helpers** for settings no screen can set (a snooze already due, a ring under way) are in `TestSettings.kt`:
   `editSaved`, `startRingNow`.
 - **Device tests extend `DeviceTest`**: it grants permissions, unlocks, stops any ring, puts back your settings and
-  daily alarm, and fails a passing test that leaked memory (LeakCanary). One that can't, like `RebootDeviceTest`,
+  daily alarm, and fails a passing test that leaked memory (LeakCanary). The app's objects for device tests
+  (`settings`, `scheduler`, `library`, the ring) come from `DeviceHelpers.kt`. One that can't, like `RebootDeviceTest`,
   says why.
 - **Don't widen a timeout to fix a flaky test**: find out why it was slow first (decisions.md).
