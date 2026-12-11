@@ -1,5 +1,6 @@
 package com.ytalarm.alarmlog
 
+import com.ytalarm.settings.SettingsIo
 import android.app.Application
 import android.os.UserManager
 import java.io.File
@@ -24,7 +25,7 @@ import com.ytalarm.WallClock
 class AlarmLogTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private var now = 1_765_090_800_000
-    private val log = AlarmLog(app, WallClock { now }, Dispatchers.IO)
+    private val log = AlarmLog(app, WallClock { now }, SettingsIo(Dispatchers.IO))
 
     private fun add(kind: LogKind, ring: String? = null, vararg detail: Pair<String, Any>) =
         runBlocking { log.add(kind, ring, *detail) }
@@ -90,7 +91,7 @@ class AlarmLogTest {
     /** The count of lines survives a new process: it's read from the file, not started at 0. */
     @Test fun trimCountsLinesAnEarlierProcessWrote() {
         repeat(AlarmLog.TRIM_AT) { add(LogKind.TONE, null, "n" to it) }
-        val again = AlarmLog(app, WallClock { now }, Dispatchers.IO)
+        val again = AlarmLog(app, WallClock { now }, SettingsIo(Dispatchers.IO))
         runBlocking { again.add(LogKind.TONE) }
         assertEquals(AlarmLog.KEEP, log.file.readLines().size)
     }

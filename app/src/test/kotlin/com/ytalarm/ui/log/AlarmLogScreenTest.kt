@@ -1,5 +1,6 @@
 package com.ytalarm.ui.log
 
+import com.ytalarm.settings.SettingsIo
 import android.app.Application
 import android.content.ClipboardManager
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,7 +33,7 @@ class AlarmLogScreenTest {
     private var now = LocalDateTime.of(2026, 12, 8, 6, 45).atZone(zone).toInstant().toEpochMilli()
 
     // Unconfined: the log's reads and writes run inline, so Compose's idling has nothing to miss.
-    private val log = AlarmLog(app, WallClock { now }, Dispatchers.Unconfined)
+    private val log = AlarmLog(app, WallClock { now }, SettingsIo(Dispatchers.Unconfined))
 
     private fun add(kind: LogKind, vararg detail: Pair<String, Any>) = runBlocking { log.add(kind, "0123456789", *detail) }
 

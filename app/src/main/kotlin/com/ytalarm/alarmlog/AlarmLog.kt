@@ -7,15 +7,13 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import com.ytalarm.IoDispatcher
+import com.ytalarm.settings.SettingsIo
 import com.ytalarm.WallClock
 
 /** What a log line is about. Stored by name: rename one and the lines already written read as unknown. */
@@ -45,7 +43,7 @@ data class LogEntry(
 class AlarmLog @Inject constructor(
     @ApplicationContext context: Context,
     private val clock: WallClock,
-    @param:IoDispatcher private val io: CoroutineDispatcher,
+    private val io: SettingsIo,
 ) {
     private val c = context.applicationContext
     private val mutex = Mutex()
@@ -65,7 +63,7 @@ class AlarmLog @Inject constructor(
     suspend fun add(kind: LogKind, ring: String? = null, vararg detail: Pair<String, Any>) {
         val entry = LogEntry(clock.now(), kind, ring, detail.toMap())
         try {
-            withContext(io) { mutex.withLock { append(entry) } }
+            io.run { mutex.withLock { append(entry) } }
             changed.tryEmit(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -75,7 +73,7 @@ class AlarmLog @Inject constructor(
     }
 
     /** The lines, oldest first. Lines that don't parse (a write cut off by the process ending) are skipped. */
-    suspend fun recent(): List<LogEntry> = withContext(io) {
+    suspend fun recent(): List<LogEntry> = io.run {
         mutex.withLock {
             try {
                 if (file.exists()) file.readLines().mapNotNull(::parse) else emptyList()
