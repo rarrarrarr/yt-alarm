@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.map
 import java.io.File
 import com.ytalarm.IoDispatcher
 import com.ytalarm.WallClock
+import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ytdlp.YtDlpUpdater
 import androidx.hilt.work.HiltWorker
@@ -265,9 +266,13 @@ class DownloadWorker @AssistedInject constructor(
     private val downloads: Downloads,
     private val library: VideoLibrary,
     private val settings: AlarmSettingsRepository,
+    private val log: AlarmLog,
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) : CoroutineWorker(context, params) {
     private val id = inputData.getString(ID).orEmpty()
+
+    // The notification is shown again every 5%: one WARN line per download if Android refuses it.
+    private var warned = false
 
     override suspend fun doWork(): Result {
         val c = applicationContext
@@ -319,9 +324,13 @@ class DownloadWorker @AssistedInject constructor(
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Android can refuse a foreground job from the background (Android 12+, when the app isn't
             // exempt from battery optimization). The download still runs, within WorkManager's time limit.
+            if (!warned) {
+                warned = true
+                log.warn("download foreground", e)
+            }
         }
     }
 

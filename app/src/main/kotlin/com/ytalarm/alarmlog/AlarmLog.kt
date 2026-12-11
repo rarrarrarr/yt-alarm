@@ -17,7 +17,7 @@ import com.ytalarm.settings.SettingsIo
 import com.ytalarm.WallClock
 
 /** What a log line is about. Stored by name: rename one and the lines already written read as unknown. */
-enum class LogKind { SET, FIRED, LATE, RESUMED, DROPPED, BANNER, RANG, TONE, SOUND, VOLUME, STOPPED, BOOT, YTDLP, CRASH, EXIT }
+enum class LogKind { SET, FIRED, LATE, RESUMED, DROPPED, BANNER, RANG, TONE, SOUND, VOLUME, STOPPED, BOOT, YTDLP, CRASH, EXIT, WARN }
 
 /**
  * One line of the log. [ring] ties the lines about one alarm together (docs/alarm-log-plan.md, "The ring ID").
@@ -75,6 +75,12 @@ class AlarmLog @Inject constructor(
         }
     }
 
+    /**
+     * A WARN line: [what] failed with [e], and the app carried on without it. [what] is one of the names
+     * LogText puts in words ("ring screen", "video list"...).
+     */
+    suspend fun warn(what: String, e: Throwable, ring: String? = null) = add(LogKind.WARN, ring, *warnDetail(what, e))
+
     /** The lines, oldest first. Lines that don't parse (a write cut off by the process ending) are skipped. */
     suspend fun recent(): List<LogEntry> = io.run(inOrder) {
         mutex.withLock {
@@ -118,6 +124,30 @@ class AlarmLog @Inject constructor(
         private const val VERSION = 1
 
         private val OWN_KEYS = setOf("v", "at", "kind", "ring")
+
+        private const val MESSAGE_CHARS = 300
+
+        /** A WARN line's fields: what failed, the exception's class, its message cut short, and [where]. */
+        internal fun warnDetail(what: String, e: Throwable): Array<Pair<String, Any>> = listOfNotNull(
+            "what" to what,
+            "exception" to e.javaClass.name,
+            e.message?.let { "message" to it.take(MESSAGE_CHARS) },
+            where(e)?.let { "where" to it },
+        ).toTypedArray()
+
+        /**
+         * The stack frame [e] is about: the first in the app's own code, or else the first outside StrictMode and
+         * the Java and Android runtimes, where a library's own call shows. Null for an exception without a stack.
+         */
+        internal fun where(e: Throwable): String? {
+            val frames = e.stackTrace.map { it.toString() }
+            return frames.firstOrNull { it.startsWith(APP_PACKAGE) }
+                ?: frames.firstOrNull { f -> RUNTIME.none { f.startsWith(it) } }
+                ?: frames.firstOrNull()
+        }
+
+        private const val APP_PACKAGE = "com.ytalarm."
+        private val RUNTIME = listOf("android.os.StrictMode", "dalvik.", "libcore.", "java.", "javax.", "sun.", "jdk.")
 
         internal fun toJson(e: LogEntry): String {
             val o = JSONObject().put("v", VERSION).put("at", e.at).put("kind", e.kind.name)

@@ -22,6 +22,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.ytalarm.AppWork
+import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.alarm.AlarmService
@@ -42,6 +44,8 @@ class RingActivity : ComponentActivity() {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var log: AlarmLog
+    @Inject lateinit var appWork: AppWork
     // This screen's token for its reports to Ringing; null if it closed at once.
     private var token: Any? = null
     private var web: WebView? = null
@@ -151,8 +155,9 @@ class RingActivity : ComponentActivity() {
                 // With this screen in front it's allowed.
                 try {
                     startForegroundService(Intent(this, AlarmService::class.java))
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // The banner keeps ringing until STOP.
+                    appWork.launch { log.warn("service from banner", e) }
                 }
             } else {
                 // Nothing rings, and not from the banner: opened as a ring ended (the app behind it reopens the

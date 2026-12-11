@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.hiltFor
+import com.ytalarm.alarmlog.AlarmLog
 
 /**
  * DownloadWorker as WorkManager runs it, with a fake downloader and updater: what it does for each state
@@ -42,6 +43,7 @@ class DownloadWorkerTest {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var library: VideoLibrary
     @Inject lateinit var downloads: Downloads
+    @Inject lateinit var log: AlarmLog
     private val app: Application = RuntimeEnvironment.getApplication()
     private val id = "aaaaaaaaaaa"
     private val calls = mutableListOf<String>()
@@ -88,7 +90,7 @@ class DownloadWorkerTest {
                     workerClassName: String,
                     workerParameters: WorkerParameters,
                 ) = DownloadWorker(
-                    appContext, workerParameters, fake, updates, downloads, library, settings, Dispatchers.IO,
+                    appContext, workerParameters, fake, updates, downloads, library, settings, log, Dispatchers.IO,
                 )
             })
             .setInputData(workDataOf(DownloadWorker.ID to id))

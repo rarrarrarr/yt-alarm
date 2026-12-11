@@ -83,8 +83,9 @@ class AlarmService : Service(), RingControl {
             if (ringing.current == null) {
                 try {
                     startForeground(RingNotifications.ID, notifications.ringing(ringSettings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // Not allowed from here: the alarm rings without it.
+                    appWork.launch { log.warn("notification", e) }
                 }
                 appWork.launch {
                     scheduler.resumeRing()
@@ -178,7 +179,9 @@ class AlarmService : Service(), RingControl {
                     playerFailed = true
                     check()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                val ring = ringId
+                appWork.launch { log.warn("saved player", e, ring) }
                 null // the WebView streams it instead
             }
         }
@@ -206,7 +209,10 @@ class AlarmService : Service(), RingControl {
         if (Settings.canDrawOverlays(this)) {
             try {
                 startActivity(ringIntent(this))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // The full-screen notification, the banner and the tone still ring.
+                val ring = ringId
+                appWork.launch { log.warn("ring screen", e, ring) }
             }
         }
         ringing.publish()

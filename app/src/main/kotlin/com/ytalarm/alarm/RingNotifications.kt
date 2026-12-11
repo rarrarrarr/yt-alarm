@@ -13,6 +13,8 @@ import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.ytalarm.AppWork
+import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.settings.AlarmSettings
 
 /**
@@ -21,7 +23,11 @@ import com.ytalarm.settings.AlarmSettings
  * notification is first needed, which may be before the phone's first unlock.
  */
 @Singleton
-class RingNotifications @Inject constructor(@ApplicationContext context: Context) {
+class RingNotifications @Inject constructor(
+    @ApplicationContext context: Context,
+    private val log: AlarmLog,
+    private val appWork: AppWork,
+) {
     private val c = context.applicationContext
     private val manager get() = c.getSystemService(NotificationManager::class.java)
 
@@ -89,7 +95,9 @@ class RingNotifications @Inject constructor(@ApplicationContext context: Context
         if (Settings.canDrawOverlays(c)) {
             try {
                 c.startActivity(AlarmService.ringIntent(c, fromBanner = true))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // The banner still rings, and opens the ring screen when tapped.
+                appWork.launch { log.warn("ring screen", e) }
             }
         }
     }

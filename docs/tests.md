@@ -50,4 +50,7 @@ A test that fits two rows goes where its assertion is: a Snooze tapped on the sc
   daily alarm, and fails a passing test that leaked memory (LeakCanary). The app's objects for device tests
   (`settings`, `scheduler`, `library`, the ring) come from `DeviceHelpers.kt`. One that can't, like `RebootDeviceTest`,
   says why.
+- **StrictMode** is on in debug builds, so in device tests too (`StrictModeLog`): main-thread disk and network work
+  and leaks go to logcat and to the alarm log as WARN lines, once per place. It doesn't fail a test yet; that
+  comes once the ring path is clean of them. Robolectric tests run `HiltTestApplication`, without it.
 - **Don't widen a timeout to fix a flaky test**: find out why it was slow first (decisions.md).

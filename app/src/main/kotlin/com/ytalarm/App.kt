@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import com.ytalarm.alarmlog.CrashLog
+import com.ytalarm.alarmlog.StrictModeLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -25,9 +26,12 @@ class App : Application(), Configuration.Provider {
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var crashLog: CrashLog
     @Inject lateinit var appWork: AppWork
+    @Inject lateinit var strictModeLog: StrictModeLog
 
     override fun onCreate() {
         super.onCreate() // Hilt injects here
+        // Debug builds: main-thread disk and network work, and leaks, into logcat and the alarm log.
+        if (BuildConfig.DEBUG) strictModeLog.install()
         // Crashes from now on, and how the last processes ended, into the alarm log.
         crashLog.install()
         appWork.launch { crashLog.logExits() }

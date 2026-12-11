@@ -62,6 +62,30 @@ class LogTextTest {
         )
     }
 
+    @Test fun warnings() {
+        assertEquals(
+            "Couldn't open the ring screen (SecurityException: not allowed) at com.ytalarm.alarm.AlarmService.ready(AlarmService.kt:211)",
+            say(
+                LogKind.WARN, "what" to "ring screen", "exception" to "java.lang.SecurityException", "message" to "not allowed",
+                "where" to "com.ytalarm.alarm.AlarmService.ready(AlarmService.kt:211)",
+            ),
+        )
+        assertEquals(
+            "Couldn't play the saved video: streaming it instead (IllegalStateException)",
+            say(LogKind.WARN, "what" to "saved player", "exception" to "java.lang.IllegalStateException"),
+        )
+        assertEquals(
+            "Debug check (StrictMode) (DiskReadViolation) at com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:146)",
+            say(
+                LogKind.WARN, "what" to "strict mode", "exception" to "android.os.strictmode.DiskReadViolation",
+                "where" to "com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:146)",
+            ),
+        )
+        // A name from a newer app still says what failed.
+        assertEquals("Problem: cloud sync (IOException: offline)", say(LogKind.WARN, "what" to "cloud sync", "exception" to "java.io.IOException", "message" to "offline"))
+        assertEquals("WARN ", say(LogKind.WARN))
+    }
+
     @Test fun bootAndYtDlp() {
         assertEquals("Phone restarted (still locked)", say(LogKind.BOOT, "broadcast" to "locked boot"))
         assertEquals("App updated to 1.0.90-abc", say(LogKind.BOOT, "broadcast" to "update", "version" to "1.0.90-abc"))

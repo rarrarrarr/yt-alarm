@@ -39,6 +39,8 @@ import com.ytalarm.saved
 import com.ytalarm.awaitAppWork
 import com.ytalarm.startRingNow
 import com.ytalarm.now
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 
 /** The video list on disk, moving the old setting over, and the settings that choose from it. */
 @HiltAndroidTest
@@ -55,6 +57,7 @@ class VideoLibraryTest {
     @Inject lateinit var scheduler: AlarmScheduler
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var log: AlarmLog
     private val app: Application = RuntimeEnvironment.getApplication()
     private val deviceFiles get() = app.createDeviceProtectedStorageContext().filesDir
 
@@ -147,6 +150,16 @@ class VideoLibraryTest {
         library.all()
         File(deviceFiles, "videos/library.json").writeText("{ not json")
         assertEquals(listOf("aaaaaaaaaaa"), library.savedIds())
+    }
+
+    @Test fun unreadableListLogsOneWarning() {
+        File(deviceFiles, "videos").mkdirs()
+        File(deviceFiles, "videos/library.json").writeText("{ not json")
+        library.all()
+        library.all() // still unreadable: nothing has been written over it
+        awaitAppWork()
+        val warns = runBlocking { log.recent() }.filter { it.kind == LogKind.WARN }
+        assertEquals(listOf("video list"), warns.map { it.detail["what"] })
     }
 
     // --- a new install ---

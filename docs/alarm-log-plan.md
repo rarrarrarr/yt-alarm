@@ -83,6 +83,7 @@ can be put together.
 | `STOPPED` | STOP or Snooze | how: STOP, snooze, walk to stop (steps), escape after 10 minutes; how long it rang |
 | `BOOT` | `BootReceiver` runs | which broadcast: locked boot, boot, update (with the new version), time or zone change |
 | `YTDLP` | the weekly check runs, or a download updates yt-dlp | skipped (checked N days ago), up to date, installed X, or the problem |
+| `WARN` | something failed and the app carried on without it (`AlarmLog.warn`) | what (notification, saved player, ring screen, service from banner, video list, download foreground; strict mode in debug builds), the exception's class and message, and where in the code |
 
 `DROPPED` matters most: those are the silent failures. `AlarmScheduler.ringMissed` and `restoreSnooze` forget a
 too-old alarm without a trace today; this is where they'd leave one.

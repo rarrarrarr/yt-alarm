@@ -1,6 +1,8 @@
 package com.ytalarm.videos
 
 import android.content.Context
+import com.ytalarm.AppWork
+import com.ytalarm.alarmlog.AlarmLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,8 +24,15 @@ import java.io.File
  * into place and recording it), and one whose file has gone is back to [State.SAVING], to fetch again.
  */
 @Singleton
-class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
+class VideoLibrary @Inject constructor(
+    @ApplicationContext context: Context,
+    private val log: AlarmLog,
+    private val appWork: AppWork,
+) {
     private val c = context.applicationContext
+
+    // An unreadable list is read again on every call until something is written over it: one WARN line per process.
+    private var warned = false
 
     enum class State { SAVING, SAVED, FAILED }
 
@@ -138,9 +147,13 @@ class VideoLibrary @Inject constructor(@ApplicationContext context: Context) {
         return try {
             val a = JSONArray(f.readText())
             (0 until a.length()).map { fromJson(a.getJSONObject(it)) }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Unreadable (shouldn't happen: it's written whole, through a rename). The folders on disk
             // still bring back every saved video; only titles and videos not yet saved are lost.
+            if (!warned) {
+                warned = true
+                appWork.launch { log.warn("video list", e) }
+            }
             emptyList()
         }
     }

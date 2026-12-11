@@ -93,6 +93,7 @@ object LogText {
                 s("exception")?.substringAfterLast('.'), s("message"),
             ).joinToString(": ") + (s("where")?.let { " (at $it)" } ?: "")
             LogKind.EXIT -> exit(d, zone)
+            LogKind.WARN -> warn(d)
         }.ifEmpty { fallback(e) }
     }
 
@@ -193,6 +194,24 @@ object LogText {
         val at = (d["exitAt"] as? Number)?.let { " at ${TIME.format(Instant.ofEpochMilli(it.toLong()).atZone(zone))}" }.orEmpty()
         val desc = (d["description"] as? String)?.let { " ($it)" }.orEmpty()
         return "The app was ended$at: $why$doing$desc"
+    }
+
+    /** "Couldn't open the ring screen: SecurityException: not allowed" (AlarmLog.warn). */
+    private fun warn(d: Map<String, Any>): String {
+        val what = when (val w = d["what"]) {
+            "notification" -> "Couldn't show the alarm's notification after Android restarted it"
+            "saved player" -> "Couldn't play the saved video: streaming it instead"
+            "ring screen" -> "Couldn't open the ring screen"
+            "service from banner" -> "Couldn't start the alarm from the banner: the banner keeps ringing"
+            "video list" -> "The saved video list couldn't be read: titles and videos not yet saved are lost"
+            "download foreground" -> "Android wouldn't run a download in the foreground: it may be cut off"
+            "strict mode" -> "Debug check (StrictMode)"
+            null -> return ""
+            else -> "Problem: $w"
+        }
+        val why = listOfNotNull((d["exception"] as? String)?.substringAfterLast('.'), d["message"] as? String)
+        return what + (if (why.isEmpty()) "" else " (" + why.joinToString(": ") + ")") +
+            ((d["where"] as? String)?.let { " at $it" } ?: "")
     }
 
     private fun fallback(e: LogEntry) = e.kind.name + " " + e.detail.entries.joinToString(", ") { "${it.key}=${it.value}" }
