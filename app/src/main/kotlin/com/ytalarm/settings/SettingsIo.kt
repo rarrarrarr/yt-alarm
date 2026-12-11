@@ -1,6 +1,7 @@
 package com.ytalarm.settings
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -20,11 +21,18 @@ class SettingsIo @Inject constructor(@param:IoDispatcher private val io: Corouti
     /** How many reads and writes are under way. */
     val busy: Int get() = count.get()
 
-    /** Runs [block], a read or write of the settings or the log, on [io], counted in [busy]. */
-    suspend fun <T> run(block: suspend () -> T): T {
+    /**
+     * [io], one block at a time, in the order they were handed over (the alarm log's lines must stay in order;
+     * [io] itself is a pool that may run a later block first). Unconfined, which some tests use, already runs
+     * each block at once, in the caller, and can't be limited.
+     */
+    fun inOrder(): CoroutineDispatcher = if (io === Dispatchers.Unconfined) io else io.limitedParallelism(1)
+
+    /** Runs [block], a read or write of the settings or the log, [on] [io] or a lane of it, counted in [busy]. */
+    suspend fun <T> run(on: CoroutineDispatcher = io, block: suspend () -> T): T {
         count.incrementAndGet()
         try {
-            return withContext(io) { block() }
+            return withContext(on) { block() }
         } finally {
             count.decrementAndGet()
         }

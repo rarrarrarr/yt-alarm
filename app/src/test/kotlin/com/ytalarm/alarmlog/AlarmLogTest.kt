@@ -4,9 +4,13 @@ import com.ytalarm.settings.SettingsIo
 import android.app.Application
 import android.os.UserManager
 import java.io.File
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -123,6 +127,27 @@ class AlarmLogTest {
         log.add(LogKind.SET)
         sent.await()
         assertEquals(1, log.recent().size)
+    }
+
+    /**
+     * Lines are written in the order they were added, even when the writes overlap: AlarmService adds "Tone on"
+     * and "Tone off" from separate coroutines, and a thread pool may run the later one first. This dispatcher
+     * does that every time: it runs what it was given newest first.
+     */
+    @Test fun overlappingWritesKeepTheirOrder() {
+        val queued = ArrayDeque<Runnable>()
+        val newestFirst = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = synchronized(queued) { queued.addFirst(block) }
+        }
+        val log = AlarmLog(app, WallClock { now }, SettingsIo(newestFirst))
+        runBlocking {
+            val first = launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { log.add(LogKind.SET, "first") }
+            val second = launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { log.add(LogKind.SET, "second") }
+            while (!(first.isCompleted && second.isCompleted)) {
+                synchronized(queued) { queued.removeFirstOrNull() }?.run() ?: yield()
+            }
+        }
+        assertEquals(listOf("first", "second"), log.file.readLines().mapNotNull(AlarmLog::parse).map { it.ring })
     }
 
     @Test fun parseIgnoresJunk() {

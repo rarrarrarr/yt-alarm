@@ -48,6 +48,9 @@ class AlarmLog @Inject constructor(
     private val c = context.applicationContext
     private val mutex = Mutex()
 
+    /** Where the file is read and written: one at a time, in the order asked, so lines keep the order they're added. */
+    private val inOrder = io.inOrder()
+
     /** The lines in the file, once counted: the first write counts them, later ones add one. */
     private var lines = -1
 
@@ -63,7 +66,7 @@ class AlarmLog @Inject constructor(
     suspend fun add(kind: LogKind, ring: String? = null, vararg detail: Pair<String, Any>) {
         val entry = LogEntry(clock.now(), kind, ring, detail.toMap())
         try {
-            io.run { mutex.withLock { append(entry) } }
+            io.run(inOrder) { mutex.withLock { append(entry) } }
             changed.tryEmit(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -73,7 +76,7 @@ class AlarmLog @Inject constructor(
     }
 
     /** The lines, oldest first. Lines that don't parse (a write cut off by the process ending) are skipped. */
-    suspend fun recent(): List<LogEntry> = io.run {
+    suspend fun recent(): List<LogEntry> = io.run(inOrder) {
         mutex.withLock {
             try {
                 if (file.exists()) file.readLines().mapNotNull(::parse) else emptyList()
