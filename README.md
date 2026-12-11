@@ -67,6 +67,14 @@ When something would stop the alarm from working, the app shows a **Fix** button
 
 Use **Test in 10 s** to check that everything works.
 
+## How it works
+
+An alarm starts in Android's AlarmManager, which wakes AlarmReceiver. It starts AlarmService, which plays the video in the ring screen and falls back to a tone when the video isn't heard; pink below is that path. Everything the app keeps is on the phone, in storage it can read before the first unlock, so an alarm rings even then. Only downloads, yt-dlp updates, backups and issue reports leave the phone. Hilt wires the parts together.
+
+![YT Alarm's parts: AlarmManager starts AlarmReceiver, AlarmService and the ring screen; the screens and BootReceiver set alarms through AlarmScheduler; data stays on the phone](docs/architecture.svg)
+
+`scripts/architecture-svg.py` draws it: change the boxes or arrows there and run it again.
+
 ## Build
 
 Requires Android 10 (API 29) or later. The screens are [Jetpack Compose](https://developer.android.com/compose) with Material 3, in the mockups' colours (`Theme.kt`); the ring screen holds the video in a media3 `PlayerView` (saved) or a `WebView` (streamed). Set `ANDROID_HOME` and `JAVA_HOME`, or open the project in Android Studio, then:

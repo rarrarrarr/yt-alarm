@@ -1,0 +1,136 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1330 696' width='1330' height='696' role='img' aria-labelledby='t d'>
+<title id='t'>YT Alarm architecture</title>
+<desc id='d'>AlarmManager fires AlarmReceiver, which starts AlarmService; it keeps the ring in Ringing, which opens the ring screen. The main screen and BootReceiver set alarms through AlarmScheduler, which saves them in AlarmSettingsRepository. AlarmService logs to AlarmLog. Data stays on the phone; issue reports, backups, YouTube and yt-dlp releases are outside it.</desc>
+<defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#444'/></marker></defs>
+<rect width='100%' height='100%' rx='12' fill='#ffffff'/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x='16' y='46' width='178' height='634' rx='10' fill='#f6f6f3' stroke='#dcdcd6'/>
+<text x='18' y='36' font-size='14' font-weight='600' fill='#555'>Android</text>
+<rect x='270' y='46' width='204' height='634' rx='10' fill='#f6f6f3' stroke='#dcdcd6'/>
+<text x='272' y='36' font-size='14' font-weight='600' fill='#555'>Entry points and screens (ui/)</text>
+<rect x='550' y='46' width='212' height='634' rx='10' fill='#f6f6f3' stroke='#dcdcd6'/>
+<text x='552' y='36' font-size='14' font-weight='600' fill='#555'>Alarm core (alarm/)</text>
+<rect x='838' y='46' width='232' height='634' rx='10' fill='#f6f6f3' stroke='#dcdcd6'/>
+<text x='840' y='36' font-size='14' font-weight='600' fill='#555'>Kept on the phone</text>
+<rect x='1146' y='46' width='168' height='634' rx='10' fill='#f6f6f3' stroke='#dcdcd6'/>
+<text x='1148' y='36' font-size='14' font-weight='600' fill='#555'>Outside the phone</text>
+<rect x='30' y='94.0' width='150' height='75' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='105.0' y='120.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>AlarmManager</text>
+<text x='105.0' y='139.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>fires at the time</text>
+<text x='105.0' y='156.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>AlarmScheduler set</text>
+<rect x='30' y='259.5' width='150' height='75' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='105.0' y='285.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Ring notification</text>
+<text x='105.0' y='304.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>the banner, if the</text>
+<text x='105.0' y='321.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>screen can't open</text>
+<rect x='30' y='390.0' width='150' height='58' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='105.0' y='416.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Launcher icon</text>
+<text x='105.0' y='435.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>you open the app</text>
+<rect x='30' y='495.0' width='150' height='75' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='105.0' y='521.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Reboot</text>
+<text x='105.0' y='540.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>or clock change:</text>
+<text x='105.0' y='557.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>Android forgets alarms</text>
+<rect x='284' y='102.5' width='176' height='58' rx='8' fill='#f9c6d4' stroke='#b0335c'/>
+<text x='372.0' y='128.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>AlarmReceiver</text>
+<text x='372.0' y='147.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>starts the ring service</text>
+<rect x='284' y='251.0' width='176' height='92' rx='8' fill='#f9c6d4' stroke='#b0335c'/>
+<text x='372.0' y='277.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Ring screen</text>
+<text x='372.0' y='296.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>YouTube embed or the</text>
+<text x='372.0' y='313.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>saved file; STOP,</text>
+<text x='372.0' y='330.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>Snooze, steps left</text>
+<rect x='284' y='381.5' width='176' height='75' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='372.0' y='407.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Main screen</text>
+<text x='372.0' y='426.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>time, days, video,</text>
+<text x='372.0' y='443.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>Test in 10 s</text>
+<rect x='284' y='495.0' width='176' height='75' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='372.0' y='521.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>BootReceiver</text>
+<text x='372.0' y='540.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>sets alarms again;</text>
+<text x='372.0' y='557.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>rings a missed one late</text>
+<rect x='284' y='604.0' width='176' height='58' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='372.0' y='630.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Settings, Alarm log</text>
+<text x='372.0' y='649.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>their screens</text>
+<rect x='564' y='60.0' width='184' height='143' rx='8' fill='#f9c6d4' stroke='#b0335c'/>
+<text x='656.0' y='86.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>AlarmService</text>
+<text x='656.0' y='105.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>foreground service that</text>
+<text x='656.0' y='122.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>runs a ring: watches the</text>
+<text x='656.0' y='139.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>video, plays the tone</text>
+<text x='656.0' y='156.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>when it isn't heard,</text>
+<text x='656.0' y='173.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>raises volumes, counts</text>
+<text x='656.0' y='190.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>steps, vibrates</text>
+<rect x='564' y='251.0' width='184' height='92' rx='8' fill='#f9c6d4' stroke='#b0335c'/>
+<text x='656.0' y='277.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Ringing</text>
+<text x='656.0' y='296.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>the ring in progress,</text>
+<text x='656.0' y='313.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>where service and</text>
+<text x='656.0' y='330.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>screen meet</text>
+<rect x='564' y='373.0' width='184' height='92' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='656.0' y='399.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>AlarmScheduler</text>
+<text x='656.0' y='418.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>sets daily, snooze and</text>
+<text x='656.0' y='435.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>test alarms; restores</text>
+<text x='656.0' y='452.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>them</text>
+<path d='M852,85.5 A102.0,8 0 0 1 1056,85.5 V177.5 A102.0,8 0 0 1 852,177.5 Z' fill='#ececea' stroke='#b9b9b3'/>
+<ellipse cx='954.0' cy='85.5' rx='102.0' ry='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='954.0' y='115.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>AlarmLog</text>
+<text x='954.0' y='134.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>one JSON line per event;</text>
+<text x='954.0' y='151.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>CrashLog adds crashes</text>
+<text x='954.0' y='168.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>and exits</text>
+<path d='M852,259.5 A102.0,8 0 0 1 1056,259.5 V334.5 A102.0,8 0 0 1 852,334.5 Z' fill='#ececea' stroke='#b9b9b3'/>
+<ellipse cx='954.0' cy='259.5' rx='102.0' ry='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='954.0' y='289.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>VideoLibrary</text>
+<text x='954.0' y='308.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>library.json and the</text>
+<text x='954.0' y='325.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>saved video files</text>
+<path d='M852,381.5 A102.0,8 0 0 1 1056,381.5 V456.5 A102.0,8 0 0 1 852,456.5 Z' fill='#ececea' stroke='#b9b9b3'/>
+<ellipse cx='954.0' cy='381.5' rx='102.0' ry='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='954.0' y='411.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>AlarmSettingsRepository</text>
+<text x='954.0' y='430.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>settings and ring records,</text>
+<text x='954.0' y='447.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>in DataStore</text>
+<rect x='852' y='495.0' width='204' height='75' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='954.0' y='521.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Downloads</text>
+<text x='954.0' y='540.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>a WorkManager job saves</text>
+<text x='954.0' y='557.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>videos with yt-dlp</text>
+<rect x='852' y='604.0' width='204' height='58' rx='8' fill='#ececea' stroke='#b9b9b3'/>
+<text x='954.0' y='630.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>YtDlpUpdater</text>
+<text x='954.0' y='649.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>weekly, signature checked</text>
+<rect x='1160' y='98.5' width='140' height='66' rx='33.0' fill='#ffffff' stroke='#8a8a84' stroke-dasharray='5 4'/>
+<text x='1230.0' y='128.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>GitHub issues</text>
+<text x='1230.0' y='147.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>you send them</text>
+<rect x='1160' y='386.0' width='140' height='66' rx='33.0' fill='#ffffff' stroke='#8a8a84' stroke-dasharray='5 4'/>
+<text x='1230.0' y='416.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>Google backup</text>
+<text x='1230.0' y='435.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>settings, video list</text>
+<rect x='1160' y='499.5' width='140' height='66' rx='33.0' fill='#ffffff' stroke='#8a8a84' stroke-dasharray='5 4'/>
+<text x='1230.0' y='529.5' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>YouTube</text>
+<text x='1230.0' y='548.5' text-anchor='middle' font-size='13' fill='#3a3a3a'>streams, downloads</text>
+<rect x='1160' y='600.0' width='140' height='66' rx='33.0' fill='#ffffff' stroke='#8a8a84' stroke-dasharray='5 4'/>
+<text x='1230.0' y='630.0' text-anchor='middle' font-size='14.5' font-weight='700' fill='#1f1f1f'>GitHub releases</text>
+<text x='1230.0' y='649.0' text-anchor='middle' font-size='13' fill='#3a3a3a'>yt-dlp</text>
+<path d='M180,131.5 H283' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='232.0' y='124.5' text-anchor='middle' font-size='12' fill='#555'>fires</text>
+<path d='M460,131.5 H563' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='512.0' y='124.5' text-anchor='middle' font-size='12' fill='#555'>starts</text>
+<path d='M460,297.0 H563' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)' marker-start='url(#a)'/>
+<text x='512.0' y='276.0' text-anchor='middle' font-size='12' fill='#555'>opens it,</text>
+<text x='512.0' y='290.0' text-anchor='middle' font-size='12' fill='#555'>reports</text>
+<path d='M180,297.0 H283' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='232.0' y='290.0' text-anchor='middle' font-size='12' fill='#555'>tap</text>
+<path d='M180,419.0 H283' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<path d='M460,419.0 H563' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='512.0' y='398.0' text-anchor='middle' font-size='12' fill='#555'>Set alarm,</text>
+<text x='512.0' y='412.0' text-anchor='middle' font-size='12' fill='#555'>Test</text>
+<path d='M180,532.5 H283' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<path d='M748,131.5 H851' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='800.0' y='110.5' text-anchor='middle' font-size='12' fill='#555'>logs every</text>
+<text x='800.0' y='124.5' text-anchor='middle' font-size='12' fill='#555'>step</text>
+<path d='M748,419.0 H851' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='800.0' y='412.0' text-anchor='middle' font-size='12' fill='#555'>saves</text>
+<path d='M1056,131.5 H1159' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='1108.0' y='110.5' text-anchor='middle' font-size='12' fill='#555'>Report an</text>
+<text x='1108.0' y='124.5' text-anchor='middle' font-size='12' fill='#555'>issue</text>
+<path d='M1056,419.0 H1159' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='1108.0' y='412.0' text-anchor='middle' font-size='12' fill='#555'>backed up</text>
+<path d='M1056,532.5 H1159' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='1108.0' y='525.5' text-anchor='middle' font-size='12' fill='#555'>downloads</text>
+<path d='M1056,633.0 H1159' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='1108.0' y='612.0' text-anchor='middle' font-size='12' fill='#555'>checks</text>
+<text x='1108.0' y='626.0' text-anchor='middle' font-size='12' fill='#555'>weekly</text>
+<path d='M656.0,203.0 V250.0' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<path d='M460,532.5 H656.0 V466.0' stroke='#444' stroke-width='1.5' fill='none' marker-end='url(#a)'/>
+<text x='512.0' y='525.5' text-anchor='middle' font-size='12' fill='#555'>sets again</text>
+</g></svg>
