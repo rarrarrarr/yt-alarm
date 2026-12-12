@@ -88,14 +88,14 @@ fun AlarmSettingsRepository.startRingNow(random: Random = Random.Default) = runB
  * AlarmSettingsRepository.current.
  */
 fun AlarmSettingsRepository.now(): AlarmSettings {
-    awaitSettings()
+    awaitIo()
     return runBlocking { current() }
 }
 
-/** Waits for the settings' reads and writes under way (SettingsIo.busy), running the main thread's messages. */
-fun awaitSettings() = awaitMain("A settings read or write") { entryPoint().settingsIo().busy > 0 }
+/** Waits for the reads and writes under way on IO (AppIo.busy), running the main thread's messages. */
+fun awaitIo() = awaitMain("A read or write on IO") { entryPoint().appIo().busy > 0 }
 
-/** For Compose tests: idle only once none of the settings is being read or written, on IO, off Compose's watch. */
-fun settingsIdling() = object : androidx.compose.ui.test.IdlingResource {
-    override val isIdleNow get() = entryPoint().settingsIo().busy == 0
+/** For Compose tests: idle only once nothing is being read or written on IO (AppIo), off Compose's watch. */
+fun ioIdling() = object : androidx.compose.ui.test.IdlingResource {
+    override val isIdleNow get() = entryPoint().appIo().busy == 0
 }

@@ -41,8 +41,9 @@ is locked.
   first read is. Not measured on its own (the 2-6 ms above is the main screen's); it's one small DataStore file.
 - **Because of that, no DataStore call runs on the main thread.** DataStore runs part of a read in the caller's
   coroutine, so a read started on the main thread while the main thread blocks on another never finishes (this
-  hung the tests once). `SettingsIo` puts the settings' reads and writes on the IO dispatcher whoever calls.
-- **`SettingsIo` also counts reads and writes under way**, for tests: Compose's idling and Robolectric's looper
+  hung the tests once). `AppIo` puts the settings' reads and writes on the IO dispatcher whoever calls (and the app's other file
+  reads and writes: the log, the video list, thumbnails).
+- **`AppIo` also counts reads and writes under way**, for tests: Compose's idling and Robolectric's looper
   don't see IO. Running DataStore on the main looper in tests instead would deadlock against the blocking read
   above; revisit if that read goes.
 - **Changes are announced by a counter each write raises once saved**, not by DataStore's flow, which sends from

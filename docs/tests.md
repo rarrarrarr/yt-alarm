@@ -41,8 +41,8 @@ A test that fits two rows goes where its assertion is: a Snooze tapped on the sc
   (`app/src/test`'s `TestSettings.kt`). Hilt makes every object new for each test.
 - **Replace a binding with a fake through Hilt**: `@UninstallModules` the module and `@BindValue` the fake, as
   `CrashLogTest` does with `ProcessExits` and `SchedulingTest` with the clock. No mocking library.
-- **Waiting**: settings, the video list and the alarm log read and write on IO, which Robolectric doesn't see. `awaitSettings()` waits
-  for them, `settingsIdling()` makes Compose wait for them, `awaitAppWork()` waits for background work.
+- **Waiting**: settings, the video list, the alarm log and thumbnails read and write on IO (`AppIo`), which Robolectric doesn't see. `awaitIo()` waits
+  for them, `ioIdling()` makes Compose wait for them, `awaitAppWork()` waits for background work.
   Don't add sleeps.
 - **Helpers** for settings no screen can set (a snooze already due, a ring under way) are in `TestSettings.kt`:
   `editSaved`, `startRingNow`.

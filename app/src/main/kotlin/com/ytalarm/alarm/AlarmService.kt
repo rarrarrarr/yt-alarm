@@ -16,7 +16,7 @@ import com.ytalarm.alarmlog.LogKind
 import android.provider.Settings
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
-import com.ytalarm.settings.SettingsIo
+import com.ytalarm.AppIo
 import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
@@ -50,7 +50,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
-    @Inject lateinit var settingsIo: SettingsIo
+    @Inject lateinit var appIo: AppIo
 
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -168,7 +168,7 @@ class AlarmService : Service(), RingControl {
             val video = settings.startRing(ring = ring)
             // The saved video's files and where it starts, read on IO: the list and the folders are on disk, and a
             // slow read here, on the main thread, would hold up the ring screen just as the alarm goes off.
-            val (files, start) = settingsIo.run {
+            val (files, start) = appIo.run {
                 (if (s.saveVideos) VideoFiles.find(this@AlarmService, video) else null) to
                     VideoRules.startOf(library.get(video))
             }

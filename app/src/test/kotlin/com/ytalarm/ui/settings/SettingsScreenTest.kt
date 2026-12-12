@@ -35,8 +35,8 @@ import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.ytdlp.YtDlpUpdater
 import com.ytalarm.hiltFor
 import com.ytalarm.now
-import com.ytalarm.awaitSettings
-import com.ytalarm.settingsIdling
+import com.ytalarm.awaitIo
+import com.ytalarm.ioIdling
 
 /** The Settings screen (SettingsScreen and OfflineSettings), in Robolectric. */
 @HiltAndroidTest
@@ -55,7 +55,7 @@ class SettingsScreenTest {
         // Saving on and off, Try again and Delete queue or cancel downloads.
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         // Compose's idling waits for the settings' reads and writes too, which run on IO.
-        compose.registerIdlingResource(settingsIdling())
+        compose.registerIdlingResource(ioIdling())
     }
 
     private var logOpened = 0
@@ -146,7 +146,7 @@ class SettingsScreenTest {
 
         compose.onNodeWithContentDescription("Delete youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
         compose.onNodeWithText("Delete").performClick()
-        awaitSettings()
+        awaitIo()
         assertNull(runBlocking { library.get("bbbbbbbbbbb") })
         compose.onNodeWithText("youtu.be/bbbbbbbbbbb").assertDoesNotExist()
     }
@@ -157,7 +157,7 @@ class SettingsScreenTest {
         show()
         compose.onNodeWithText("Couldn't save it: Video unavailable").assertExists()
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        awaitSettings()
+        awaitIo()
         assertEquals(VideoLibrary.State.SAVING, runBlocking { library.get("aaaaaaaaaaa") }!!.state)
         compose.onNodeWithText("Try again").assertDoesNotExist()
     }

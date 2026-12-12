@@ -203,7 +203,7 @@ internal const val THUMBNAIL_TAG = "thumbnail"
 
 /**
  * The video's saved thumbnail with rounded corners, or a grey box until there is one. Read on IO through
- * SettingsIo, so Compose tests wait for it (settingsIdling), and again when the video's entry says its files
+ * AppIo, so Compose tests wait for it (ioIdling), and again when the video's entry says its files
  * changed (saved, saved again, or gone), not only when the video does: a video added here has no thumbnail until
  * its download finishes.
  */
@@ -215,7 +215,7 @@ fun Thumbnail(video: VideoLibrary.Entry, width: Dp, height: Dp, modifier: Modifi
     val preview = LocalInspectionMode.current
     val image by produceState<ImageBitmap?>(null, id, video.thumb, video.savedAt) {
         if (preview) return@produceState
-        val io = EntryPointAccessors.fromApplication(context, AppEntryPoint::class.java).settingsIo()
+        val io = EntryPointAccessors.fromApplication(context, AppEntryPoint::class.java).appIo()
         value = io.run {
             val f = File(VideoFiles.dir(context, id), VideoFiles.THUMB)
             if (f.length() > 0) BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null

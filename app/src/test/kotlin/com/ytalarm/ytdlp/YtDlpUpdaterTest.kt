@@ -1,6 +1,6 @@
 package com.ytalarm.ytdlp
 
-import com.ytalarm.settings.SettingsIo
+import com.ytalarm.AppIo
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -124,7 +124,7 @@ class YtDlpUpdaterTest {
     private val clock = WallClock { now }
 
     /** The log the updater and the daily job write to (AlarmLog's YTDLP lines). */
-    private val alarmLog by lazy { AlarmLog(app, clock, SettingsIo(Dispatchers.IO)) }
+    private val alarmLog by lazy { AlarmLog(app, clock, AppIo(Dispatchers.IO)) }
 
     private fun updater() = YtDlpUpdater(app, clock, Dispatchers.IO, github, { sums, _ ->
         verified += String(sums)

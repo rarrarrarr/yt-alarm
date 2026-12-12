@@ -3,7 +3,7 @@ package com.ytalarm.videos
 import android.content.Context
 import com.ytalarm.AppWork
 import com.ytalarm.alarmlog.AlarmLog
-import com.ytalarm.settings.SettingsIo
+import com.ytalarm.AppIo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,7 +30,7 @@ class VideoLibrary @Inject constructor(
     @ApplicationContext context: Context,
     private val log: AlarmLog,
     private val appWork: AppWork,
-    private val io: SettingsIo,
+    private val io: AppIo,
 ) {
     private val c = context.applicationContext
 
@@ -69,7 +69,7 @@ class VideoLibrary @Inject constructor(
 
     private fun file() = File(c.createDeviceProtectedStorageContext().filesDir, "videos/$LIST")
 
-    /** Runs [block] on IO, counted in SettingsIo.busy for tests to wait on, holding the lock. */
+    /** Runs [block] on IO, counted in AppIo.busy for tests to wait on, holding the lock. */
     private suspend fun <T> locked(block: () -> T): T = io.run { synchronized(lock) { block() } }
 
     /** Every video in the list, oldest first, checked against the files on disk. */

@@ -53,8 +53,8 @@ import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.hiltFor
 import com.ytalarm.saved
 import com.ytalarm.now
-import com.ytalarm.awaitSettings
-import com.ytalarm.settingsIdling
+import com.ytalarm.awaitIo
+import com.ytalarm.ioIdling
 
 /** The main screen, its wake-up video card and the picker sheet, in Robolectric. */
 @HiltAndroidTest
@@ -73,7 +73,7 @@ class MainScreenTest {
         // Adding a video, Try again and Set alarm queue downloads.
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         // Compose's idling waits for the settings' reads and writes too, which run on IO.
-        compose.registerIdlingResource(settingsIdling())
+        compose.registerIdlingResource(ioIdling())
     }
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
@@ -180,7 +180,7 @@ class MainScreenTest {
             Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
         }
         runBlocking { library.update(library.get(id)!!) }
-        // The thumbnail is read through SettingsIo, which settingsIdling waits for: no polling.
+        // The thumbnail is read through AppIo, which ioIdling waits for: no polling.
         compose.waitForIdle()
         compose.onNodeWithTag(THUMBNAIL_TAG).assertExists()
     }
@@ -214,7 +214,7 @@ class MainScreenTest {
         compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
 
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        awaitSettings()
+        awaitIo()
         assertEquals(VideoLibrary.State.SAVING, runBlocking { library.get(id) }!!.state)
         compose.onNodeWithText("Waiting to save for offline play (on Wi-Fi)").assertExists()
     }

@@ -32,7 +32,7 @@ import com.ytalarm.videos.VideoLibrary
  * memory. The main thread only waits: the settings and the video list are read on IO (AlarmSettingsRepository
  * and VideoLibrary.load), so StrictMode has nothing to report. Every later read runs on [io]. Tests pass
  * Dispatchers.Main, so that Compose's idling waits for them, and wait for the settings' reads too
- * (SettingsIo.busy). read() must be safe off the main thread, and a SavedStateHandle is read through a
+ * (AppIo.busy). read() must be safe off the main thread, and a SavedStateHandle is read through a
  * StateFlow's value.
  */
 abstract class ScreenViewModel<S>(

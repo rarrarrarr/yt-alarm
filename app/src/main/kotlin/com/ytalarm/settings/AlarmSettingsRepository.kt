@@ -26,6 +26,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
 import com.ytalarm.AlarmSettingsStore
+import com.ytalarm.AppIo
 import com.ytalarm.WallClock
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.alarm.RaisedVolume
@@ -89,7 +90,7 @@ data class AlarmSettings(
 @Singleton
 class AlarmSettingsRepository @Inject constructor(
     private val clock: WallClock,
-    private val settingsIo: SettingsIo,
+    private val appIo: AppIo,
     private val library: VideoLibrary,
     /** The settings' file ([Store]), from StoresModule. internal: tests set up settings through it. */
     @param:AlarmSettingsStore internal val store: DataStore<Preferences>,
@@ -157,12 +158,12 @@ class AlarmSettingsRepository @Inject constructor(
     // On IO, whoever calls: DataStore runs part of a read in the caller's coroutine, and from the main thread
     // its next step would wait for the main thread. The screens' first read blocks the main thread
     // (ScreenViewModel), so that would wait for good. Seen in tests: MainActivity.onResume's AppWork against
-    // the main screen's first read. Counted in SettingsIo.busy, which tests wait on.
-    private suspend fun read(): Preferences = settingsIo.run { store.data.first() }
+    // the main screen's first read. Counted in AppIo.busy, which tests wait on.
+    private suspend fun read(): Preferences = appIo.run { store.data.first() }
 
     /** Saves [changes]: edit returns once the file is written, as commit() did. apply() once lost the alarm time when the process ended right after. */
     private suspend fun write(changes: (MutablePreferences) -> Unit) {
-        settingsIo.run { store.edit { changes(it) } }
+        appIo.run { store.edit { changes(it) } }
         version.update { it + 1 }
     }
 

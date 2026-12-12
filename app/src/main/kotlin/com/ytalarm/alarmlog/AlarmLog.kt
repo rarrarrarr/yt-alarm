@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import com.ytalarm.settings.SettingsIo
+import com.ytalarm.AppIo
 import com.ytalarm.WallClock
 
 /** What a log line is about. Stored by name: rename one and the lines already written read as unknown. */
@@ -43,7 +43,7 @@ data class LogEntry(
 class AlarmLog @Inject constructor(
     @ApplicationContext context: Context,
     private val clock: WallClock,
-    private val io: SettingsIo,
+    private val io: AppIo,
 ) {
     private val c = context.applicationContext
     private val mutex = Mutex()
