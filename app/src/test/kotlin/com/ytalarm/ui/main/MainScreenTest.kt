@@ -53,6 +53,7 @@ import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.hiltFor
 import com.ytalarm.saved
 import com.ytalarm.now
+import com.ytalarm.awaitSettings
 import com.ytalarm.settingsIdling
 
 /** The main screen, its wake-up video card and the picker sheet, in Robolectric. */
@@ -147,8 +148,8 @@ class MainScreenTest {
         // A download failing, written from the download's own thread.
         val id = settings.now().wakeVideo
         Thread {
-            library.add(id)
-            library.update(library.get(id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
+            runBlocking { library.add(id) }
+            runBlocking { library.update(library.get(id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable")) }
         }.apply { start(); join() }
         compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
     }
@@ -169,7 +170,7 @@ class MainScreenTest {
 
     @Test fun cardShowsTheThumbnailOnceTheVideoIsSaved() {
         val id = settings.now().wakeVideo
-        library.add(id)
+        runBlocking { library.add(id) }
         show()
         compose.onNodeWithTag(THUMBNAIL_TAG).assertDoesNotExist()
         // The download finishing: files moved into place, then the list updated (as Downloads.save).
@@ -178,7 +179,7 @@ class MainScreenTest {
         File(dir, VideoFiles.THUMB).outputStream().use {
             Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
         }
-        library.update(library.get(id)!!)
+        runBlocking { library.update(library.get(id)!!) }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag(THUMBNAIL_TAG).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -205,13 +206,14 @@ class MainScreenTest {
 
     @Test fun cardShowsAFailedSaveAndTriesAgain() {
         val id = settings.now().wakeVideo
-        library.add(id)
-        library.update(library.get(id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
+        runBlocking { library.add(id) }
+        runBlocking { library.update(library.get(id)!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable")) }
         show()
         compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
 
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        assertEquals(VideoLibrary.State.SAVING, library.get(id)!!.state)
+        awaitSettings()
+        assertEquals(VideoLibrary.State.SAVING, runBlocking { library.get(id) }!!.state)
         compose.onNodeWithText("Waiting to save for offline play (on Wi-Fi)").assertExists()
     }
 
@@ -237,7 +239,7 @@ class MainScreenTest {
     @Test fun pickerChoosesAnyVideoWhenSavingIsOff() {
         runBlocking { settings.setSaveVideos(false) }
         runBlocking { settings.setVideo("aaaaaaaaaaa") }
-        library.add("bbbbbbbbbbb")
+        runBlocking { library.add("bbbbbbbbbbb") }
         show()
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("Your videos").assertExists()
@@ -252,7 +254,7 @@ class MainScreenTest {
 
     @Test fun pickerWontPickAVideoNotSavedYet() {
         runBlocking { settings.setVideo("aaaaaaaaaaa") }
-        library.add("bbbbbbbbbbb")
+        runBlocking { library.add("bbbbbbbbbbb") }
         show()
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("Saved on this phone").assertExists()

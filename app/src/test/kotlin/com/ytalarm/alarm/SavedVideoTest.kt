@@ -160,7 +160,7 @@ class SavedVideoTest {
 
     @Test fun savedVideoStartsAtItsStart() {
         save()
-        library.setStart(settings.now().wakeVideo, 57)
+        runBlocking { library.setStart(settings.now().wakeVideo, 57) }
         useFakePlayer()
         ring()
         assertEquals(57, madeStart)

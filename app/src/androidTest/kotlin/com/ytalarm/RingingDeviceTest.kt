@@ -81,7 +81,7 @@ class RingingDeviceTest : DeviceTest() {
     // A link with t=30s: it plays from 0:30, and at its end goes back to 0:30, not 0:00.
     @Test fun streamedVideoStartsAtItsStartAndLoopsBackThere() {
         val start = 30
-        library.setStart(AlarmSettings.DEFAULT_VIDEO, start)
+        runBlocking { library.setStart(AlarmSettings.DEFAULT_VIDEO, start) }
         try {
             ring()
             waitUntil("video playing", 45_000) { videoAdvances() }
@@ -94,7 +94,7 @@ class RingingDeviceTest : DeviceTest() {
             waitUntil("back at its start", 30_000) { videoTime in start.toDouble()..start + 10.0 }
             assertTrue("tone on while the video plays", !tonePlaying)
         } finally {
-            library.setStart(AlarmSettings.DEFAULT_VIDEO, null)
+            runBlocking { library.setStart(AlarmSettings.DEFAULT_VIDEO, null) }
         }
     }
 
@@ -161,7 +161,7 @@ class RingingDeviceTest : DeviceTest() {
             )
             assertTrue("tone not playing", tonePlaying)
         } finally {
-            library.remove(missing)
+            runBlocking { library.remove(missing) }
         }
     }
 

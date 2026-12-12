@@ -29,7 +29,7 @@ class StrictModeLog @Inject constructor(
             "$kind at $where" + if (via.isEmpty()) "" else ", from " + via.joinToString(AlarmLog.VIA_SEPARATOR)
     }
 
-    // "DiskReadViolation at VideoLibrary.read(...) from VideoLibrary.all(...) ← ...": each logged once a process.
+    // "DiskReadViolation at VideoLibrary.read(...) from VideoLibrary.list(...) ← ...": each logged once a process.
     private val seen = ConcurrentHashMap.newKeySet<String>()
 
     // Every report, not once per place: each device test looks at its own.

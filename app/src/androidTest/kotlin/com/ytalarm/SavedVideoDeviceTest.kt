@@ -52,7 +52,7 @@ class SavedVideoDeviceTest : DeviceTest() {
         stopAlarm()
         runBlocking { settings.setVideo(wake) }
         runBlocking { settings.setShuffle(shuffle) }
-        library.remove(id)
+        runBlocking { library.remove(id) }
     }
 
     /** Fires the test alarm and waits for it to ring and the ring screen to show the video. */
@@ -81,7 +81,7 @@ class SavedVideoDeviceTest : DeviceTest() {
 
     // The clip is 6 s; starting at 0:03, the player sees the 3 s from there, and loops within them.
     @Test fun savedVideoStartsAtItsStart() {
-        library.setStart(id, 3)
+        runBlocking { library.setStart(id, 3) }
         ringSaved()
         val length = onMain { alarmRing.current?.videoPlayer?.duration ?: -1L }
         assertTrue("the player has $length ms, not the last 3 s", length in 2_500L..3_500L)

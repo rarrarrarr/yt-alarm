@@ -80,7 +80,7 @@ class Downloads @Inject constructor(
         val s = settings.current()
         if (!s.saveVideos) return
         ytDlp.scheduleWeekly()
-        library.load().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
+        library.all().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
     }
 
     /**
@@ -91,7 +91,7 @@ class Downloads @Inject constructor(
         if (!unlocked()) return
         val s = settings.current()
         if (!s.saveVideos) return
-        library.load().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
+        library.all().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
     }
 
     /** "Save videos on the phone" turned off: stops every download. The videos stay in the list, to save later. */
@@ -173,7 +173,7 @@ class Downloads @Inject constructor(
         return Outcome.FAILED
     }
 
-    private fun attempt(id: String, d: Downloader, height: Int, onProgress: (Int) -> Unit): Outcome {
+    private suspend fun attempt(id: String, d: Downloader, height: Int, onProgress: (Int) -> Unit): Outcome {
         val tmp = File(VideoFiles.dir(c, id).parentFile, ".tmp-$id")
         tmp.deleteRecursively()
         tmp.mkdirs()

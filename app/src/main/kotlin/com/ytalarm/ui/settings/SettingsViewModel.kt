@@ -83,7 +83,7 @@ class SettingsViewModel @Inject constructor(
             walkSnooze = s.walkToSnooze,
             walkEscape = s.walkEscape,
             how = stepCountingText(app),
-            offline = OfflineState.from(s, library.load(), ytDlp.value),
+            offline = OfflineState.from(s, library.all(), ytDlp.value),
             version = appVersion(app),
         )
     }

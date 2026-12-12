@@ -24,7 +24,6 @@ import com.ytalarm.AppWork
 import com.ytalarm.R
 import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.settings.AlarmSettingsRepository
-import com.ytalarm.settings.SettingsIo
 import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.alarm.AlarmService
 import com.ytalarm.alarm.Ringing
@@ -46,7 +45,6 @@ class RingActivity : ComponentActivity() {
     @Inject lateinit var library: VideoLibrary
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
-    @Inject lateinit var settingsIo: SettingsIo
     // This screen's token for its reports to Ringing; null if it closed at once.
     private var token: Any? = null
     private var web: WebView? = null
@@ -84,7 +82,7 @@ class RingActivity : ComponentActivity() {
         ringing.state.first { it.ready }
         ringing.current?.ringingVideo?.let { return it to ringing.current!!.ringingStart }
         val id = settings.current().let { it.lastPlayed ?: it.wakeVideo }
-        return id to settingsIo.run { VideoRules.startOf(library.get(id)) }
+        return id to VideoRules.startOf(library.get(id))
     }
 
     // InflateParams: the player view has no parent to inflate into; RingScreen places it (AndroidView), with its own size.

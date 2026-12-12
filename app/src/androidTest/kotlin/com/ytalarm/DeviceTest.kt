@@ -60,7 +60,7 @@ abstract class DeviceTest {
         runBlocking { settings.setSaveVideos(false) }
         // A video known to play: the one set may not (scripts/release-smoke-test.sh leaves one that doesn't exist).
         wakeVideo = settings.now().wakeVideo
-        defaultInList = library.get(AlarmSettings.DEFAULT_VIDEO) != null
+        defaultInList = runBlocking { library.get(AlarmSettings.DEFAULT_VIDEO) } != null
         runBlocking { settings.setVideo(AlarmSettings.DEFAULT_VIDEO) }
         stopAlarm()
         device.pressHome()
@@ -74,7 +74,7 @@ abstract class DeviceTest {
         audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolume, 0)
         runBlocking { settings.setWalkToStop(walkToStop) }
         runBlocking { settings.setVideo(wakeVideo) }
-        if (!defaultInList) library.remove(AlarmSettings.DEFAULT_VIDEO)
+        if (!defaultInList) runBlocking { library.remove(AlarmSettings.DEFAULT_VIDEO) }
         runBlocking { settings.setSaveVideos(saveVideos) }
         allowOverlay(true)
         // Each test run starts by force-stopping the app, and a force-stop can cancel its alarms

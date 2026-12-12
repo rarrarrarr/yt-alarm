@@ -41,7 +41,7 @@ A test that fits two rows goes where its assertion is: a Snooze tapped on the sc
   (`app/src/test`'s `TestSettings.kt`). Hilt makes every object new for each test.
 - **Replace a binding with a fake through Hilt**: `@UninstallModules` the module and `@BindValue` the fake, as
   `CrashLogTest` does with `ProcessExits` and `SchedulingTest` with the clock. No mocking library.
-- **Waiting**: settings and the alarm log read and write on IO, which Robolectric doesn't see. `awaitSettings()` waits
+- **Waiting**: settings, the video list and the alarm log read and write on IO, which Robolectric doesn't see. `awaitSettings()` waits
   for them, `settingsIdling()` makes Compose wait for them, `awaitAppWork()` waits for background work.
   Don't add sleeps.
 - **Helpers** for settings no screen can set (a snooze already due, a ring under way) are in `TestSettings.kt`:
@@ -55,5 +55,6 @@ A test that fits two rows goes where its assertion is: a Snooze tapped on the sc
   passing test during which one had the app's own code on its stack (`FailOnStrictMode`), naming where and who
   called it. One with none of the app's code is the phone's own and only logged (OxygenOS reads a file when the
   process makes its first view). `StrictModeDeviceTest` checks both; its OxygenOS half only runs when that class
-  runs alone, in a fresh process. Robolectric tests run `HiltTestApplication`, without StrictMode.
+  runs alone, in a fresh process. It only sees what a device test does: `VideoListDeviceTest` taps the screens that
+  change the video list for that reason. Robolectric tests run `HiltTestApplication`, without StrictMode.
 - **Don't widen a timeout to fix a flaky test**: find out why it was slow first (decisions.md).

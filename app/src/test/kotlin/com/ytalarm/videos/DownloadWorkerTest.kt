@@ -101,10 +101,10 @@ class DownloadWorkerTest {
 
     @Test fun savesAtTheChosenQuality() {
         useFakes()
-        library.add(id)
+        runBlocking { library.add(id) }
         runBlocking { settings.setQuality(360) }
         assertEquals(ListenableWorker.Result.success(), run())
-        assertEquals(State.SAVED, library.get(id)!!.state)
+        assertEquals(State.SAVED, runBlocking { library.get(id) }!!.state)
         assertEquals(listOf("info", Downloads.videoFormat(360), Downloads.AUDIO_FORMAT), calls)
         // Sent for the screens (Downloads.progress), with the video's id; the last one may be dropped for
         // a newer value, but none goes backwards.
@@ -117,7 +117,7 @@ class DownloadWorkerTest {
 
     @Test fun alreadySavedDoesNothing() {
         useFakes()
-        library.add(id)
+        runBlocking { library.add(id) }
         VideoFiles.dir(app, id).mkdirs()
         File(VideoFiles.dir(app, id), VideoFiles.VIDEO).writeBytes(ByteArray(5))
         assertEquals(ListenableWorker.Result.success(), run())
@@ -133,19 +133,19 @@ class DownloadWorkerTest {
     @Test fun failureUpdatesStableThenNightly() {
         useFakes(newer = setOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY))
         failing = 2
-        library.add(id)
+        runBlocking { library.add(id) }
         assertEquals(ListenableWorker.Result.success(), run())
         assertEquals(listOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY), asked)
-        assertEquals(State.SAVED, library.get(id)!!.state)
+        assertEquals(State.SAVED, runBlocking { library.get(id) }!!.state)
     }
 
     @Test fun failingEverywhereMarksItFailed() {
         useFakes(newer = setOf(YtDlpChannel.STABLE, YtDlpChannel.NIGHTLY))
         failing = 3
-        library.add(id)
+        runBlocking { library.add(id) }
         // The job succeeds: it's done, and the video waits for Try again rather than WorkManager's retries.
         assertEquals(ListenableWorker.Result.success(), run())
-        val e = library.get(id)!!
+        val e = runBlocking { library.get(id) }!!
         assertEquals(State.FAILED, e.state)
         assertEquals("HTTP Error 403: Forbidden", e.error)
     }

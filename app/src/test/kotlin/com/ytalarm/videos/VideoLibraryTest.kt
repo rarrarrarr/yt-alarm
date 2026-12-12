@@ -75,53 +75,53 @@ class VideoLibraryTest {
         if (thumb) File(dir, VideoFiles.THUMB).writeBytes(ByteArray(3))
     }
 
-    private fun ids() = library.all().map { it.id }
+    private fun ids() = runBlocking { library.all() }.map { it.id }
 
     // --- the list ---
 
     @Test fun entriesSurviveARoundTrip() {
-        library.add("aaaaaaaaaaa")
+        runBlocking { library.add("aaaaaaaaaaa") }
         val e = VideoLibrary.Entry(
             id = "aaaaaaaaaaa", title = "Morning", channel = "Someone", lengthSeconds = 185,
             quality = 720, state = State.FAILED, error = "HTTP Error 403: Forbidden", startSeconds = 57,
         )
-        library.setStart("aaaaaaaaaaa", 57)
-        library.update(e)
-        assertEquals(e, library.get("aaaaaaaaaaa"))
+        runBlocking { library.setStart("aaaaaaaaaaa", 57) }
+        runBlocking { library.update(e) }
+        assertEquals(e, runBlocking { library.get("aaaaaaaaaaa") })
     }
 
     @Test fun setStartChangesOrClearsIt() {
-        library.add("aaaaaaaaaaa")
-        assertNull(library.get("aaaaaaaaaaa")!!.startSeconds)
-        library.setStart("aaaaaaaaaaa", 57)
-        assertEquals(57, library.get("aaaaaaaaaaa")!!.startSeconds)
-        library.setStart("aaaaaaaaaaa", null)
-        assertNull(library.get("aaaaaaaaaaa")!!.startSeconds)
-        library.setStart("bbbbbbbbbbb", 30) // not in the list: nothing happens
+        runBlocking { library.add("aaaaaaaaaaa") }
+        assertNull(runBlocking { library.get("aaaaaaaaaaa") }!!.startSeconds)
+        runBlocking { library.setStart("aaaaaaaaaaa", 57) }
+        assertEquals(57, runBlocking { library.get("aaaaaaaaaaa") }!!.startSeconds)
+        runBlocking { library.setStart("aaaaaaaaaaa", null) }
+        assertNull(runBlocking { library.get("aaaaaaaaaaa") }!!.startSeconds)
+        runBlocking { library.setStart("bbbbbbbbbbb", 30) } // not in the list: nothing happens
         assertEquals(listOf("aaaaaaaaaaa"), ids())
     }
 
     @Test fun downloaderUpdateKeepsTheStart() {
-        library.add("aaaaaaaaaaa")
-        val old = library.get("aaaaaaaaaaa")!!
-        library.setStart("aaaaaaaaaaa", 57)
-        library.update(old.copy(title = "Morning"))
-        assertEquals(57, library.get("aaaaaaaaaaa")!!.startSeconds)
-        assertEquals("Morning", library.get("aaaaaaaaaaa")!!.title)
+        runBlocking { library.add("aaaaaaaaaaa") }
+        val old = runBlocking { library.get("aaaaaaaaaaa") }!!
+        runBlocking { library.setStart("aaaaaaaaaaa", 57) }
+        runBlocking { library.update(old.copy(title = "Morning")) }
+        assertEquals(57, runBlocking { library.get("aaaaaaaaaaa") }!!.startSeconds)
+        assertEquals("Morning", runBlocking { library.get("aaaaaaaaaaa") }!!.title)
     }
 
     @Test fun addKeepsOrderAndSkipsDuplicates() {
-        library.add("aaaaaaaaaaa")
-        library.add("bbbbbbbbbbb")
-        library.add("aaaaaaaaaaa")
+        runBlocking { library.add("aaaaaaaaaaa") }
+        runBlocking { library.add("bbbbbbbbbbb") }
+        runBlocking { library.add("aaaaaaaaaaa") }
         assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), ids())
-        assertEquals(State.SAVING, library.get("bbbbbbbbbbb")!!.state)
+        assertEquals(State.SAVING, runBlocking { library.get("bbbbbbbbbbb") }!!.state)
     }
 
     @Test fun filesInPlaceCountAsSaved() {
-        library.add("aaaaaaaaaaa")
+        runBlocking { library.add("aaaaaaaaaaa") }
         saveFiles("aaaaaaaaaaa", thumb = true)
-        val e = library.get("aaaaaaaaaaa")!!
+        val e = runBlocking { library.get("aaaaaaaaaaa") }!!
         assertEquals(State.SAVED, e.state)
         assertEquals(VideoFiles.VIDEO, e.video)
         assertEquals(VideoFiles.AUDIO, e.audio)
@@ -133,30 +133,30 @@ class VideoLibraryTest {
     @Test fun folderCopiedByHandJoinsTheList() {
         saveFiles("ccccccccccc", audio = false)
         File(deviceFiles, "videos/not-a-video").mkdirs()
-        assertEquals(listOf("ccccccccccc"), library.savedIds())
-        assertNull(library.get("ccccccccccc")!!.audio)
+        assertEquals(listOf("ccccccccccc"), runBlocking { library.savedIds() })
+        assertNull(runBlocking { library.get("ccccccccccc") }!!.audio)
     }
 
     @Test fun savedVideoWhoseFilesWentIsFetchedAgain() {
         saveFiles("aaaaaaaaaaa")
-        assertEquals(listOf("aaaaaaaaaaa"), library.savedIds())
+        assertEquals(listOf("aaaaaaaaaaa"), runBlocking { library.savedIds() })
         VideoFiles.dir(app, "aaaaaaaaaaa").deleteRecursively()
-        assertEquals(State.SAVING, library.get("aaaaaaaaaaa")!!.state)
-        assertEquals(emptyList<String>(), library.savedIds())
+        assertEquals(State.SAVING, runBlocking { library.get("aaaaaaaaaaa") }!!.state)
+        assertEquals(emptyList<String>(), runBlocking { library.savedIds() })
     }
 
     @Test fun unreadableListStillFindsSavedVideos() {
         saveFiles("aaaaaaaaaaa")
-        library.all()
+        runBlocking { library.all() }
         File(deviceFiles, "videos/library.json").writeText("{ not json")
-        assertEquals(listOf("aaaaaaaaaaa"), library.savedIds())
+        assertEquals(listOf("aaaaaaaaaaa"), runBlocking { library.savedIds() })
     }
 
     @Test fun unreadableListLogsOneWarning() {
         File(deviceFiles, "videos").mkdirs()
         File(deviceFiles, "videos/library.json").writeText("{ not json")
-        library.all()
-        library.all() // still unreadable: nothing has been written over it
+        runBlocking { library.all() }
+        runBlocking { library.all() } // still unreadable: nothing has been written over it
         awaitAppWork()
         val warns = runBlocking { log.recent() }.filter { it.kind == LogKind.WARN }
         assertEquals(listOf("video list"), warns.map { it.detail["what"] })
@@ -167,7 +167,7 @@ class VideoLibraryTest {
     @Test fun newInstallStartsWithTheDefaultVideo() {
         assertEquals(AlarmSettings.DEFAULT_VIDEO, settings.now().wakeVideo)
         assertEquals(listOf(AlarmSettings.DEFAULT_VIDEO), ids())
-        assertEquals(State.SAVING, library.get(AlarmSettings.DEFAULT_VIDEO)!!.state)
+        assertEquals(State.SAVING, runBlocking { library.get(AlarmSettings.DEFAULT_VIDEO) }!!.state)
     }
 
     @Test fun choosingAVideoAddsIt() {

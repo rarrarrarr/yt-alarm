@@ -134,7 +134,7 @@ class SettingsScreenTest {
 
     @Test fun deletingAVideoAsksFirstAndTheAlarmVideoCantBeDeleted() {
         runBlocking { settings.setVideo("aaaaaaaaaaa") }
-        library.add("bbbbbbbbbbb")
+        runBlocking { library.add("bbbbbbbbbbb") }
         show()
         compose.onNodeWithText("Alarm").assertExists()
         compose.onNodeWithContentDescription("Delete youtu.be/aaaaaaaaaaa").assertDoesNotExist()
@@ -142,22 +142,23 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Delete youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
         compose.onNodeWithText("Delete this video?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
-        assertNotNull(library.get("bbbbbbbbbbb"))
+        assertNotNull(runBlocking { library.get("bbbbbbbbbbb") })
 
         compose.onNodeWithContentDescription("Delete youtu.be/bbbbbbbbbbb").performScrollTo().performClick()
         compose.onNodeWithText("Delete").performClick()
         awaitSettings()
-        assertNull(library.get("bbbbbbbbbbb"))
+        assertNull(runBlocking { library.get("bbbbbbbbbbb") })
         compose.onNodeWithText("youtu.be/bbbbbbbbbbb").assertDoesNotExist()
     }
 
     @Test fun failedVideoShowsWhyAndTriesAgain() {
         runBlocking { settings.setVideo("aaaaaaaaaaa") }
-        library.update(library.get("aaaaaaaaaaa")!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable"))
+        runBlocking { library.update(library.get("aaaaaaaaaaa")!!.copy(state = VideoLibrary.State.FAILED, error = "Video unavailable")) }
         show()
         compose.onNodeWithText("Couldn't save it: Video unavailable").assertExists()
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        assertEquals(VideoLibrary.State.SAVING, library.get("aaaaaaaaaaa")!!.state)
+        awaitSettings()
+        assertEquals(VideoLibrary.State.SAVING, runBlocking { library.get("aaaaaaaaaaa") }!!.state)
         compose.onNodeWithText("Try again").assertDoesNotExist()
     }
 }

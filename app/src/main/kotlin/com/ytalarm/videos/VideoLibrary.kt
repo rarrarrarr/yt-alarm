@@ -18,7 +18,8 @@ import java.io.File
  * The saved videos: one entry per video in `videos/library.json`, in device-protected storage next to
  * the videos' own folders (VideoFiles), so the alarm can read it before the first unlock after a restart.
  * Which one wakes you, and the shuffle, are settings (AlarmSettingsRepository); this is only the list.
- * One per app (@Singleton): its lock keeps one change at a time.
+ * One per app (@Singleton): its lock keeps one change at a time. Every call runs on IO ([locked]), so none reads
+ * or writes the disk on the caller's thread, which is often the main one (a tap on a screen).
  *
  * The files on disk have the last word: a video whose `video.mp4` is in its folder counts as saved
  * even if the list says otherwise (copied there by hand, or the app stopped between moving a download
@@ -35,6 +36,8 @@ class VideoLibrary @Inject constructor(
 
     // An unreadable list is read again on every call until something is written over it: one WARN line per process.
     private var warned = false
+
+    private val lock = Any()
 
     enum class State { SAVING, SAVED, FAILED }
 
@@ -66,9 +69,18 @@ class VideoLibrary @Inject constructor(
 
     private fun file() = File(c.createDeviceProtectedStorageContext().filesDir, "videos/$LIST")
 
+    /** Runs [block] on IO, counted in SettingsIo.busy for tests to wait on, holding the lock. */
+    private suspend fun <T> locked(block: () -> T): T = io.run { synchronized(lock) { block() } }
+
     /** Every video in the list, oldest first, checked against the files on disk. */
-    @Synchronized
-    fun all(): List<Entry> {
+    suspend fun all(): List<Entry> = locked { list() }
+
+    suspend fun get(id: String) = locked { list().find { it.id == id } }
+
+    /** The ids of the videos that can play now, oldest first. */
+    suspend fun savedIds() = locked { list().filter { it.state == State.SAVED }.map { it.id } }
+
+    private fun list(): List<Entry> {
         val listed = read()
         val checked = listed.map { checkFiles(it) }.toMutableList()
         // Folders with a video in them that the list doesn't know.
@@ -81,49 +93,33 @@ class VideoLibrary @Inject constructor(
         return checked
     }
 
-    /**
-     * [all], on IO: for callers on the main thread, such as a screen's read (ScreenViewModel), whose first one
-     * blocks the main thread until it's done. Waiting there is the screen's choice; reading the disk there isn't
-     * (StrictMode).
-     */
-    suspend fun load(): List<Entry> = io.run { all() }
-
-    fun get(id: String) = all().find { it.id == id }
-
-    /** The ids of the videos that can play now, oldest first. */
-    fun savedIds() = all().filter { it.state == State.SAVED }.map { it.id }
-
     /** Adds video [id] to fetch, unless it's already in the list. */
-    @Synchronized
-    fun add(id: String) {
-        val list = all()
-        if (list.any { it.id == id }) return
-        write(list + Entry(id))
+    suspend fun add(id: String) = locked {
+        val list = list()
+        if (list.none { it.id == id }) write(list + Entry(id))
     }
 
     /**
      * Video [id] starts at [seconds] (null: from the beginning). Each link pasted sets it, so pasting the same video
      * again with another `t=`, or none, changes where it starts.
      */
-    @Synchronized
-    fun setStart(id: String, seconds: Int?) {
-        val list = all()
-        if (list.none { it.id == id && it.startSeconds != seconds }) return
-        write(list.map { if (it.id == id) it.copy(startSeconds = seconds) else it })
+    suspend fun setStart(id: String, seconds: Int?) = locked {
+        val list = list()
+        if (list.any { it.id == id && it.startSeconds != seconds }) {
+            write(list.map { if (it.id == id) it.copy(startSeconds = seconds) else it })
+        }
     }
 
     /**
      * Replaces the entry with the same id (for the downloader to record its progress). Its start stays as the list
      * has it: the downloader's copy of the entry can be minutes old, from before a link changed it ([setStart]).
      */
-    @Synchronized
-    fun update(entry: Entry) {
-        write(all().map { if (it.id == entry.id) entry.copy(startSeconds = it.startSeconds) else it })
+    suspend fun update(entry: Entry) = locked {
+        write(list().map { if (it.id == entry.id) entry.copy(startSeconds = it.startSeconds) else it })
     }
 
     /** Takes video [id] out of the list and deletes its files. Callers check VideoRules.canDelete first. */
-    @Synchronized
-    fun remove(id: String) {
+    suspend fun remove(id: String): Unit = locked {
         write(read().filter { it.id != id })
         VideoFiles.dir(c, id).deleteRecursively()
     }
