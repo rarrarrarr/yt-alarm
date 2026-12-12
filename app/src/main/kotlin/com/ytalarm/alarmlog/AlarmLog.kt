@@ -147,6 +147,9 @@ class AlarmLog @Inject constructor(
             return callers.take(VIA_FRAMES)
         }
 
+        /** Whether the app's own code is anywhere on [e]'s stack: it made the call, rather than only the phone. */
+        internal fun isOurs(e: Throwable) = e.stackTrace.any { it.className.startsWith(APP_PACKAGE) }
+
         const val VIA_SEPARATOR = " ← "
         private const val VIA_FRAMES = 3
 

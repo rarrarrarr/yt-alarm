@@ -26,7 +26,8 @@ import com.ytalarm.ui.main.MainActivity
  * After: nothing ringing or snoozed, Do Not Disturb off, the alarm volume, walk to stop, saving
  * videos and the wake-up video (and video list) as they were, and your daily alarm set (if it's on).
  * Then, if the test passed, a check for memory leaks (LeakCanary): a ring screen, service or view still held after
- * it was destroyed fails the test, with the chain of references that holds it.
+ * it was destroyed fails the test, with the chain of references that holds it. And one for StrictMode
+ * (FailOnStrictMode): disk or network work on the main thread from the app's own code fails it too.
  */
 abstract class DeviceTest {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -41,8 +42,9 @@ abstract class DeviceTest {
     private var wakeVideo = AlarmSettings.DEFAULT_VIDEO
     private var defaultInList = true
 
-    // Wraps @Before and @After, so it runs once the test has stopped the ring and gone home.
-    @get:Rule val leaks = DetectLeaksAfterTestSuccess()
+    // Both wrap @Before and @After, so they check once the test has stopped the ring and gone home.
+    @get:Rule(order = 0) val leaks = DetectLeaksAfterTestSuccess()
+    @get:Rule(order = 1) val strictMode = FailOnStrictMode()
 
     @Before fun baseSetUp() {
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")

@@ -5,6 +5,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import com.ytalarm.alarm.AlarmScheduler
 import com.ytalarm.alarm.Ringing
+import com.ytalarm.alarmlog.StrictModeLog
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.settings.SettingsIo
 import com.ytalarm.videos.VideoLibrary
@@ -23,4 +24,5 @@ interface AppEntryPoint {
     fun ringing(): Ringing
     fun appWork(): AppWork
     fun settingsIo(): SettingsIo
+    fun strictModeLog(): StrictModeLog
 }

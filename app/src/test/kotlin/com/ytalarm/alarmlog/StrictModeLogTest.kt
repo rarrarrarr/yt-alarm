@@ -57,6 +57,24 @@ class StrictModeLogTest {
         )
     }
 
+    /** Every report is kept for the device tests, also those logged once already; drain empties it. */
+    @Test fun drainGivesEveryReportOnce() {
+        strict.report(violation("read"))
+        strict.report(violation("read"))
+        val phones = IllegalStateException().apply {
+            stackTrace = arrayOf(
+                StackTraceElement("com.android.server.hans.binderproxy.OplusBinderProxyManager", "isAlivePid", "OplusBinderProxyManager.java", 282),
+                StackTraceElement("android.os.Binder", "execTransact", "Binder.java", 1268),
+            )
+        }
+        strict.report(phones)
+        val kept = strict.drain()
+        assertEquals(listOf(true, true, false), kept.map { it.ours })
+        assertEquals("com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:3)", kept.first().where)
+        assertEquals(emptyList<StrictModeLog.Report>(), strict.drain())
+        awaitAppWork()
+    }
+
     @Test fun libraryOnlyStackNamesTheLibrary() {
         val v = IllegalStateException().apply {
             stackTrace = arrayOf(

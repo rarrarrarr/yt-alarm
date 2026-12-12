@@ -51,6 +51,9 @@ A test that fits two rows goes where its assertion is: a Snooze tapped on the sc
   (`settings`, `scheduler`, `library`, the ring) come from `DeviceHelpers.kt`. One that can't, like `RebootDeviceTest`,
   says why.
 - **StrictMode** is on in debug builds, so in device tests too (`StrictModeLog`): main-thread disk and network work
-  and leaks go to logcat and to the alarm log as WARN lines, once per place. It doesn't fail a test yet; that
-  comes once the ring path is clean of them. Robolectric tests run `HiltTestApplication`, without it.
+  and leaks go to logcat and to the alarm log as WARN lines, once per place and callers. `DeviceTest` fails a
+  passing test during which one had the app's own code on its stack (`FailOnStrictMode`), naming where and who
+  called it. One with none of the app's code is the phone's own and only logged (OxygenOS reads a file when the
+  process makes its first view). `StrictModeDeviceTest` checks both; its OxygenOS half only runs when that class
+  runs alone, in a fresh process. Robolectric tests run `HiltTestApplication`, without StrictMode.
 - **Don't widen a timeout to fix a flaky test**: find out why it was slow first (decisions.md).
