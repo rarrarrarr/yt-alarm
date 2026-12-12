@@ -275,7 +275,8 @@ class AlarmSettingsRepository @Inject constructor(
         val id = resumed
             ?: p[REPLAY_VIDEO]
             ?: if (s.saveVideos) {
-                VideoRules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
+                // On IO: the list and the videos' folders are on disk, and this is the alarm starting.
+                VideoRules.pickVideo(settingsIo.run { library.savedIds() }, s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
             } else {
                 null
             }

@@ -25,25 +25,35 @@ class StrictModeLogTest {
 
     private fun warns() = runBlocking { log.recent() }.filter { it.kind == LogKind.WARN }
 
-    /** A violation-like throwable whose stack starts in a library, then goes through [appFrame]. */
-    private fun violation(appFrame: String) = IllegalStateException().apply {
+    /**
+     * A violation-like throwable whose stack starts in a library, then goes through VideoLibrary.[appFrame], called
+     * from [caller] through an `access$` bridge, which isn't named.
+     */
+    private fun violation(appFrame: String, caller: String = "ready") = IllegalStateException().apply {
         stackTrace = arrayOf(
             StackTraceElement("android.os.StrictMode\$AndroidBlockGuardPolicy", "onReadFromDisk", "StrictMode.java", 1),
             StackTraceElement("java.io.File", "exists", "File.java", 2),
             StackTraceElement("com.ytalarm.videos.VideoLibrary", appFrame, "VideoLibrary.kt", 3),
+            StackTraceElement("com.ytalarm.alarm.AlarmService", caller, "AlarmService.kt", 4),
+            StackTraceElement("com.ytalarm.alarm.AlarmService", "access\$$caller", "AlarmService.kt", 5),
+            StackTraceElement("android.os.Handler", "dispatchMessage", "Handler.java", 6),
         )
     }
 
-    @Test fun eachPlaceIsLoggedOnce() {
+    @Test fun eachPlaceAndCallerIsLoggedOnce() {
         strict.report(violation("read"))
         strict.report(violation("read"))
         strict.report(violation("write"))
+        strict.report(violation("read", caller = "begin"))
         awaitAppWork()
-        val w = warns()
-        assertEquals(listOf("strict mode", "strict mode"), w.map { it.detail["what"] })
+        val w = warns().map { "${it.detail["where"]} from ${it.detail["via"]}" }.sorted()
         assertEquals(
-            listOf("com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:3)", "com.ytalarm.videos.VideoLibrary.write(VideoLibrary.kt:3)"),
-            w.map { it.detail["where"] }.sortedBy { it.toString() },
+            listOf(
+                "com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:3) from com.ytalarm.alarm.AlarmService.begin(AlarmService.kt:4)",
+                "com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:3) from com.ytalarm.alarm.AlarmService.ready(AlarmService.kt:4)",
+                "com.ytalarm.videos.VideoLibrary.write(VideoLibrary.kt:3) from com.ytalarm.alarm.AlarmService.ready(AlarmService.kt:4)",
+            ),
+            w,
         )
     }
 

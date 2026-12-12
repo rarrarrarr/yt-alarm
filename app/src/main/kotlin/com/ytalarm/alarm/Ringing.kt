@@ -16,6 +16,8 @@ interface RingControl {
     val ready: Boolean
     /** The video this ring plays: saved, or streamed in the ring screen. Null until [ready]. */
     val ringingVideo: String?
+    /** Where [ringingVideo] starts, in seconds (VideoRules.startOf); 0 until [ready]. */
+    val ringingStart: Int get() = 0
     /** The settings this ring started with; null until [ready]. */
     val ringSettings: AlarmSettings?
     /** The saved video's player, for the ring screen to show; null when the video streams in the ring screen. */

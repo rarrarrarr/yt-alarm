@@ -211,7 +211,8 @@ object LogText {
         }
         val why = listOfNotNull((d["exception"] as? String)?.substringAfterLast('.'), d["message"] as? String)
         return what + (if (why.isEmpty()) "" else " (" + why.joinToString(": ") + ")") +
-            ((d["where"] as? String)?.let { " at $it" } ?: "")
+            ((d["where"] as? String)?.let { " at $it" } ?: "") +
+            ((d["via"] as? String)?.let { ", from $it" } ?: "")
     }
 
     private fun fallback(e: LogEntry) = e.kind.name + " " + e.detail.entries.joinToString(", ") { "${it.key}=${it.value}" }

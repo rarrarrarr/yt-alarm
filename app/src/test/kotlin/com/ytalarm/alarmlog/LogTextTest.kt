@@ -75,10 +75,12 @@ class LogTextTest {
             say(LogKind.WARN, "what" to "saved player", "exception" to "java.lang.IllegalStateException"),
         )
         assertEquals(
-            "Debug check (StrictMode) (DiskReadViolation) at com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:146)",
+            "Debug check (StrictMode) (DiskReadViolation) at com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:146), " +
+                "from com.ytalarm.videos.VideoLibrary.all(VideoLibrary.kt:70) ← com.ytalarm.alarm.AlarmService.ready(AlarmService.kt:178)",
             say(
                 LogKind.WARN, "what" to "strict mode", "exception" to "android.os.strictmode.DiskReadViolation",
                 "where" to "com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:146)",
+                "via" to "com.ytalarm.videos.VideoLibrary.all(VideoLibrary.kt:70) ← com.ytalarm.alarm.AlarmService.ready(AlarmService.kt:178)",
             ),
         )
         // A name from a newer app still says what failed.

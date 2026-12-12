@@ -16,6 +16,7 @@ import com.ytalarm.alarmlog.LogKind
 import android.provider.Settings
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.settings.SettingsIo
 import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
@@ -49,6 +50,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
+    @Inject lateinit var settingsIo: SettingsIo
 
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -57,6 +59,8 @@ class AlarmService : Service(), RingControl {
     private var player: VideoPlayback? = null
     /** The video this alarm plays (AlarmSettingsRepository.startRing): saved, or streamed in the ring screen. Set once [ready]. */
     override var ringingVideo: String? = null
+        private set
+    override var ringingStart = 0
         private set
     private var playerFailed = false
     /** This ring's ID (AlarmLog), from the alarm that started it. */
@@ -162,20 +166,29 @@ class AlarmService : Service(), RingControl {
             val s = settings.current()
             audio.raise(s) { stopped }
             val video = settings.startRing(ring = ring)
+            // The saved video's files and where it starts, read on IO: the list and the folders are on disk, and a
+            // slow read here, on the main thread, would hold up the ring screen just as the alarm goes off.
+            val (files, start) = settingsIo.run {
+                (if (s.saveVideos) VideoFiles.find(this@AlarmService, video) else null) to
+                    VideoRules.startOf(library.get(video))
+            }
             // Stopped while startRing was saving: its record of the ring would outlive the ring.
-            if (!stopped) ready(s, video) else settings.ringEnded()
+            if (!stopped) ready(s, video, files, start) else settings.ringEnded()
         }
     }
 
-    private fun ready(s: AlarmSettings, video: String) {
+    /**
+     * The ring's settings and video are known: [files] are the saved video's (null with "Save videos on the phone"
+     * off, or none saved: it streams), and [start] where it starts, in seconds.
+     */
+    private fun ready(s: AlarmSettings, video: String, files: VideoFiles.Files?, start: Int) {
         walk.start(s, startedAt) { ringing.publish() }
         if (s.vibrate) vibration.start()
         ringingVideo = video
-        // With "Save videos on the phone" off, it streams as it did before saved videos.
-        val files = if (s.saveVideos) VideoFiles.find(this, video) else null
+        ringingStart = start
         player = files?.let { files ->
             try {
-                players.make(this, files, VideoRules.startOf(library.get(video))) {
+                players.make(this, files, start) {
                     playerFailed = true
                     check()
                 }

@@ -10,7 +10,7 @@ import javax.inject.Singleton
 
 /**
  * Debug builds only (App.onCreate): StrictMode's reports of disk and network work on the main thread, and of the
- * leaks it can see, go to logcat and to the alarm log as WARN lines, once per kind and place in the code. A test
+ * leaks it can see, go to logcat and to the alarm log as WARN lines, once per kind, place and callers. A test
  * ring on a phone then leaves a list to read on it, without a cable. A violation never crashes the app; that
  * can come once the ring path is clean of them.
  */
@@ -19,7 +19,7 @@ class StrictModeLog @Inject constructor(
     private val log: AlarmLog,
     private val appWork: AppWork,
 ) {
-    // "DiskReadViolation at com.ytalarm.videos.VideoLibrary.read(VideoLibrary.kt:146)": each logged once a process.
+    // "DiskReadViolation at VideoLibrary.read(...) from VideoLibrary.all(...) ← ...": each logged once a process.
     private val seen = ConcurrentHashMap.newKeySet<String>()
 
     // StrictMode calls the listener here, off the thread that broke the rule.
@@ -50,7 +50,9 @@ class StrictModeLog @Inject constructor(
 
     /** A Throwable rather than a Violation, whose constructors Android hides: tests pass their own. */
     internal fun report(v: Throwable) {
-        if (!seen.add(v.javaClass.simpleName + " at " + AlarmLog.where(v))) return
+        // By its callers too: the same read from the ring and from the main screen are two things to fix.
+        val key = v.javaClass.simpleName + " at " + AlarmLog.where(v) + " from " + AlarmLog.via(v).joinToString(AlarmLog.VIA_SEPARATOR)
+        if (!seen.add(key)) return
         appWork.launch { log.warn(WHAT, v) }
     }
 

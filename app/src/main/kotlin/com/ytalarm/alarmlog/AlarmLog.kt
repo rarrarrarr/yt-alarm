@@ -127,13 +127,28 @@ class AlarmLog @Inject constructor(
 
         private const val MESSAGE_CHARS = 300
 
-        /** A WARN line's fields: what failed, the exception's class, its message cut short, and [where]. */
+        /** A WARN line's fields: what failed, the exception's class, its message cut short, [where] and [via]. */
         internal fun warnDetail(what: String, e: Throwable): Array<Pair<String, Any>> = listOfNotNull(
             "what" to what,
             "exception" to e.javaClass.name,
             e.message?.let { "message" to it.take(MESSAGE_CHARS) },
             where(e)?.let { "where" to it },
+            via(e).takeIf { it.isNotEmpty() }?.let { "via" to it.joinToString(VIA_SEPARATOR) },
         ).toTypedArray()
+
+        /**
+         * The app's own frames that led to [where], nearest first, at most [VIA_FRAMES]: which caller made the
+         * same call (VideoLibrary.read from the ring, or from the main screen). Without Kotlin's `access$` bridges.
+         */
+        internal fun via(e: Throwable): List<String> {
+            val frames = e.stackTrace.map { it.toString() }
+            val own = frames.filter { it.startsWith(APP_PACKAGE) && "access$" !in it }
+            val callers = if (own.firstOrNull() == where(e)) own.drop(1) else own
+            return callers.take(VIA_FRAMES)
+        }
+
+        const val VIA_SEPARATOR = " ← "
+        private const val VIA_FRAMES = 3
 
         /**
          * The stack frame [e] is about: the first in the app's own code, or else the first outside StrictMode and

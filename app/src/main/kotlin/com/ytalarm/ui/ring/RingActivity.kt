@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import com.ytalarm.AppWork
 import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.settings.AlarmSettingsRepository
+import com.ytalarm.settings.SettingsIo
 import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.alarm.AlarmService
 import com.ytalarm.alarm.Ringing
@@ -46,6 +47,7 @@ class RingActivity : ComponentActivity() {
     @Inject lateinit var library: VideoLibrary
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
+    @Inject lateinit var settingsIo: SettingsIo
     // This screen's token for its reports to Ringing; null if it closed at once.
     private var token: Any? = null
     private var web: WebView? = null
@@ -68,24 +70,27 @@ class RingActivity : ComponentActivity() {
         token = ringing.screenOpened(::finishAndRemoveTask)
         // Usually at once, before this returns: the service has chosen its video by the time this opens.
         lifecycleScope.launch {
-            val id = videoToShow()
-            if (!isFinishing) show(id)
+            val (id, start) = videoToShow()
+            if (!isFinishing) show(id, start)
         }
     }
 
     /**
-     * The video the service chose, waiting for it if the ring hasn't fully started (RingControl.ready, a few
-     * milliseconds: the full-screen notification can open this first). Opened from the fallback banner, nothing
-     * is ringing yet: the one played last, streamed here.
+     * The video the service chose and where it starts, waiting for them if the ring hasn't fully started
+     * (RingControl.ready, a few milliseconds: the full-screen notification can open this first). Opened from the
+     * fallback banner, nothing is ringing yet: the one played last, streamed here, its start read from the list
+     * on IO.
      */
-    private suspend fun videoToShow(): String {
+    private suspend fun videoToShow(): Pair<String, Int> {
         ringing.state.first { it.ready }
-        return ringing.current?.ringingVideo ?: settings.current().let { it.lastPlayed ?: it.wakeVideo }
+        ringing.current?.ringingVideo?.let { return it to ringing.current!!.ringingStart }
+        val id = settings.current().let { it.lastPlayed ?: it.wakeVideo }
+        return id to settingsIo.run { VideoRules.startOf(library.get(id)) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     @OptIn(UnstableApi::class) // PlayerView.setShutterBackgroundColor
-    private fun show(videoId: String) {
+    private fun show(videoId: String, start: Int) {
         // A saved video already plays in the service: show its picture. Its sound doesn't depend on this screen.
         playerView = ringing.current?.videoPlayer?.let { p ->
             PlayerView(this).apply {
@@ -120,7 +125,7 @@ class RingActivity : ComponentActivity() {
                 addJavascriptInterface(Bridge(), "Alarm")
                 setBackgroundColor(Color.BLACK)
                 // An https base URL gives the embed an origin/Referer; YouTube refuses embeds without one (error 153).
-                loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId, VideoRules.startOf(library.get(videoId)), play = !hidden), "text/html", "utf-8", null)
+                loadDataWithBaseURL("https://github.com/rarrarrarr/yt-alarm", playerHtml(videoId, start, play = !hidden), "text/html", "utf-8", null)
             }
         } catch (_: Exception) {
             ringing.videoFailed()
