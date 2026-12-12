@@ -36,6 +36,9 @@ is locked.
 - **A screen's first state is read blocking on the main thread** (`ScreenViewModel`), so the first frame has it.
   Measured on the OnePlus 8 (2026-12-08): 2-6 ms, in a 179-210 ms cold start, so it stays. If it ever has to go:
   keep the splash screen up (`setKeepOnScreenCondition`) until a nullable state arrives.
+- **Settings has a second blocking first read**: the yt-dlp status (`SettingsViewModel.ytDlp`), held in a
+  StateFlow so `read()` needn't wait on DataStore. It's read once when the ViewModel is made, as the rest of the
+  first read is. Not measured on its own (the 2-6 ms above is the main screen's); it's one small DataStore file.
 - **Because of that, no DataStore call runs on the main thread.** DataStore runs part of a read in the caller's
   coroutine, so a read started on the main thread while the main thread blocks on another never finishes (this
   hung the tests once). `SettingsIo` puts the settings' reads and writes on the IO dispatcher whoever calls.

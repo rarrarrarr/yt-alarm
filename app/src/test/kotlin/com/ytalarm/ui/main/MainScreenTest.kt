@@ -180,7 +180,9 @@ class MainScreenTest {
             Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
         }
         runBlocking { library.update(library.get(id)!!) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag(THUMBNAIL_TAG).fetchSemanticsNodes().isNotEmpty() }
+        // The thumbnail is read through SettingsIo, which settingsIdling waits for: no polling.
+        compose.waitForIdle()
+        compose.onNodeWithTag(THUMBNAIL_TAG).assertExists()
     }
 
     @Test fun clockShowsTheAlarmTimeAndOpensThePicker() {

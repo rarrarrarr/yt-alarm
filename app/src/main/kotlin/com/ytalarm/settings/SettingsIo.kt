@@ -10,7 +10,8 @@ import com.ytalarm.IoDispatcher
 
 /**
  * Runs the alarm settings' reads and writes on [io], and the alarm log's (AlarmLog), and the video list's
- * (VideoLibrary), and the ring's look at the saved videos' folders (AlarmService), and counts those under way
+ * (VideoLibrary), and the ring's look at the saved videos' folders (AlarmService), and the screens' thumbnails
+ * (Thumbnail), and counts those under way
  * until their callers have resumed ([busy]), for tests to wait on (awaitSettings, settingsIdling): the reads run on IO, which neither Robolectric's
  * looper nor Compose's idling sees. One per app (@Singleton), so a new one in each test: a test that ends mid-read
  * never resumes (Robolectric drops the main thread's waiting messages), and mustn't hold up the next.

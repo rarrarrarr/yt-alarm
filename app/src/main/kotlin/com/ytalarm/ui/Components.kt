@@ -58,10 +58,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.ytalarm.AppEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoLibrary
@@ -202,9 +202,10 @@ fun AlarmBadge(modifier: Modifier = Modifier) = Text(
 internal const val THUMBNAIL_TAG = "thumbnail"
 
 /**
- * The video's saved thumbnail with rounded corners, or a grey box until there is one. Read off the main thread,
- * and again when the video's entry says its files changed (saved, saved again, or gone), not only when the
- * video does: a video added here has no thumbnail until its download finishes.
+ * The video's saved thumbnail with rounded corners, or a grey box until there is one. Read on IO through
+ * SettingsIo, so Compose tests wait for it (settingsIdling), and again when the video's entry says its files
+ * changed (saved, saved again, or gone), not only when the video does: a video added here has no thumbnail until
+ * its download finishes.
  */
 @Composable
 fun Thumbnail(video: VideoLibrary.Entry, width: Dp, height: Dp, modifier: Modifier = Modifier) {
@@ -214,7 +215,8 @@ fun Thumbnail(video: VideoLibrary.Entry, width: Dp, height: Dp, modifier: Modifi
     val preview = LocalInspectionMode.current
     val image by produceState<ImageBitmap?>(null, id, video.thumb, video.savedAt) {
         if (preview) return@produceState
-        value = withContext(Dispatchers.IO) {
+        val io = EntryPointAccessors.fromApplication(context, AppEntryPoint::class.java).settingsIo()
+        value = io.run {
             val f = File(VideoFiles.dir(context, id), VideoFiles.THUMB)
             if (f.length() > 0) BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null
         }
