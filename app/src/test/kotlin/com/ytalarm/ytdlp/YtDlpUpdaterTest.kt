@@ -15,7 +15,9 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -90,11 +92,14 @@ class YtDlpUpdaterTest {
         val releases = mutableMapOf<YtDlpChannel, Pair<String, Map<String, ByteArray>>>()
         val fetched = mutableListOf<String>()
         var offline = false
+        /** Runs at each fetch, before it answers. */
+        var onGet: () -> Unit = {}
 
         private fun url(tag: String, name: String) = "https://github.com/dl/$tag/$name"
 
         override fun get(url: String): ByteArray {
             fetched += url
+            onGet()
             if (offline) throw IOException("Unable to resolve host \"api.github.com\"")
             YtDlpChannel.entries.forEach { ch ->
                 if (url == YtDlpUpdater.apiUrl(ch)) {
@@ -229,6 +234,23 @@ class YtDlpUpdaterTest {
         publish(YtDlpChannel.STABLE, YtDlpUpdater.BUNDLED)
         updater().updateNow(YtDlpChannel.STABLE)
         assertNull(status().problem)
+    }
+
+    // WorkManager stopping a job (the network went, say) cancels the check: not a problem with yt-dlp. Before the
+    // check rethrew cancellations, its catch-all made one into "Update failed: ... was cancelled"; only the
+    // cancelled record() kept it from being saved.
+    @Test fun cancelledCheckRecordsNoProblem() {
+        publish(YtDlpChannel.STABLE, NEWER)
+        runBlocking {
+            val check = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { updater().update(YtDlpChannel.STABLE) }
+            github.onGet = { check.cancel() }
+            check.start()
+            check.join()
+        }
+        assertNull(status().problem)
+        assertEquals(0L, status().checkedAt)
+        assertEquals(emptyList<Map<String, Any>>(), logged())
+        assertFalse(installed.exists())
     }
 
     // --- the weekly check (YtDlpCheckWorker) ---

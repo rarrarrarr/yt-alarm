@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
@@ -151,6 +152,8 @@ class Downloads @Inject constructor(
             if (channel != null) {
                 val updated = try {
                     updates.update(channel)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     false
                 }
@@ -164,6 +167,8 @@ class Downloads @Inject constructor(
             try {
                 return attempt(id, downloader, height, onProgress)
             } catch (e: Exception) {
+                // yt-dlp's blocking download doesn't see a cancellation: the worker stops it (downloader.cancel),
+                // and whatever that throws, WorkManager's isStopped says it was a stop, not a failure.
                 if (stopped()) return Outcome.STOPPED
                 error = e
             }
@@ -322,7 +327,7 @@ class DownloadWorker @AssistedInject constructor(
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
                 ),
             )
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Android can refuse a foreground job from the background (Android 12+, when the app isn't

@@ -19,6 +19,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -181,6 +182,8 @@ class YtDlpUpdater @Inject constructor(
             if (installedNow) line += "before" to before
             log.add(LogKind.YTDLP, null, *line.toTypedArray())
             return installedNow
+        } catch (e: CancellationException) {
+            throw e // the job was stopped: nothing wrong with yt-dlp
         } catch (e: Unverified) {
             "Update couldn't be verified: ${e.message}"
         } catch (e: IOException) {
