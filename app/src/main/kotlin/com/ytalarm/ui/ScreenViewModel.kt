@@ -23,14 +23,17 @@ import com.ytalarm.videos.VideoLibrary
 /**
  * A screen's ViewModel. Its [state] is what [read] makes from the settings, the video list and the yt-dlp
  * line, read again whenever one of them changes ([changes]) and when the screen calls [refresh], for what
- * nothing announces (a permission changed in the phone's settings). It's watched only while a screen collects
- * it (collectAsStateWithLifecycle), and read again when one starts to.
+ * nothing announces (a permission changed in the phone's settings). Changes are watched for as long as the
+ * ViewModel lives (its activity), even while another screen is in front: a video taken out of the shuffle in
+ * Settings is already gone from the main screen on the way back, never shown for a frame first.
  *
  * The first read, when the state is first asked for, blocks the main thread (runBlocking), so the screen's
  * first frame has its state: the app's one blocking read, a few milliseconds once DataStore has the file in
- * memory. Every later one runs on [io]. Tests pass Dispatchers.Main, so that Compose's idling waits for them,
- * and wait for the settings' reads too (SettingsIo.busy). read() must be safe off the main thread: VideoLibrary is,
- * AlarmSettingsRepository suspends onto IO itself, and a SavedStateHandle is read through a StateFlow's value.
+ * memory. The main thread only waits: the settings and the video list are read on IO (AlarmSettingsRepository
+ * and VideoLibrary.load), so StrictMode has nothing to report. Every later read runs on [io]. Tests pass
+ * Dispatchers.Main, so that Compose's idling waits for them, and wait for the settings' reads too
+ * (SettingsIo.busy). read() must be safe off the main thread, and a SavedStateHandle is read through a
+ * StateFlow's value.
  */
 abstract class ScreenViewModel<S>(
     app: Application,
@@ -59,7 +62,7 @@ abstract class ScreenViewModel<S>(
             .onStart { emit(Unit) }
             .map { read() }
             .flowOn(io)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runBlocking { read() })
+            .stateIn(viewModelScope, SharingStarted.Eagerly, runBlocking { read() })
     }
 
     /** Reads the state again. */

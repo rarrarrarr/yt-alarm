@@ -153,6 +153,20 @@ class MainScreenTest {
         compose.onNodeWithText("Couldn't save the video: Video unavailable").assertExists()
     }
 
+    /**
+     * With another screen in front (Settings) nothing collects the state, yet a change made there is read at once:
+     * coming back shows it from the first frame, never the old state first.
+     */
+    @Test fun changesAreReadWhileAnotherScreenIsInFront() {
+        val vm = MainViewModel(app as Application, SavedStateHandle(), System::currentTimeMillis, Dispatchers.Main, settings, scheduler, library, downloads)
+        assertFalse(vm.state.value.alarm.enabled)
+        runBlocking { scheduler.enable(6, 45) }
+        // The re-read the change starts runs on the main thread, then reads on IO: idle until both are done.
+        compose.waitForIdle()
+        assertTrue(vm.state.value.alarm.enabled)
+        assertEquals(6, vm.state.value.hour)
+    }
+
     @Test fun cardShowsTheThumbnailOnceTheVideoIsSaved() {
         val id = settings.now().wakeVideo
         library.add(id)

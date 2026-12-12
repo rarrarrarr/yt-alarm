@@ -80,7 +80,7 @@ class Downloads @Inject constructor(
         val s = settings.current()
         if (!s.saveVideos) return
         ytDlp.scheduleWeekly()
-        library.all().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
+        library.load().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.KEEP) }
     }
 
     /**
@@ -91,7 +91,7 @@ class Downloads @Inject constructor(
         if (!unlocked()) return
         val s = settings.current()
         if (!s.saveVideos) return
-        library.all().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
+        library.load().filter { it.state == State.SAVING }.forEach { queue(it.id, s.wifiOnly, ExistingWorkPolicy.REPLACE) }
     }
 
     /** "Save videos on the phone" turned off: stops every download. The videos stay in the list, to save later. */

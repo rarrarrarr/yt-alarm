@@ -73,7 +73,7 @@ class MainViewModel @Inject constructor(
 
     override suspend fun read(): MainState {
         val s = settings.current()
-        val entries = library.all()
+        val entries = library.load()
         return MainState(
             hour = savedHour.value ?: s.hour,
             minute = savedMinute.value ?: s.minute,

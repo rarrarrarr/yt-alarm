@@ -3,6 +3,7 @@ package com.ytalarm.videos
 import android.content.Context
 import com.ytalarm.AppWork
 import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.settings.SettingsIo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,6 +29,7 @@ class VideoLibrary @Inject constructor(
     @ApplicationContext context: Context,
     private val log: AlarmLog,
     private val appWork: AppWork,
+    private val io: SettingsIo,
 ) {
     private val c = context.applicationContext
 
@@ -78,6 +80,13 @@ class VideoLibrary @Inject constructor(
         if (checked != listed) write(checked)
         return checked
     }
+
+    /**
+     * [all], on IO: for callers on the main thread, such as a screen's read (ScreenViewModel), whose first one
+     * blocks the main thread until it's done. Waiting there is the screen's choice; reading the disk there isn't
+     * (StrictMode).
+     */
+    suspend fun load(): List<Entry> = io.run { all() }
 
     fun get(id: String) = all().find { it.id == id }
 
