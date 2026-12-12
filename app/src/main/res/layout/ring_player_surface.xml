@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The ring screen's PlayerView inside (ring_player_view.xml): Media3's own exo_player_view with only the video and
+  its black shutter. Without exo_controller_placeholder, PlayerView makes no PlayerControlView: the ring screen
+  never shows one, and making it read a file on the main thread (on OxygenOS, its scroll views' first OverScroller
+  reads the system's scroll config), which StrictMode reports.
+-->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <androidx.media3.ui.AspectRatioFrameLayout
+        android:id="@id/exo_content_frame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center">
+        <!-- PlayerView puts the video's surface first in here. -->
+        <View
+            android:id="@id/exo_shutter"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/black" />
+    </androidx.media3.ui.AspectRatioFrameLayout>
+</merge>

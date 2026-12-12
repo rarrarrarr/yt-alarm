@@ -12,7 +12,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.ytalarm.alarm.AlarmRules.STALL_MS
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -20,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -217,6 +222,37 @@ class SavedVideoTest {
         assertFalse(s.tonePlaying)
         pass(5)
         assertFalse(s.tonePlaying)
+    }
+
+    /**
+     * The ring screen shows the saved video's picture in a PlayerView without Media3's controls: they'd never show,
+     * and making them reads a file on the main thread (StrictMode, on OxygenOS). An ExoPlayer with nothing to play
+     * stands in for the video.
+     */
+    @Test fun ringScreenShowsTheSavedVideoWithoutControls() {
+        save()
+        val exo = ExoPlayer.Builder(app).build()
+        makePlayer = { _: Context, _: VideoFiles.Files, _: Int, onError: () -> Unit ->
+            object : VideoPlayback by FakePlayback(onError) { override val view: Player = exo }
+        }
+        ring()
+        val screen = Robolectric.buildActivity(RingActivity::class.java).setup()
+        try {
+            pass(1)
+            val view = playerViewIn(screen.get().window.decorView)
+            assertNotNull("the saved video's picture", view)
+            assertSame(exo, view!!.player)
+            assertNull("no controls", view.findViewById<View>(androidx.media3.ui.R.id.exo_controller))
+        } finally {
+            screen.pause().stop().destroy()
+            exo.release()
+        }
+    }
+
+    private fun playerViewIn(v: View): PlayerView? = when (v) {
+        is PlayerView -> v
+        is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { playerViewIn(v.getChildAt(it)) }
+        else -> null
     }
 
     // --- before the first unlock after a restart ---

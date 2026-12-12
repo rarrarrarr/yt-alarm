@@ -16,13 +16,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.annotation.OptIn
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.ytalarm.AppWork
+import com.ytalarm.R
 import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.settings.SettingsIo
@@ -88,17 +87,13 @@ class RingActivity : ComponentActivity() {
         return id to settingsIo.run { VideoRules.startOf(library.get(id)) }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    @OptIn(UnstableApi::class) // PlayerView.setShutterBackgroundColor
+    // InflateParams: the player view has no parent to inflate into; RingScreen places it (AndroidView), with its own size.
+    @SuppressLint("SetJavaScriptEnabled", "InflateParams")
     private fun show(videoId: String, start: Int) {
         // A saved video already plays in the service: show its picture. Its sound doesn't depend on this screen.
+        // From a layout with no controls in it (ring_player_view.xml), so PlayerView doesn't make them.
         playerView = ringing.current?.videoPlayer?.let { p ->
-            PlayerView(this).apply {
-                useController = false
-                setShutterBackgroundColor(Color.BLACK)
-                setBackgroundColor(Color.BLACK)
-                player = p
-            }
+            (layoutInflater.inflate(R.layout.ring_player_view, null) as PlayerView).apply { player = p }
         }
         // Otherwise it streams in a WebView.
         // Creating a WebView can fail (Android System WebView mid-update, low memory); the tone covers it.
