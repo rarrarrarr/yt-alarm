@@ -23,7 +23,7 @@ class RingVibration @Inject constructor(@ApplicationContext context: Context) {
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             c.getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
-            @Suppress("DEPRECATION") c.getSystemService(Vibrator::class.java)
+            c.getSystemService(Vibrator::class.java)
         }
 
     /** Whether it's vibrating. */

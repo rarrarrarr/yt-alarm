@@ -256,7 +256,6 @@ class SchedulingTest {
     }
 
     /** Before the first unlock after a reboot, only these can run; the alarm needs all of them. */
-    @Suppress("DEPRECATION") // Robolectric doesn't support the ComponentInfoFlags versions yet
     @Test fun ringingRunsBeforeFirstUnlock() {
         val pm = app.packageManager
         assertTrue(pm.getReceiverInfo(ComponentName(app, BootReceiver::class.java), 0).directBootAware)
