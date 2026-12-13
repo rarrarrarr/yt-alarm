@@ -122,6 +122,16 @@ bash scripts/device-checks.sh --wipe   # a test phone or emulator: also the lock
 
 `--wipe` lets it clear the app's data, set a PIN and reboot, so never use it on the phone you rely on. It stops at once if the device isn't connected, and clears the app at the end so nothing the checks set rings later.
 
+### Checks for what goes stale
+
+Three scripts find text and settings that the code has moved on from. Nothing runs them yet (not CI): run them now and then, and after renames or a batch of library updates.
+
+```shell
+bash scripts/check-doc-names.sh         # names in the docs that the code once had and no longer does (seconds)
+bash scripts/check-version-comments.sh  # comments and docs naming a library version the build has moved on from (seconds)
+bash scripts/check-suppressions.sh      # @Suppress, @SuppressLint and lint disables that suppress nothing now (a minute each)
+```
+
 ### Updates CI can't judge
 
 - **youtubedl-android**: before merging its Dependabot PR, run the release smoke test on its branch. The app writes yt-dlp updates into the library's folder, and R8 may strip what it reaches by reflection; neither shows in debug builds.
