@@ -130,8 +130,6 @@ android {
         // These report newer releases, not problems in the code: Dependabot proposes the updates, and targetSdk
         // is raised on purpose.
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable", "OldTargetApi")
-        // commit(), not apply(), is deliberate: a setting must be on disk before the process can end (AlarmScheduler).
-        disable += "ApplySharedPref"
     }
 
     // Robolectric reads the merged manifest and resources to run the app's components in tests.
