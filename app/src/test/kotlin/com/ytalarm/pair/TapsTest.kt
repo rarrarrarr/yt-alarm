@@ -35,25 +35,6 @@ import java.util.concurrent.TimeUnit
 class TapsTest {
     private val app: Application = RuntimeEnvironment.getApplication()
 
-    private class FakeRadio(override val canQuietCard: Boolean = true) : NfcRadio {
-        override var support = TapSupport.READY
-        val calls = mutableListOf<Pair<String, Long>>()
-        var onCard: ((CardLink) -> Unit)? = null
-        private fun record(name: String) {
-            calls += name to SystemClock.elapsedRealtime()
-        }
-        override fun readerOn(host: Activity, onCard: (CardLink) -> Unit) {
-            this.onCard = onCard
-            record("reader on")
-        }
-        override fun readerOff(host: Activity) = record("reader off")
-        override fun quietCard(host: Activity) = record("quiet card")
-        override fun pollingBack(host: Activity) = record("polling back")
-        override fun dispatch(host: Activity, on: Boolean) = record(if (on) "dispatch on" else "dispatch off")
-        fun names() = calls.map { it.first }
-        fun last() = calls.last().first
-    }
-
     private val radio = FakeRadio()
     private val taps = Taps(app, radio, Dispatchers.Unconfined)
     private val main = CoroutineScope(Dispatchers.Main)
@@ -206,7 +187,7 @@ class TapsTest {
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         taps.attach(screen.get())
         pass(1_000)
-        assertEquals("not armed: no NFC calls", emptyList<String>(), radio.names())
+        assertEquals("not armed: only foreground dispatch, no reading", listOf("dispatch on"), radio.names())
 
         taps.arm(armed())
         pass(1_000)
@@ -214,7 +195,10 @@ class TapsTest {
 
         taps.disarm()
         pass(WAIT)
-        assertEquals("dispatch off", radio.last())
+        assertFalse(
+            "dispatch stays on after a tap: the phones may still be touching",
+            radio.names().contains("dispatch off"),
+        )
         val before = radio.calls.size
         pass(1_000)
         assertEquals(before, radio.calls.size)

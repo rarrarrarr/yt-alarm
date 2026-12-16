@@ -42,6 +42,7 @@ import com.ytalarm.ui.ValueRow
 import com.ytalarm.ui.NumberDialog
 import com.ytalarm.ui.Palette
 import com.ytalarm.ui.log.AlarmLogActivity
+import com.ytalarm.ui.pair.PairActivity
 import kotlin.math.roundToInt
 
 private enum class NumberSetting { SNOOZE, STEPS }
@@ -114,6 +115,7 @@ fun SettingsScreen(
                 onRetry = vm::retry, onDelete = vm::delete,
             )
             SectionDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
+            s.twoPhones?.let { ValueRow("Two phones", it, onClick = { c.startActivity(Intent(c, PairActivity::class.java)) }) }
             // What each alarm did: set, rang, the tone, the volume, how it stopped (AlarmLog).
             ValueRow("Recent alarms", "View", onClick = showLog)
             SectionDivider(Modifier.padding(top = 8.dp, bottom = 16.dp))

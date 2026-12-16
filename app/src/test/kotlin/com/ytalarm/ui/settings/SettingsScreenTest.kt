@@ -48,6 +48,8 @@ class SettingsScreenTest {
     @Inject lateinit var library: VideoLibrary
     @Inject lateinit var downloads: Downloads
     @Inject lateinit var ytDlp: YtDlpUpdater
+    @Inject lateinit var taps: com.ytalarm.pair.Taps
+    @Inject lateinit var pairs: com.ytalarm.pair.PairStore
     @get:Rule(order = 1) val compose = createComposeRule()
     private val app: Context = ApplicationProvider.getApplicationContext()
 
@@ -62,7 +64,7 @@ class SettingsScreenTest {
 
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
-        val vm = SettingsViewModel(app as Application, Dispatchers.Main, settings, library, downloads, ytDlp)
+        val vm = SettingsViewModel(app as Application, Dispatchers.Main, settings, library, downloads, ytDlp, taps, pairs)
         compose.setContent { YtAlarmTheme { SettingsScreen(onBack = {}, vm = vm, openLog = { logOpened++ }) } }
     }
 

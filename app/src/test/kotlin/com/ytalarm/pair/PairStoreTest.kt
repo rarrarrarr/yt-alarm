@@ -1,0 +1,74 @@
+package com.ytalarm.pair
+
+import android.app.Application
+import com.ytalarm.hiltFor
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import javax.inject.Inject
+
+/** Where the pair is kept: device-protected storage, never in a backup. */
+@HiltAndroidTest
+@Config(application = HiltTestApplication::class)
+@RunWith(RobolectricTestRunner::class)
+class PairStoreTest {
+    @get:Rule(order = 0) val hilt = hiltFor(this)
+    @Inject lateinit var pairs: PairStore
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val file = File(app.createDeviceProtectedStorageContext().filesDir, "pair/phone.json")
+    private val phone = PairedPhone("Pixel", ByteArray(PairCrypto.KEY) { it.toByte() })
+
+    @Test fun savesReadsAndForgets() = runBlocking {
+        assertNull(pairs.get())
+        pairs.save(phone)
+        assertEquals(phone, pairs.get())
+        assertTrue("in device-protected storage", file.exists())
+        val other = PairedPhone("Galaxy", ByteArray(PairCrypto.KEY) { 7 })
+        pairs.save(other)
+        assertEquals(other, pairs.get())
+        pairs.forget()
+        assertNull(pairs.get())
+        assertFalse(file.exists())
+    }
+
+    @Test fun eachChangeIsAnnounced() = runBlocking {
+        val before = pairs.changes.value
+        pairs.save(phone)
+        pairs.forget()
+        assertEquals(before + 2, pairs.changes.value)
+    }
+
+    @Test fun anUnreadableFileIsNoPair() = runBlocking {
+        file.parentFile!!.mkdirs()
+        file.writeText("{ not json")
+        assertNull(pairs.get())
+    }
+
+    @Test fun neverBackedUp() {
+        for (rules in listOf(com.ytalarm.R.xml.backup_rules, com.ytalarm.R.xml.data_extraction_rules)) {
+            val text = app.resources.getXml(rules).use { xml ->
+                buildString {
+                    while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                        if (xml.eventType == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                            append(xml.name).append(' ')
+                            (0 until xml.attributeCount).forEach { append(xml.getAttributeValue(it)).append(' ') }
+                        }
+                    }
+                }
+            }
+            assertFalse(text, text.contains("pair"))
+            assertTrue("backups only take what they include", text.contains("include"))
+        }
+    }
+}

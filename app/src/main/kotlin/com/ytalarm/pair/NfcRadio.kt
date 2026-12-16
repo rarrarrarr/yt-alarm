@@ -43,8 +43,9 @@ interface NfcRadio {
     fun pollingBack(host: Activity)
 
     /**
-     * Foreground dispatch on or off, on the main thread. On while armed, so anything Android's own polling reads comes
-     * to [host] (which ignores it) instead of opening another app over the ring screen.
+     * Foreground dispatch on or off, on the main thread. On while a tap screen is in front, so anything Android's own
+     * polling reads comes to [host] (which ignores it) instead of opening another app, or a "no app for this tag"
+     * message, over the screen.
      */
     fun dispatch(host: Activity, on: Boolean)
 }

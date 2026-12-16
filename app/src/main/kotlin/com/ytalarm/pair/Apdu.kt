@@ -90,6 +90,8 @@ internal class MessageWriter {
         out.write(v and 0xFF)
     }
 
+    fun int(v: Int) = apply { u16(v ushr 16).u16(v and 0xFFFF) }
+
     fun bytes(b: ByteArray) = apply { out.write(b) }
 
     /** [b] after a one-byte length. */
@@ -108,6 +110,8 @@ internal class MessageReader(private val b: ByteArray) {
     }
 
     fun u16() = (u8() shl 8) or u8()
+
+    fun int() = (u16() shl 16) or u16()
 
     fun bytes(n: Int): ByteArray {
         if (n < 0 || at + n > b.size) throw Malformed()

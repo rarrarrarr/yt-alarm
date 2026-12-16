@@ -30,6 +30,7 @@ import com.ytalarm.AppIo
 import com.ytalarm.WallClock
 import com.ytalarm.alarm.AlarmRules
 import com.ytalarm.alarm.RaisedVolume
+import com.ytalarm.pair.SharedAlarm
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
 
@@ -347,6 +348,25 @@ class AlarmSettingsRepository @Inject constructor(
         it[HOUR] = hour
         it[MINUTE] = minute
         it[DAYS] = AlarmRules.encodeDays(days)
+    }
+
+    /**
+     * For pair.AlarmCopy: another phone's alarm, as it shares it, in one write. The time and days are saved but not
+     * set: AlarmCopy has AlarmScheduler turn the alarm on or off after. [excluded]: the shuffle's new exclusions, or
+     * null to keep this phone's (the other's shuffle is off).
+     */
+    internal suspend fun saveShared(a: SharedAlarm, excluded: Set<String>?) = write {
+        it[HOUR] = a.hour
+        it[MINUTE] = a.minute
+        it[DAYS] = AlarmRules.encodeDays(a.days)
+        it[WAKE_VIDEO] = a.wakeVideo.id
+        it[SHUFFLE] = a.shuffle
+        if (excluded != null) it[SHUFFLE_EXCLUDED] = excluded
+        it[SNOOZE_MINUTES] = a.snoozeMinutes
+        it[WALK_TO_STOP] = a.walkToStop
+        it[WALK_STEPS] = a.walkSteps
+        it[WALK_ESCAPE] = a.walkEscape
+        it[WALK_TO_SNOOZE] = a.walkToSnooze
     }
 
     /** For AlarmScheduler: the daily alarm off. */

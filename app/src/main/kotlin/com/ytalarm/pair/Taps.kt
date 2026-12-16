@@ -171,15 +171,17 @@ class Taps @Inject constructor(
         }
     }
 
-    /** While [host] is resumed (on the main thread): drives NFC whenever the phone is armed, as it's locked or not. */
+    /**
+     * While [host] is resumed (on the main thread): drives NFC whenever the phone is armed, as it's locked or not.
+     * Foreground dispatch stays on the whole time, armed or not: after a tap the phones are often still touching, and
+     * a read by Android's own polling would otherwise end in "no app for this tag" (seen on the OnePlus, 2026-12-15).
+     */
     internal suspend fun run(host: Activity) {
         if (radio.support != TapSupport.READY) return // a screen that's resumed again rechecks (NFC turned on)
+        if (!dispatching) dispatch(host, true)
         combine(_armed, _locked) { armed, locked -> (armed != null) to locked }
             .distinctUntilChanged()
-            .collectLatest { (armed, locked) ->
-                if (armed != dispatching) dispatch(host, armed)
-                if (armed) drive(host, locked)
-            }
+            .collectLatest { (armed, locked) -> if (armed) drive(host, locked) }
     }
 
     /** Alternates reader mode on and off (card only when [locked]) until cancelled, then leaves NFC as it found it. */

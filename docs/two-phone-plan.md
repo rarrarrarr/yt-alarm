@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 and 2 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 3 done (2026-12-15).
 
 ## Why
 
@@ -37,6 +37,13 @@ These shape the decisions below; the numbers come from `experiments/nfc-test` (i
   confirmed.
 - **A reader's link still drops sometimes before the card has heard anything** (about 190 ms in): the card can't
   know a reader is connecting, so it switches to reader mode itself. It costs a retry, about a second.
+
+- **The first real pairing (S21 sending, OnePlus getting, 2026-12-15) took three touches in about 3 s.** The first
+  (S21 reading) was lost while the OnePlus was still starting its card service; the second (OnePlus reading) was
+  lost after SELECT; the third went through in about 120 ms: SELECT, hello, one GET (the alarm was 21 bytes, shuffle
+  off), finish, about 315 bytes both ways. Both phones saved the pair. Then the OnePlus showed "no app for this
+  tag": once paired it turned foreground dispatch off, and its own polling read the S21, still touching. Fixed:
+  dispatch stays on while a tap screen is in front.
 
 ## Decisions
 
@@ -131,8 +138,8 @@ happen, so the ring needs a way out.
   first unlock, and wiped when the PIN changes), and vendor bugs. Not worth it while the most a stolen key does is
   stop an alarm, next to the paired phone. Other apps can't read the file, and it's never backed up. Move it to the
   Keystore if the key comes to sign in to the web backend.
-- **Never backed up**: excluded from Auto Backup, and dropped by `ForgetOtherPhone` on a restore. A restored or new
-  phone pairs again.
+- **Never backed up**: the backup rules name only the settings and the video list, so a restored or new phone
+  pairs again.
 - **Before the first unlock** both phones are locked, so no tap can work; the "partner not seen" fallback, or the
   normal stop after the wait, covers it.
 - **Every exchange starts with a protocol version**, so phones on different app versions see that they don't match
@@ -176,7 +183,21 @@ happen, so the ring needs a way out.
      (up to 3 s) for a read or a card exchange to end before touching NFC.
    - `TapCardService` is direct-boot aware: a phone before its first unlock can still answer.
    - Checked on the OnePlus: Android lists it as the default for its AID, next to the test app's.
-3. **Pair and copy**: "Send my alarm" / "Get an alarm", the confirmation, the pair's storage, video downloads.
+3. ~~**Pair and copy**~~ (done): `SharedAlarm` (what's copied, and its encoding), `AlarmCopy` (this phone's, to send;
+   another's, to take), `PairStore` / `FilePairStore`, and the Two phones screen (`ui.pair`), from a Settings row
+   that phones without NFC don't show. Tests in `SharedAlarmTest`, `AlarmCopyTest`, `PairStoreTest`,
+   `PairScreenTest` (which pairs for real: a `TapReader` reads the screen's card). What it settled:
+   - The alarm's on/off is copied too, and each video's start time (`t=`). The shuffle list is sent only with
+     shuffle on; when the sender's is off, the receiver's exclusions stay as they were.
+   - The receiver saves the shared settings in one write (`AlarmSettingsRepository.saveShared`), then has
+     `AlarmScheduler` turn the alarm on or off.
+   - The pair is `pair/phone.json` in device-protected storage. The backup rules include only the settings and the
+     video list, so it's never backed up and nothing has to drop it on a restore.
+   - One pair at a time: pairing again replaces it (the "Get an alarm" question says so). The phone's name is the
+     one set in its settings, else its model.
+   - A pairing that went through counts even if Cancel came during it: the other phone has paired too.
+   - Checked on the OnePlus alone: the screen, and reader mode switching every 200–300 ms while armed, stopping on
+     Cancel. Then between the S21 and the OnePlus: paired on the third touch (see What the tests found).
 4. **Same shuffle on both phones.**
 5. **Stop by tap** on the ring screen, through `Ringing.stopAllowed` and a `StopCondition`; the setting to require the
    steps too; the 10 s repeat window with the screen kept on.
@@ -194,4 +215,4 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Steps 1 and 2 done; step 3 next. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
+Steps 1 to 3 done; step 4 next. Step 3 tried between the S21 and the OnePlus: it paired. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.

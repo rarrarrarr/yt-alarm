@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import com.ytalarm.IoDispatcher
+import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.TapSupport
+import com.ytalarm.pair.Taps
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.ScreenViewModel
 import com.ytalarm.videos.Downloads
@@ -42,6 +45,8 @@ data class SettingsState(
     val how: String,
     val offline: OfflineState,
     val version: String,
+    /** The Two phones row: the paired phone's name, "Not paired", or null to hide it (no NFC or card emulation). */
+    val twoPhones: String?,
 )
 
 /**
@@ -57,6 +62,8 @@ class SettingsViewModel @Inject constructor(
     library: VideoLibrary,
     private val downloads: Downloads,
     ytDlpUpdater: YtDlpUpdater,
+    private val taps: Taps,
+    private val pairs: PairStore,
 ) : ScreenViewModel<SettingsState>(app, io, settings, library, downloads) {
     val progress = downloadProgress()
 
@@ -69,7 +76,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     // A StateFlow's value is set before its collectors hear of it, so the read this starts sees the new status.
-    override fun changes() = merge(super.changes(), ytDlp.drop(1).map {})
+    override fun changes() = merge(super.changes(), ytDlp.drop(1).map {}, pairs.changes.drop(1).map {})
 
     override suspend fun read(): SettingsState {
         val s = settings.current()
@@ -85,6 +92,7 @@ class SettingsViewModel @Inject constructor(
             how = stepCountingText(app),
             offline = OfflineState.from(s, library.all(), ytDlp.value),
             version = appVersion(app),
+            twoPhones = if (taps.support == TapSupport.NONE) null else pairs.get()?.name ?: "Not paired",
         )
     }
 
