@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Not started.
+(Android 15) and the OnePlus (Android 13). Step 1 done (2026-12-15).
 
 ## Why
 
@@ -78,7 +78,8 @@ These shape the decisions below; the numbers come from `experiments/nfc-test` (i
 - **A confirmed tap stops both phones**, even with walk-to-stop steps left. A setting can require the steps too.
 - **Snooze takes a tap as well.** The ring screen's Snooze button chooses what the next tap does; the tap carries
   it ("stop" or "snooze") to the other phone, and both snooze for the shared snooze length, so they ring again
-  together.
+  together. If the two phones chose differently, **snooze wins**: it's chosen on purpose, stop is just what a tap
+  does otherwise (`Action.resolve`).
 - **A phone that isn't ringing can stop the other** with a tap, from the main screen too: for when one person is
   already up. It must be unlocked (to read) and paired.
 - **The main screen uses NFC only while the partner is seen ringing** (over Bluetooth), and then says so: "Your
@@ -143,16 +144,25 @@ happen, so the ring needs a way out.
 
 - **The alarm log gets a line for each tap**: the result, its role, how long it took, and the other phone's ring ID
   next to this one's (the ring ID was made for matching rings across phones).
-- **The protocol is tested in Robolectric**: pairing, the messages and their splitting, the proofs, the repeat
-  window, versions. The NFC and Bluetooth parts can't be tested on one device; they get a two-phone checklist like
+- **The protocol is tested in plain JUnit** (it has no Android in it): pairing, the messages and their splitting,
+  the proofs, the repeat window, versions. `TapBench` joins a reader to a card in memory and can lose or change
+  any answer. The NFC and Bluetooth parts can't be tested on one device; they get a two-phone checklist like
   [phone-checklist.md](phone-checklist.md).
 - **Manifest components get their final names on day one** (the card service, any receiver), in their final package:
   renaming one later breaks installs already out there.
 
 ## Steps
 
-1. **The protocol, alone**: messages, splitting, the version, ECDH pairing, the challenge and answer, the repeat
-   window. Pure Kotlin with Robolectric tests; no NFC yet.
+1. ~~**The protocol, alone**~~ (done): `com.ytalarm.pair` (`TapProtocol` describes the messages; `TapCard`,
+   `TapReader`), tests in `PairingTest`, `TapTest`, `TapMessagesTest`. What it settled:
+   - Both phones are armed the same way (`Armed`: Send, Receive or Tap) and either can end up reader or card.
+   - SELECT answers [version, mode], and a reader that stops there sends ABORT [version, mode], so both screens
+     can say why. Those two messages must never change.
+   - The AID is F0 + "YTALARMP", not the test app's, so both can be installed at once.
+   - The pairing key pair lives as long as the "Send"/"Get" screen, so a retry after a lost link derives the same
+     key, and the card's repeat window recognizes the reader by its public key.
+   - The pair key is HKDF over the ECDH secret and both hello messages; each proof covers the alarm as sent.
+   - The alarm (opaque bytes here; its encoding is step 3) is at most 16 KB, in 240-byte parts.
 2. **The NFC layer**: the card service and the reader (off the main thread), alternating when unlocked and card only
    when locked, as in the test app.
 3. **Pair and copy**: "Send my alarm" / "Get an alarm", the confirmation, the pair's storage, video downloads.
@@ -173,4 +183,4 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Not started. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
+Step 1 done; step 2 next. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
