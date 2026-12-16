@@ -92,7 +92,7 @@ class SettingsViewModel @Inject constructor(
             how = stepCountingText(app),
             offline = OfflineState.from(s, library.all(), ytDlp.value),
             version = appVersion(app),
-            twoPhones = if (taps.support == TapSupport.NONE) null else pairs.get()?.name ?: "Not paired",
+            twoPhones = if (taps.support == TapSupport.NONE) null else pairs.get()?.phone?.name ?: "Not paired",
         )
     }
 

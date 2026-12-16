@@ -17,6 +17,7 @@ import android.provider.Settings
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.AppIo
+import com.ytalarm.pair.PairedShuffle
 import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
@@ -51,6 +52,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
     @Inject lateinit var appIo: AppIo
+    @Inject lateinit var pairedShuffle: PairedShuffle
 
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -129,7 +131,7 @@ class AlarmService : Service(), RingControl {
             return START_NOT_STICKY
         }
         if (ringing.current == null) {
-            begin(intent.getStringExtra(EXTRA_RING) ?: UUID.randomUUID().toString())
+            begin(intent.getStringExtra(EXTRA_RING) ?: UUID.randomUUID().toString(), intent.getLongExtra(EXTRA_DUE, 0L))
         } else {
             // Another alarm while this one rings (a snooze during the daily one): it's forgotten as it would be.
             appWork.launch { settings.alarmRang() }
@@ -147,7 +149,7 @@ class AlarmService : Service(), RingControl {
      * Starts ringing: what needs no setting at once, the rest once the settings are read ([ready]). The watchdog
      * runs from the start, so that if the reading never ended the tone would still play (see [check]).
      */
-    private fun begin(ring: String) {
+    private fun begin(ring: String, due: Long) {
         ringId = ring
         stopped = false
         ready = false
@@ -165,7 +167,8 @@ class AlarmService : Service(), RingControl {
             settings.alarmRang()
             val s = settings.current()
             audio.raise(s) { stopped }
-            val video = settings.startRing(ring = ring)
+            // Paired, shuffle picks what the other phone picks for the same ring (pair.SharedShuffle).
+            val video = settings.startRing(ring = ring, paired = pairedShuffle.forRing(due))
             // The saved video's files and where it starts, read on IO: the list and the folders are on disk, and a
             // slow read here, on the main thread, would hold up the ring screen just as the alarm goes off.
             val (files, start) = appIo.run {
@@ -356,9 +359,11 @@ class AlarmService : Service(), RingControl {
         const val STOP_NOTIFICATION = "notification"
         const val STOP_ENDED = "service ended"
         private const val EXTRA_RING = "ring"
+        private const val EXTRA_DUE = "due"
 
-        /** Starts the ring for the alarm with ring ID [ring] (AlarmLog). */
-        fun startIntent(c: Context, ring: String): Intent = Intent(c, AlarmService::class.java).putExtra(EXTRA_RING, ring)
+        /** Starts the ring for the alarm with ring ID [ring] (AlarmLog), due at [due] (epoch millis; 0 if unknown). */
+        fun startIntent(c: Context, ring: String, due: Long = 0L): Intent =
+            Intent(c, AlarmService::class.java).putExtra(EXTRA_RING, ring).putExtra(EXTRA_DUE, due)
 
         /**
          * Opens the ring screen. [fromBanner]: from the fallback banner (RingNotifications.postFallback), the one

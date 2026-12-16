@@ -32,7 +32,7 @@ class AlarmReceiver : BroadcastReceiver() {
         // foreground service from the background, and only briefly. If it refuses anyway, ring with a banner that
         // has its own sound.
         val started = try {
-            c.startForegroundService(AlarmService.startIntent(c, ring))
+            c.startForegroundService(AlarmService.startIntent(c, ring, due))
             true
         } catch (_: Exception) {
             notifications.postFallback()

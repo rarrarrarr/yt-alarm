@@ -86,11 +86,18 @@ class PairViewModel @Inject constructor(
             val saved = library.savedIds().toSet()
             ids.count { it in saved } to ids.size
         }
-        return PairState(taps.support, pairs.get()?.name, armed.value, message.value, saving)
+        return PairState(taps.support, pairs.get()?.phone?.name, armed.value, message.value, saving)
     }
 
+    /** The alarm "Send my alarm" is sending, kept as the pair's synced alarm once it's across. */
+    private var sending: SharedAlarm? = null
+
     fun send() {
-        viewModelScope.launch { arm(Armed.Send(phoneName(), PairingKeys.generate(), copy.current().encode())) }
+        viewModelScope.launch {
+            val a = copy.current()
+            sending = a
+            arm(Armed.Send(phoneName(), PairingKeys.generate(), a.encode()))
+        }
     }
 
     /** "Get an alarm", once the screen has asked: it replaces this phone's alarm. */
@@ -146,16 +153,19 @@ class PairViewModel @Inject constructor(
     private suspend fun paired(o: TapOutcome.Paired) {
         taps.disarm()
         armed.value = Mode.NONE
-        pairs.save(o.pair)
         val name = o.pair.name
         val bytes = o.alarm ?: run {
+            // This phone sent: the alarm it sent is what the two share. (A pairing finished as Cancel came, with
+            // nothing kept, shares this phone's alarm as it is now.)
+            pairs.save(o.pair, sending ?: copy.current())
             message.value = PairMessage("Paired with $name, and it has your alarm now.")
             return
         }
         val a = SharedAlarm.decode(bytes) ?: run {
-            message.value = PairMessage("Paired with $name, but its alarm couldn't be read. Update both phones.", error = true)
+            message.value = PairMessage("Couldn't read ${name}'s alarm. Update both phones, then pair again.", error = true)
             return
         }
+        pairs.save(o.pair, a)
         copy.apply(a)
         received.value = copy.videos(a)
         val days = DaysText.inSentence(a.days, Locale.getDefault())

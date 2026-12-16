@@ -28,15 +28,21 @@ class PairStoreTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val file = File(app.createDeviceProtectedStorageContext().filesDir, "pair/phone.json")
     private val phone = PairedPhone("Pixel", ByteArray(PairCrypto.KEY) { it.toByte() })
+    private val synced = SharedAlarm(
+        enabled = true, hour = 6, minute = 30, days = setOf(java.time.DayOfWeek.MONDAY),
+        wakeVideo = SharedVideo("aaaaaaaaaaa", null), shuffle = true,
+        shuffleList = listOf(SharedVideo("bbbbbbbbbbb", 5), SharedVideo("ccccccccccc", null)),
+        snoozeMinutes = 9, walkToStop = false, walkSteps = 6, walkEscape = false, walkToSnooze = false,
+    )
 
     @Test fun savesReadsAndForgets() = runBlocking {
         assertNull(pairs.get())
-        pairs.save(phone)
-        assertEquals(phone, pairs.get())
+        pairs.save(phone, synced)
+        assertEquals(Pairing(phone, synced), pairs.get())
         assertTrue("in device-protected storage", file.exists())
         val other = PairedPhone("Galaxy", ByteArray(PairCrypto.KEY) { 7 })
-        pairs.save(other)
-        assertEquals(other, pairs.get())
+        pairs.save(other, synced.copy(shuffle = false, shuffleList = emptyList()))
+        assertEquals(Pairing(other, synced.copy(shuffle = false, shuffleList = emptyList())), pairs.get())
         pairs.forget()
         assertNull(pairs.get())
         assertFalse(file.exists())
@@ -44,9 +50,16 @@ class PairStoreTest {
 
     @Test fun eachChangeIsAnnounced() = runBlocking {
         val before = pairs.changes.value
-        pairs.save(phone)
+        pairs.save(phone, synced)
         pairs.forget()
         assertEquals(before + 2, pairs.changes.value)
+    }
+
+    @Test fun aPairSavedBeforeTheSyncedAlarmWasKeptStillReads() = runBlocking {
+        // As step 3's builds wrote it.
+        file.parentFile!!.mkdirs()
+        file.writeText("""{"name":"Pixel","key":"${java.util.Base64.getEncoder().encodeToString(phone.key)}"}""")
+        assertEquals(Pairing(phone, null), pairs.get())
     }
 
     @Test fun anUnreadableFileIsNoPair() = runBlocking {

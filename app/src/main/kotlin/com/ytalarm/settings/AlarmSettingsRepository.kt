@@ -267,8 +267,12 @@ class AlarmSettingsRepository @Inject constructor(
      * ringing replays the video that was snoozed; otherwise VideoRules.pickVideo chooses, and with no saved video to
      * pick the wake-up video streams. [ring] is its ring ID (AlarmLog), kept with the ring's record: a resumed
      * ring keeps the one it began with.
+     *
+     * [paired]: on a paired phone, shuffle's pick for this ring on both phones (pair.PairedShuffle), from the list the
+     * two share. With shuffle on it's played in place of this phone's own pick, even if it isn't saved here (yet): it
+     * streams, then falls back to the tone, rather than this phone picking another and the two differing all morning.
      */
-    suspend fun startRing(random: Random = Random.Default, ring: String? = null): String {
+    suspend fun startRing(random: Random = Random.Default, ring: String? = null, paired: String? = null): String {
         val p = read()
         val s = p.toSettings()
         val now = clock.now()
@@ -276,6 +280,7 @@ class AlarmSettingsRepository @Inject constructor(
         val resumed = p[RINGING_VIDEO]?.takeIf { AlarmRules.ringsLate(p[RINGING_SINCE] ?: 0L, now) }
         val id = resumed
             ?: p[REPLAY_VIDEO]
+            ?: paired?.takeIf { s.shuffle }
             ?: if (s.saveVideos) {
                 VideoRules.pickVideo(library.savedIds(), s.wakeVideo, s.shuffle, s.shuffleExcluded, s.lastPlayed, random)
             } else {

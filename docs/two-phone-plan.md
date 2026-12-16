@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 to 3 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 4 done (2026-12-15).
 
 ## Why
 
@@ -198,7 +198,23 @@ happen, so the ring needs a way out.
    - A pairing that went through counts even if Cancel came during it: the other phone has paired too.
    - Checked on the OnePlus alone: the screen, and reader mode switching every 200–300 ms while armed, stopping on
      Cancel. Then between the S21 and the OnePlus: paired on the third touch (see What the tests found).
-4. **Same shuffle on both phones.**
+4. ~~**Same shuffle on both phones**~~ (done): `SharedShuffle` (the pick), `PairedShuffle` (from the pairing, for a
+   ring), `startRing`'s `paired`; tests in `SharedShuffleTest`, `PairedShuffleTest`. What it settled, in place of
+   "a seed from the key and the due time, avoiding the previous ring's pick":
+   - Rings are numbered: the nth ringing day (of the synced days) since a fixed Monday. They go in rounds of one
+     ring per video, each round the list in an order shuffled from the key and the round, so every video plays
+     once a round; where two rounds meet, the new round's first two swap if its first was the old round's last.
+     That makes "never twice in a row" exact with no look back, so a phone that missed a ring still agrees. Two
+     videos simply alternate.
+   - The shuffle is the app's own (HMAC-driven Fisher-Yates), not the standard library's, so an update to that
+     can't change the order on one phone only.
+   - The pairing now keeps the synced alarm (`Pairing.synced`: what was sent, or got) on both phones; the list and
+     days come from it, not from each phone's settings. A pairing saved by step 3's builds has none and picks as
+     an unpaired phone does until paired again.
+   - The date is the ring's due date, which `AlarmReceiver` now passes to `AlarmService`; a ring with none (a
+     restart of the service) uses today's.
+   - The paired pick is played only with this phone's shuffle on, and even when it isn't saved here (it streams);
+     a snooze replays its own video, and a resumed ring keeps its own, as before.
 5. **Stop by tap** on the ring screen, through `Ringing.stopAllowed` and a `StopCondition`; the setting to require the
    steps too; the 10 s repeat window with the screen kept on.
 6. **Snooze by tap.**
@@ -215,4 +231,4 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Steps 1 to 3 done; step 4 next. Step 3 tried between the S21 and the OnePlus: it paired. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
+Steps 1 to 4 done; step 5 next. Step 3 tried between the S21 and the OnePlus: it paired. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.

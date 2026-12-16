@@ -128,9 +128,10 @@ class PairScreenTest {
         val s = settings.now()
         assertEquals(6 to 30, s.hour to s.minute)
         assertEquals("aaaaaaaaaaa", s.wakeVideo)
-        val pair = runBlocking { pairs.get() }!!
-        assertEquals("Pixel", pair.name)
-        assertArrayEquals(reader.pair.key, pair.key)
+        val pairing = runBlocking { pairs.get() }!!
+        assertEquals("Pixel", pairing.phone.name)
+        assertArrayEquals(reader.pair.key, pairing.phone.key)
+        assertEquals("the alarm got is what the two share", sent, pairing.synced)
         compose.onNodeWithText("Send my alarm").assertExists()
     }
 
@@ -152,7 +153,9 @@ class PairScreenTest {
         val got = SharedAlarm.decode(reader.alarm!!)!!
         assertEquals(7 to 15, got.hour to got.minute)
         assertEquals(runBlocking { copy.current() }, got)
-        assertArrayEquals(reader.pair.key, runBlocking { pairs.get() }!!.key)
+        val pairing = runBlocking { pairs.get() }!!
+        assertArrayEquals(reader.pair.key, pairing.phone.key)
+        assertEquals("the alarm sent is what the two share", got, pairing.synced)
     }
 
     @Test fun bothSendingSaysWhatToDo() {
@@ -174,7 +177,7 @@ class PairScreenTest {
     }
 
     @Test fun forgetsThePairedPhone() {
-        runBlocking { pairs.save(PairedPhone("Galaxy", ByteArray(32))) }
+        runBlocking { pairs.save(PairedPhone("Galaxy", ByteArray(32)), sent) }
         show()
         shows("Paired with Galaxy")
         click("Forget")

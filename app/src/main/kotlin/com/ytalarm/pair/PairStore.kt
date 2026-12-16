@@ -17,18 +17,24 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The phone this one is paired with, and the key they share. An interface so the key can move to the Android
+ * The paired [phone] (its name and the key the two share), and [synced]: the alarm as the two last shared it, the one
+ * sent or got. Shuffle picks from its list on both phones (SharedShuffle). Null for a pair saved before it was kept.
+ */
+data class Pairing(val phone: PairedPhone, val synced: SharedAlarm?)
+
+/**
+ * The phone this one is paired with, and the alarm they share. An interface so the key can move to the Android
  * Keystore later (docs/two-phone-plan.md says when) without its callers changing.
  */
 interface PairStore {
     /** Goes up with each change, so screens know to read again. */
     val changes: StateFlow<Long>
 
-    /** The paired phone, or null when there's none. */
-    suspend fun get(): PairedPhone?
+    /** The pairing, or null when there's none. */
+    suspend fun get(): Pairing?
 
-    /** Pairs with [pair], in place of any earlier one. */
-    suspend fun save(pair: PairedPhone)
+    /** Pairs with [phone], sharing [synced], in place of any earlier pairing. */
+    suspend fun save(phone: PairedPhone, synced: SharedAlarm)
 
     suspend fun forget()
 }
@@ -52,24 +58,29 @@ class FilePairStore @Inject constructor(
 
     private fun file() = File(c.createDeviceProtectedStorageContext().filesDir, "pair/$FILE")
 
-    override suspend fun get(): PairedPhone? = io.run {
+    override suspend fun get(): Pairing? = io.run {
         synchronized(lock) {
             val f = file()
             if (!f.exists()) return@synchronized null
             // Unreadable (shouldn't happen: it's written whole, through a rename): as if not paired.
             runCatching {
                 val o = JSONObject(f.readText())
-                PairedPhone(o.getString("name"), Base64.getDecoder().decode(o.getString("key")))
+                val synced = o.optString("synced").takeIf { it.isNotEmpty() }?.let { SharedAlarm.decode(base64.decode(it)) }
+                Pairing(PairedPhone(o.getString("name"), base64.decode(o.getString("key"))), synced)
             }.getOrNull()
         }
     }
 
-    override suspend fun save(pair: PairedPhone): Unit = io.run {
+    override suspend fun save(phone: PairedPhone, synced: SharedAlarm): Unit = io.run {
         synchronized(lock) {
             val f = file()
             f.parentFile!!.mkdirs()
             val tmp = File(f.parentFile, "$FILE.tmp")
-            tmp.writeText(JSONObject().put("name", pair.name).put("key", Base64.getEncoder().encodeToString(pair.key)).toString())
+            val o = JSONObject()
+                .put("name", phone.name)
+                .put("key", Base64.getEncoder().encodeToString(phone.key))
+                .put("synced", Base64.getEncoder().encodeToString(synced.encode()))
+            tmp.writeText(o.toString())
             if (!tmp.renameTo(f)) {
                 f.delete()
                 tmp.renameTo(f)
@@ -87,6 +98,7 @@ class FilePairStore @Inject constructor(
 
     private companion object {
         const val FILE = "phone.json"
+        val base64: Base64.Decoder = Base64.getDecoder()
     }
 }
 
