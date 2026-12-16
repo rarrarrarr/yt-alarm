@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 to 6 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 7 done (2026-12-15).
 
 ## Why
 
@@ -238,7 +238,16 @@ happen, so the ring needs a way out.
    - Each phone snoozes for its own snooze length, which is the shared one while synced.
    - A snooze tap gets the same 10 s window and screen ("Snoozed by touching the phones"); the log says
      `how: tap snooze`. A snooze tap never makes STOP work.
-7. **Stop from the main screen** (a phone that isn't ringing).
+7. ~~**Stop from the main screen**~~ (done): `PartnerStop` and `PartnerStopViewModel` (`ui.main`); the main screen
+   attaches `Taps`; tests in `PartnerStopTest`. What it settled:
+   - Until step 8 the phone can't know its partner rings, so a paired phone's main screen has a "Stop Galaxy's
+     alarm" button. It arms the phone for a minute at most (tap-to-pay stays out of the way the rest of the time),
+     with Cancel, and keeps the screen on while armed and for the 10 s window after the tap.
+   - It arms as a tap with no ring ID. The ringing phone does what the tap says (stop, or snooze if it chose that),
+     and this one says which: "Stopped Galaxy's alarm." / "Snoozed …".
+   - A tap between two phones neither of which rings (both on this button) does nothing: each sees the other's ring
+     ID is empty and says "Galaxy isn't ringing.", still armed.
+   - The screen disarms only what it armed itself, so a ring that starts meanwhile keeps its arming.
 8. **Bluetooth LE: "my partner is ringing"**, and the fallback when it isn't seen.
 9. **"Not synced: tap phones to update"**, and the hash compare on every tap.
 10. **The log lines and the two-phone checklist.**
@@ -251,7 +260,7 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Steps 1 to 6 done; step 7 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
+Steps 1 to 7 done; step 8 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
 this plan is done.
 
 Not yet tried on the two phones (the S21 and the OnePlus):
@@ -262,5 +271,7 @@ Not yet tried on the two phones (the S21 and the OnePlus):
   pulling apart early (the repeat window), locked (one unlocked), and with "Tapping phones needs walking too".
 - Step 6 isn't on the phones yet: Snooze on one then a touch, read by either phone (both snooze, and ring again together),
   and "Just this phone".
+- Step 7 isn't on the phones yet: "Stop Galaxy's alarm" on the one not ringing (each as reader and as card), the
+  other phone not ringing, and that Google Wallet still pays once it has given up or been cancelled.
 - Step 4 isn't on the phones yet. Their pairing is from step 3's build and has no synced alarm, so they must pair
   again before shuffle picks the same on both.

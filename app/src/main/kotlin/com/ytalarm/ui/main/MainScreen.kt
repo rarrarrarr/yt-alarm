@@ -73,11 +73,15 @@ import java.util.Locale
 
 /**
  * The time (tap it to change it), the days it rings on, the one permission problem that would stop the alarm
- * working, the wake-up video card, Set alarm, Turn off, Test in 10 s, Settings, and a line saying what the alarm
- * will do.
+ * working, the wake-up video card, Set alarm, Turn off, Test in 10 s, stopping the paired phone's alarm, Settings,
+ * and a line saying what the alarm will do.
  */
 @Composable
-fun MainScreen(openSettings: () -> Unit, vm: MainViewModel = hiltViewModel()) {
+fun MainScreen(
+    openSettings: () -> Unit,
+    vm: MainViewModel = hiltViewModel(),
+    partner: PartnerStopViewModel = hiltViewModel(),
+) {
     // Read again when a setting changes (the buttons here, a snooze, the alarm moving to the next day), and
     // the permissions each time the screen comes back (from the phone's settings, after Fix).
     val s by vm.state.collectAsStateWithLifecycle()
@@ -108,6 +112,8 @@ fun MainScreen(openSettings: () -> Unit, vm: MainViewModel = hiltViewModel()) {
                 Pill("Turn off", filled = false, onClick = vm::turnOff, Modifier.weight(1f), height = 48.dp)
                 Pill("Test in 10 s", filled = false, onClick = vm::testIn10s, Modifier.weight(1f), height = 48.dp)
             }
+            // Paired: stopping the other phone's alarm from this one.
+            PartnerStop(Modifier.padding(top = 10.dp), partner)
             AccentTextButton(
                 "Settings", onClick = openSettings,
                 Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp), fontSize = 15.sp,
