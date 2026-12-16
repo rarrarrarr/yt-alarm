@@ -68,6 +68,8 @@ data class AlarmSettings(
     val walkEscape: Boolean,
     /** With walk to stop on: Snooze also works only after walking the steps. */
     val walkToSnooze: Boolean,
+    /** With walk to stop on: tapping the paired phone stops the ring only once the steps are walked too. */
+    val walkToTap: Boolean,
     /** Raise the alarm and media volumes to at least [volumeFloor] while ringing (on unless turned off). Never lowers them. */
     val raiseVolume: Boolean,
     /** The lowest volume the alarm rings at with [raiseVolume] on, as a percentage of the maximum. */
@@ -190,6 +192,7 @@ class AlarmSettingsRepository @Inject constructor(
         walkSteps = this[WALK_STEPS] ?: AlarmSettings.DEFAULT_WALK_STEPS,
         walkEscape = this[WALK_ESCAPE] ?: false,
         walkToSnooze = this[WALK_TO_SNOOZE] ?: false,
+        walkToTap = this[WALK_TO_TAP] ?: false,
         raiseVolume = this[RAISE_VOLUME] ?: true,
         volumeFloor = this[VOLUME_FLOOR] ?: AlarmSettings.DEFAULT_VOLUME_FLOOR,
         vibrate = this[VIBRATE] ?: true,
@@ -210,6 +213,7 @@ class AlarmSettingsRepository @Inject constructor(
     suspend fun setWalkToStop(on: Boolean) = write { it[WALK_TO_STOP] = on }
     suspend fun setWalkEscape(on: Boolean) = write { it[WALK_ESCAPE] = on }
     suspend fun setWalkToSnooze(on: Boolean) = write { it[WALK_TO_SNOOZE] = on }
+    suspend fun setWalkToTap(on: Boolean) = write { it[WALK_TO_TAP] = on }
     suspend fun setWalkSteps(steps: Int) = write { it[WALK_STEPS] = steps }
     suspend fun setRaiseVolume(on: Boolean) = write { it[RAISE_VOLUME] = on }
     suspend fun setVolumeFloor(percent: Int) = write { it[VOLUME_FLOOR] = percent }
@@ -372,6 +376,7 @@ class AlarmSettingsRepository @Inject constructor(
         it[WALK_STEPS] = a.walkSteps
         it[WALK_ESCAPE] = a.walkEscape
         it[WALK_TO_SNOOZE] = a.walkToSnooze
+        it[WALK_TO_TAP] = a.walkToTap
     }
 
     /** For AlarmScheduler: the daily alarm off. */
@@ -467,6 +472,7 @@ class AlarmSettingsRepository @Inject constructor(
         val WALK_STEPS = intPreferencesKey("walk_steps")
         val WALK_ESCAPE = booleanPreferencesKey("walk_escape")
         val WALK_TO_SNOOZE = booleanPreferencesKey("walk_to_snooze")
+        val WALK_TO_TAP = booleanPreferencesKey("walk_to_tap")
         val RAISE_VOLUME = booleanPreferencesKey("raise_volume")
         val VIBRATE = booleanPreferencesKey("vibrate")
         val VOLUME_FLOOR = intPreferencesKey("volume_floor")

@@ -41,6 +41,8 @@ data class SettingsState(
     val steps: Int,
     val walkSnooze: Boolean,
     val walkEscape: Boolean,
+    /** "Tapping phones needs walking too": shown with walk to stop on, on a phone that can tap ([twoPhones]). */
+    val walkTap: Boolean,
     /** How the steps will be counted. */
     val how: String,
     val offline: OfflineState,
@@ -89,6 +91,7 @@ class SettingsViewModel @Inject constructor(
             steps = s.walkSteps,
             walkSnooze = s.walkToSnooze,
             walkEscape = s.walkEscape,
+            walkTap = s.walkToTap,
             how = stepCountingText(app),
             offline = OfflineState.from(s, library.all(), ytDlp.value),
             version = appVersion(app),
@@ -108,6 +111,7 @@ class SettingsViewModel @Inject constructor(
     fun setWalkSteps(steps: Int) = change { settings.setWalkSteps(steps) }
     fun setWalkToSnooze(on: Boolean) = change { settings.setWalkToSnooze(on) }
     fun setWalkEscape(on: Boolean) = change { settings.setWalkEscape(on) }
+    fun setWalkToTap(on: Boolean) = change { settings.setWalkToTap(on) }
 
     /**
      * Walk to stop on or off. True if the screen should ask for "Physical activity": the step detector is more

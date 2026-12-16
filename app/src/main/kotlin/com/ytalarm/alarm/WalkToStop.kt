@@ -22,7 +22,7 @@ import com.ytalarm.settings.AlarmSettings
  * Main thread only. Making it reads nothing, so it's safe before the phone's first unlock.
  */
 @Singleton
-class WalkToStop @Inject constructor(@ApplicationContext context: Context) {
+class WalkToStop @Inject constructor(@ApplicationContext context: Context) : StopCondition {
     private val c = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     // The steps needed (0 when walk to stop is off, or no sensor can count) and walked so far.
@@ -44,6 +44,9 @@ class WalkToStop @Inject constructor(@ApplicationContext context: Context) {
 
     /** Steps still to walk before STOP works; 0 when walk to stop is off. */
     val stepsLeft get() = AlarmRules.stepsLeft(needed, taken, SystemClock.elapsedRealtime() - startedAt, escape)
+
+    /** Met once no steps are left to walk. */
+    override val met get() = stepsLeft == 0
 
     /**
      * Sets up walk to stop for a ring that began at [ringStartedAt] (elapsedRealtime), from its settings [s].

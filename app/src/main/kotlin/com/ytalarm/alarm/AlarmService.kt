@@ -18,6 +18,7 @@ import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.AppIo
 import com.ytalarm.pair.PairedShuffle
+import com.ytalarm.pair.TapStop
 import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
@@ -53,6 +54,7 @@ class AlarmService : Service(), RingControl {
     @Inject lateinit var appWork: AppWork
     @Inject lateinit var appIo: AppIo
     @Inject lateinit var pairedShuffle: PairedShuffle
+    @Inject lateinit var tapStop: TapStop
 
     private val handler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
@@ -185,7 +187,8 @@ class AlarmService : Service(), RingControl {
      * off, or none saved: it streams), and [start] where it starts, in seconds.
      */
     private fun ready(s: AlarmSettings, video: String, files: VideoFiles.Files?, start: Int) {
-        walk.start(s, startedAt) { ringing.publish() }
+        walk.start(s, startedAt, ::stopConditionChanged)
+        tapStop.start(s, ringId, ::stopConditionChanged)
         if (s.vibrate) vibration.start()
         ringingVideo = video
         ringingStart = start
@@ -232,6 +235,12 @@ class AlarmService : Service(), RingControl {
             }
         }
         ringing.publish()
+    }
+
+    /** A step walked, or the phones tapped: the ring screen follows, and a tap that may stop the ring now does. */
+    private fun stopConditionChanged() {
+        ringing.publish()
+        if (!stopped && ready && tapStop.met) ringing.stop(Ringing.TAP)
     }
 
     /**
@@ -309,6 +318,7 @@ class AlarmService : Service(), RingControl {
         player?.release()
         player = null
         walk.stop()
+        tapStop.stop()
         vibration.stop()
         audio.stop()
         // Closes the ring screen too.

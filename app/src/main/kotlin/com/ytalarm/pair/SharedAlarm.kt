@@ -30,10 +30,12 @@ data class SharedAlarm(
     val walkSteps: Int,
     val walkEscape: Boolean,
     val walkToSnooze: Boolean,
+    val walkToTap: Boolean = false,
 ) {
     fun encode(): ByteArray {
         val w = MessageWriter()
-            .u8(flag(enabled, 0) or flag(shuffle, 1) or flag(walkToStop, 2) or flag(walkEscape, 3) or flag(walkToSnooze, 4))
+            .u8(flag(enabled, 0) or flag(shuffle, 1) or flag(walkToStop, 2) or flag(walkEscape, 3) or flag(walkToSnooze, 4) or
+                flag(walkToTap, 5))
             .u8(hour)
             .u8(minute)
             .u8(AlarmRules.encodeDays(days))
@@ -77,6 +79,7 @@ data class SharedAlarm(
                 walkSteps = steps,
                 walkEscape = flags and 8 != 0,
                 walkToSnooze = flags and 16 != 0,
+                walkToTap = flags and 32 != 0,
             ).takeIf { it.valid() }
         } catch (_: Malformed) {
             null

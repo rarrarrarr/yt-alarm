@@ -106,6 +106,14 @@ fun SettingsScreen(
                     s.walkEscape,
                     onChange = vm::setWalkEscape,
                 )
+                if (s.twoPhones != null) {
+                    SwitchRow(
+                        "Tapping phones needs walking too",
+                        "Off, tapping your paired phone stops the alarm with steps still to walk.",
+                        s.walkTap,
+                        onChange = vm::setWalkToTap,
+                    )
+                }
                 Text(s.how, Modifier.padding(top = 6.dp), color = Palette.TextDim, fontSize = 13.sp)
             }
             SectionDivider(Modifier.padding(top = 8.dp, bottom = 16.dp))

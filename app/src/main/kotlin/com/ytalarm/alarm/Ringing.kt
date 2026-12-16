@@ -1,5 +1,7 @@
 package com.ytalarm.alarm
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.Player
 import javax.inject.Inject
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.ytalarm.AppWork
+import com.ytalarm.pair.TapProtocol
 import com.ytalarm.settings.AlarmSettings
 
 /** What a ringing alarm offers the rest of the app: AlarmService, while it rings. */
@@ -36,13 +39,15 @@ interface RingControl {
 
 /**
  * What the ring screen shows. Not ringing: no steps, Snooze works, no message. [ready]: see [RingControl.ready];
- * true when nothing is ringing, as there's nothing to wait for.
+ * true when nothing is ringing, as there's nothing to wait for. [stoppedByTap]: the ring just ended with a tap, and
+ * the screen stays up for the repeat window (Ringing.tapWindow).
  */
 data class RingState(
     val stepsLeft: Int = 0,
     val snoozeAllowed: Boolean = true,
     val videoNotPlaying: Boolean = false,
     val ready: Boolean = true,
+    val stoppedByTap: Boolean = false,
 )
 
 /**
@@ -61,7 +66,10 @@ class Ringing @Inject constructor(
     private val notifications: RingNotifications,
     private val scheduler: AlarmScheduler,
     private val appWork: AppWork,
+    private val stopConditions: Set<@JvmSuppressWildcards StopCondition>,
 ) {
+    private val handler = Handler(Looper.getMainLooper())
+
     /** The ringing alarm, or null when nothing is ringing. */
     var current: RingControl? = null
         private set
@@ -87,6 +95,8 @@ class Ringing @Inject constructor(
 
     /** A ring began at [startedAt] (elapsedRealtime). */
     fun began(control: RingControl, startedAt: Long) {
+        handler.removeCallbacks(endTapWindow)
+        tapWindow = false
         current = control
         lastProgressAt = startedAt
         publish()
@@ -96,26 +106,50 @@ class Ringing @Inject constructor(
     fun ended(control: RingControl) {
         if (current === control) current = null
         publish()
+        close()
+    }
+
+    /**
+     * Whether the ring ended with a tap less than TapProtocol.REPEAT_MS ago. The ring screen stays up meanwhile
+     * (saying so), keeping the screen on: the other phone may have missed this one's last answer and touch again,
+     * and an Android 13 card stops answering once its screen goes off (docs/two-phone-plan.md).
+     */
+    var tapWindow = false
+        private set
+
+    private val endTapWindow = Runnable {
+        tapWindow = false
+        publish()
         closeScreen?.invoke()
+    }
+
+    /** Closes the ring screen, unless the tap window keeps it up. */
+    private fun close() {
+        if (!tapWindow) closeScreen?.invoke()
     }
 
     /** Steps still to walk before STOP works; 0 when walk to stop is off (WalkToStop). */
     val stepsLeft get() = walk.stepsLeft
 
     /**
-     * Whether STOP works yet: once the ring is ready, with no steps left. True when nothing rings: an old
-     * notification's button, or a screen opened from the fallback banner, must still be able to end things.
+     * Whether STOP works yet: once the ring is ready, and one of the ways to stop is met (StopCondition: no steps
+     * left, or a tap). True when nothing rings: an old notification's button, or a screen opened from the fallback
+     * banner, must still be able to end things.
      */
-    val stopAllowed get() = current?.let { it.ready && stepsLeft == 0 } ?: true
+    val stopAllowed get() = current?.let { it.ready && stopConditions.any { c -> c.met } } ?: true
 
     /** Whether Snooze works yet: once the ring is ready, unless "Snooze needs walking too" is on and steps are left. */
     val snoozeAllowed get() = current?.let { it.ready && (!walk.snoozeNeedsSteps || stepsLeft == 0) } ?: true
 
     /** STOP: ends the alarm however it is ringing, the fallback banner included. [how]: for the log. */
     fun stop(how: String = STOP) {
+        if (how == TAP && current != null) {
+            tapWindow = true
+            handler.postDelayed(endTapWindow, TapProtocol.REPEAT_MS)
+        }
         current?.stopAlarm(how)
         notifications.cancelFallback()
-        closeScreen?.invoke()
+        close()
     }
 
     /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
@@ -208,9 +242,12 @@ class Ringing @Inject constructor(
         /** How a ring ended, in the log's STOPPED line: STOP, or Snooze (from the screen or the notification). */
         const val STOP = "stop"
         const val SNOOZE = "snooze"
+        /** A tap with the paired phone (pair.TapStop). */
+        const val TAP = "tap"
     }
 
     fun publish() {
-        mutableState.value = current?.let { RingState(stepsLeft, snoozeAllowed, videoNotPlaying, it.ready) } ?: RingState()
+        mutableState.value = current?.let { RingState(stepsLeft, snoozeAllowed, videoNotPlaying, it.ready) }
+            ?: RingState(stoppedByTap = tapWindow)
     }
 }

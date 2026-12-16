@@ -13,10 +13,28 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.stateIn
 import com.ytalarm.alarm.RingState
 import com.ytalarm.alarm.Ringing
+import com.ytalarm.pair.TapStop
+import com.ytalarm.pair.TapStopState
+import com.ytalarm.pair.Taps
 import com.ytalarm.settings.AlarmSettingsRepository
 
-/** What the ring screen shows: the ring's state (Ringing.state) and the snooze length. */
-data class RingScreenState(val ring: RingState = RingState(), val snoozeMinutes: Int = 0)
+/** What the ring screen says about tapping the paired phone. */
+enum class TapHint {
+    /** Nothing: not paired, or no NFC. */
+    NONE,
+
+    /** Touch the phones to stop. */
+    TAP,
+
+    /** This phone is locked, so it can't read: one of the two must be unlocked. */
+    UNLOCK,
+
+    /** Tapped; the alarm stops once the steps are walked ("Tapping phones needs walking too"). */
+    WALK,
+}
+
+/** What the ring screen shows: the ring's state (Ringing.state), the snooze length, and what to say about tapping. */
+data class RingScreenState(val ring: RingState = RingState(), val snoozeMinutes: Int = 0, val tap: TapHint = TapHint.NONE)
 
 /**
  * The ring screen's state and its buttons. The alarm itself is AlarmService's; this only follows it (Ringing). The video
@@ -27,6 +45,8 @@ class RingViewModel @Inject constructor(
     app: Application,
     settings: AlarmSettingsRepository,
     private val ringing: Ringing,
+    tapStop: TapStop,
+    taps: Taps,
 ) : AndroidViewModel(app) {
     // The snooze length the ring started with (RingControl.ringSettings), or else read here: it can't change while
     // the alarm rings. 0 until known; the Snooze button is off until the ring is ready anyway.
@@ -36,8 +56,18 @@ class RingViewModel @Inject constructor(
         if (snoozeMinutes.value == 0) viewModelScope.launch { snoozeMinutes.value = settings.current().snoozeMinutes }
     }
 
-    val state: StateFlow<RingScreenState> = combine(ringing.state, snoozeMinutes) { ring, minutes -> RingScreenState(ring, minutes) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RingScreenState(ringing.state.value, snoozeMinutes.value))
+    val state: StateFlow<RingScreenState> = combine(ringing.state, snoozeMinutes, tapStop.state, taps.locked) { ring, minutes, tap, locked ->
+        RingScreenState(ring, minutes, hint(tap, locked))
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        RingScreenState(ringing.state.value, snoozeMinutes.value, hint(tapStop.state.value, taps.locked.value)),
+    )
+
+    private fun hint(tap: TapStopState, locked: Boolean) = when (tap) {
+        TapStopState.OFF -> TapHint.NONE
+        TapStopState.ARMED -> if (locked) TapHint.UNLOCK else TapHint.TAP
+        TapStopState.TAPPED -> TapHint.WALK
+    }
 
     /**
      * STOP. False, doing nothing, while steps are left to walk (the button is off then, but a click can still be

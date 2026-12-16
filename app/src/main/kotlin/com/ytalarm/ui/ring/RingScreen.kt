@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,31 +39,45 @@ import com.ytalarm.ui.YtAlarmTheme
  * The ring screen, from RingViewModel: the video ([content], the activity's player view or WebView), and Snooze
  * and STOP. [onDone] closes the screen once STOP has ended the alarm. Snooze leaves it to the ring: it rings on until
  * the snooze is saved, and the ring closes its screen as it ends (Ringing.ended). Closed sooner, the app's main
- * screen behind it came back while the ring was still under way, and opened the ring screen again.
+ * screen behind it came back while the ring was still under way, and opened the ring screen again. [onUnlock] opens
+ * the unlock prompt, for tapping phones.
  */
 @Composable
-fun RingScreen(content: View?, onDone: () -> Unit, vm: RingViewModel = hiltViewModel()) {
+fun RingScreen(content: View?, onDone: () -> Unit, onUnlock: () -> Unit, vm: RingViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     RingScreen(
         content, s,
         onStop = { if (vm.stop()) onDone() },
         onSnooze = { vm.snooze() },
+        onUnlock = onUnlock,
+        onClose = onDone,
     )
 }
 
 /**
  * The ring screen on black: the video ([content]), and Snooze and STOP below it. With no video (null), or one
  * that never started, it says why the tone plays instead. STOP's words and whether each button works come from
- * the service's ring state, which changes with each step (walk to stop).
+ * the service's ring state, which changes with each step (walk to stop). Paired, a line above the buttons says the
+ * phones can be touched to stop. Stopped by a tap, it says so in place of the buttons, with Close, for the repeat
+ * window (Ringing.tapWindow).
  */
 @Composable
-fun RingScreen(content: View?, s: RingScreenState, onStop: () -> Unit, onSnooze: () -> Unit) {
+fun RingScreen(
+    content: View?,
+    s: RingScreenState,
+    onStop: () -> Unit,
+    onSnooze: () -> Unit,
+    onUnlock: () -> Unit = {},
+    onClose: () -> Unit = {},
+) {
     // Not ringing (opened from the fallback banner and the service couldn't start): STOP must work, as RingState's default.
     val ring = s.ring
     val left = ring.stepsLeft
     val snoozeAllowed = ring.snoozeAllowed
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            // Stopped by a tap: no video, just the words below.
+            if (ring.stoppedByTap) return@Box
             if (content != null) AndroidView({ content }, Modifier.fillMaxSize())
             // Over the video, which stays in place so that it can still start (and then this goes away).
             if (content == null || ring.videoNotPlaying) {
@@ -76,6 +91,11 @@ fun RingScreen(content: View?, s: RingScreenState, onStop: () -> Unit, onSnooze:
                 }
             }
         }
+        if (ring.stoppedByTap) {
+            StoppedByTap(onClose)
+            return@Column
+        }
+        TapLine(s.tap, onUnlock)
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -95,6 +115,44 @@ fun RingScreen(content: View?, s: RingScreenState, onStop: () -> Unit, onSnooze:
                 letterSpacing = 0.05.em, modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+/** What the ring screen says about tapping the paired phone, above the buttons; nothing when not paired. */
+@Composable
+private fun TapLine(hint: TapHint, onUnlock: () -> Unit) {
+    val text = when (hint) {
+        TapHint.NONE -> return
+        TapHint.TAP -> "Or touch the backs of the phones together to stop both."
+        TapHint.UNLOCK -> "To stop both by touching the phones, unlock one of them."
+        TapHint.WALK -> "Phones touched. The alarm stops once you've walked the steps."
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, top = 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), color = Palette.TextDim, fontSize = 15.sp)
+        if (hint == TapHint.UNLOCK) TextButton(onUnlock) { Text("Unlock", fontSize = 15.sp) }
+    }
+}
+
+/** In place of the buttons once a tap has stopped the ring, while the other phone may still touch again. */
+@Composable
+private fun StoppedByTap(onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "Stopped by touching the phones. If the other one still rings, touch them again.",
+            Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            fontSize = 18.sp,
+            textAlign = TextAlign.Center,
+        )
+        RingButton(
+            "Close", filled = false, enabled = true, onClick = onClose,
+            fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

@@ -40,6 +40,7 @@ class AlarmCopy @Inject constructor(
             walkSteps = s.walkSteps,
             walkEscape = s.walkEscape,
             walkToSnooze = s.walkToSnooze,
+            walkToTap = s.walkToTap,
         )
     }
 

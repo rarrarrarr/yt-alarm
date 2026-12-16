@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 to 4 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 5 done (2026-12-15).
 
 ## Why
 
@@ -215,8 +215,19 @@ happen, so the ring needs a way out.
      restart of the service) uses today's.
    - The paired pick is played only with this phone's shuffle on, and even when it isn't saved here (it streams);
      a snooze replays its own video, and a resumed ring keeps its own, as before.
-5. **Stop by tap** on the ring screen, through `Ringing.stopAllowed` and a `StopCondition`; the setting to require the
-   steps too; the 10 s repeat window with the screen kept on.
+5. ~~**Stop by tap**~~ (done): `StopCondition` (`WalkToStop` and `TapStop`, a Hilt set), `TapStop` (arms the phone
+   while it rings), the "Tapping phones needs walking too" setting (`walkToTap`), the ring screen's tap line and
+   "Stopped" state; tests in `TapStopTest`. What it settled:
+   - STOP works once any way to stop is met (`Ringing.stopAllowed`). Until step 8 the steps always are one, so the
+     tap is a second way, not yet a needed one.
+   - A ring is armed from when it's ready (paired, the phone has NFC) until it ends, so the card answers whether or
+     not the ring screen is up; the ring screen attaches `Taps` to read.
+   - With "Tapping phones needs walking too" on, a tap waits for the steps, then stops the ring by itself (the
+     screen says so). The setting is copied with walk to stop: `SharedAlarm` flag 5, so `TapProtocol.VERSION` is 2.
+   - Stopped by a tap, the ring screen stays up for the 10 s window, silent, saying so, with Close; that's what
+     keeps the screen on. The log's STOPPED line says `how: tap`.
+   - The alarm hash a tap sends is empty until step 9.
+   - Locked, the screen says to unlock one of the phones, with an Unlock button (`requestDismissKeyguard`).
 6. **Snooze by tap.**
 7. **Stop from the main screen** (a phone that isn't ringing).
 8. **Bluetooth LE: "my partner is ringing"**, and the fallback when it isn't seen.
@@ -231,12 +242,14 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Steps 1 to 4 done; step 5 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
+Steps 1 to 5 done; step 6 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
 this plan is done.
 
 Not yet tried on the two phones (the S21 and the OnePlus):
 - Step 3 paired once, on a build before the foreground-dispatch fix. Still untried: both phones on "Send my
   alarm" (should say to choose "Get an alarm" on one), pulling them apart mid-tap and touching again (the repeat
   window), and that the "no app for this tag" toast is gone.
+- Step 5 isn't on the phones yet: a ring on both, touched (each as reader and as card), touched again after
+  pulling apart early (the repeat window), locked (one unlocked), and with "Tapping phones needs walking too".
 - Step 4 isn't on the phones yet. Their pairing is from step 3's build and has no synced alarm, so they must pair
   again before shuffle picks the same on both.

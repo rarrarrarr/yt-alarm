@@ -29,7 +29,7 @@ package com.ytalarm.pair
  */
 object TapProtocol {
     /** Raised whenever a message changes. Phones with different versions say so, instead of failing oddly. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** How long a card answers the phone it just confirmed with again (docs/two-phone-plan.md). */
     const val REPEAT_MS = 10_000L

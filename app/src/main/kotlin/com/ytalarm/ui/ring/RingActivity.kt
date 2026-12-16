@@ -1,6 +1,7 @@
 package com.ytalarm.ui.ring
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -27,6 +28,7 @@ import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.YtAlarmTheme
 import com.ytalarm.alarm.AlarmService
 import com.ytalarm.alarm.Ringing
+import com.ytalarm.pair.Taps
 import com.ytalarm.videos.VideoLibrary
 import com.ytalarm.videos.VideoRules
 
@@ -45,6 +47,7 @@ class RingActivity : ComponentActivity() {
     @Inject lateinit var library: VideoLibrary
     @Inject lateinit var log: AlarmLog
     @Inject lateinit var appWork: AppWork
+    @Inject lateinit var taps: Taps
     // This screen's token for its reports to Ringing; null if it closed at once.
     private var token: Any? = null
     private var web: WebView? = null
@@ -63,8 +66,16 @@ class RingActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Reads the paired phone while in front and armed (pair.TapStop arms it while ringing).
+        taps.attach(this)
         // AndRemoveTask, when the ring ends: also takes this screen's card out of Recent apps.
         token = ringing.screenOpened(::finishAndRemoveTask)
+        // Stopped by a tap, the screen stays up a while (Ringing.tapWindow): silence a streamed video. (A saved one's
+        // player went with the ring.)
+        lifecycleScope.launch {
+            ringing.state.first { it.stoppedByTap }
+            web?.loadUrl("about:blank")
+        }
         // Usually at once, before this returns: the service has chosen its video by the time this opens.
         lifecycleScope.launch {
             val (id, start) = videoToShow()
@@ -127,9 +138,14 @@ class RingActivity : ComponentActivity() {
         val content: View? = playerView ?: web
         setContent {
             YtAlarmTheme {
-                RingScreen(content, onDone = ::finishAndRemoveTask)
+                RingScreen(content, onDone = ::finishAndRemoveTask, onUnlock = ::unlock)
             }
         }
+    }
+
+    /** The real unlock prompt: a phone must be unlocked to read the other (Taps.locked). */
+    private fun unlock() {
+        getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
     }
 
     // singleInstance: a later open (the banner tapped while this shows) arrives here; onResume reads it.
@@ -147,7 +163,8 @@ class RingActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (ringing.current == null && !isFinishing) {
+        // Stopped by a tap: stays up for the repeat window (Ringing.tapWindow), then closes.
+        if (ringing.current == null && !ringing.tapWindow && !isFinishing) {
             if (intent.getBooleanExtra(AlarmService.EXTRA_FROM_BANNER, false)) {
                 // Opened from the fallback banner, because Android wouldn't start the service from the background.
                 // With this screen in front it's allowed.

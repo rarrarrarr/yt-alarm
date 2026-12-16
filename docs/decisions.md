@@ -65,8 +65,8 @@ is locked.
 - **No static state.** `Ringing` (a `@Singleton`) holds the ring through `RingControl`, the screen's reports by
   token, and the only `stopAllowed`/`snoozeAllowed`. The ring screen gives `Ringing.screenOpened` a close
   callback, so it closes at once when the ring ends, even in the background.
-- **Another way to stop** (QR code, NFC, a second device) goes in `Ringing.stopAllowed`. Make a `StopCondition`
-  interface only when there's a second one.
+- **Ways to stop are `StopCondition`s** (walking the steps, tapping the paired phone), a Hilt set: STOP works once
+  the ring is ready and any is met (`Ringing.stopAllowed`). Another way (a QR code, say) is one more.
 - **`AlarmReceiver` starts the service first**: the exemption that lets an exact alarm start a foreground service
   is short. The service then does `snoozeRang` just before `startRing`, so a snooze replays its video rather than
   racing the receiver.

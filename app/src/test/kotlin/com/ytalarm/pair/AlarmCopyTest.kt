@@ -67,6 +67,7 @@ class AlarmCopyTest {
         walkSteps = 12,
         walkEscape = true,
         walkToSnooze = true,
+        walkToTap = true,
     )
 
     @Test fun sendsTheAlarmAndTheShufflePool() = runBlocking {
@@ -112,7 +113,7 @@ class AlarmCopyTest {
         assertEquals("aaaaaaaaaaa", s.wakeVideo)
         assertTrue(s.shuffle)
         assertEquals(9, s.snoozeMinutes)
-        assertTrue(s.walkToStop && s.walkEscape && s.walkToSnooze)
+        assertTrue(s.walkToStop && s.walkEscape && s.walkToSnooze && s.walkToTap)
         assertEquals(12, s.walkSteps)
         assertEquals("kept", Triple(50, false, false), Triple(s.volumeFloor, s.vibrate, s.wifiOnly))
 

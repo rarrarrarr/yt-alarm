@@ -22,11 +22,12 @@ class SharedAlarmTest {
         walkSteps = 12,
         walkEscape = false,
         walkToSnooze = true,
+        walkToTap = true,
     )
 
     @Test fun roundTrips() {
         assertEquals(alarm, SharedAlarm.decode(alarm.encode()))
-        val other = alarm.copy(enabled = false, shuffle = false, shuffleList = emptyList(), walkToStop = false, walkEscape = true, days = setOf(DayOfWeek.SUNDAY))
+        val other = alarm.copy(enabled = false, shuffle = false, shuffleList = emptyList(), walkToStop = false, walkEscape = true, walkToTap = false, days = setOf(DayOfWeek.SUNDAY))
         assertEquals(other, SharedAlarm.decode(other.encode()))
     }
 
