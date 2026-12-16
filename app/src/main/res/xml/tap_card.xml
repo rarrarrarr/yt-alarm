@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TapCardService: answers another phone's reader. requireDeviceUnlock="false": an alarm rings before anyone
+     unlocks, and a locked phone can still answer as a card. requireDeviceScreenOn="false" asks to answer with the
+     screen off as well; only some phones honor it (the S21 on Android 15 did, the OnePlus on Android 13 didn't).
+     It came in Android 12 (targetApi): older versions ignore it, as they should. -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="31"
+    android:description="@string/tap_card"
+    android:requireDeviceUnlock="false"
+    android:requireDeviceScreenOn="false">
+    <aid-group android:description="@string/tap_card" android:category="other">
+        <!-- F0 (proprietary) + "YTALARMP" in ASCII: Apdu.AID (TapCardServiceTest checks they match). -->
+        <aid-filter android:name="F05954414C41524D50" />
+    </aid-group>
+</host-apdu-service>

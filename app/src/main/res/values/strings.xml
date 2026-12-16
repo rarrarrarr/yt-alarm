@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Where Android lists the app's NFC card (Settings, contactless payments, other). -->
+    <string name="tap_card">YT Alarm: tap phones to stop the alarm</string>
+</resources>

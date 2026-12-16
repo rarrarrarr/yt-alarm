@@ -28,6 +28,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Vibrate while ringing (RingVibration). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Tapping phones together (pair.Taps): one reads, the other answers as a card. Not required: phones without
+         NFC or card emulation don't show the feature. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
 
     <!-- Lets the app see the phone's browsers, so the alarm log's report opens in one (ui.log.Browser). -->
     <queries>
@@ -111,6 +116,21 @@
                 <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
+
+        <!-- Answers another phone's tap (pair.TapCardService). directBootAware: a ringing phone before its first
+             unlock can still answer; it can't read. Android binds it whenever a reader selects the app's AID. -->
+        <service
+            android:name=".pair.TapCardService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/tap_card" />
+        </service>
 
         <!-- WorkManager starts when first used (App), not with the app: its records are in normal storage,
              which is locked when the alarm runs before the first unlock after a restart. -->

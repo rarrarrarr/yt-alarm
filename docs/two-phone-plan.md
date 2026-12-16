@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Step 1 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 and 2 done (2026-12-15).
 
 ## Why
 
@@ -163,8 +163,19 @@ happen, so the ring needs a way out.
      key, and the card's repeat window recognizes the reader by its public key.
    - The pair key is HKDF over the ECDH secret and both hello messages; each proof covers the alarm as sent.
    - The alarm (opaque bytes here; its encoding is step 3) is at most 16 KB, in 240-byte parts.
-2. **The NFC layer**: the card service and the reader (off the main thread), alternating when unlocked and card only
-   when locked, as in the test app.
+2. ~~**The NFC layer**~~ (done): `Taps` (a singleton: what the phone is armed for, the card, the outcomes, the
+   on/off loop), `TapCardService`, `NfcRadio` (every NFC call, in `NfcModule` so tests can swap it); tests in
+   `TapsTest`, `TapCardServiceTest`. What it settled:
+   - A screen that wants taps calls `taps.attach(this)` in onCreate; the loop runs while it's resumed and the phone
+     is armed. The card answers whether or not a screen is up.
+   - The lock state is read again on screen on/off and unlock broadcasts while a screen is attached, and exposed
+     as `Taps.locked` for the ring screen's "unlock one first".
+   - Foreground dispatch stays on while armed, as in the test app, so a read by Android's own polling comes to the
+     app (and is ignored) instead of opening another app over the ring screen.
+   - A card exchange counts as under way until the link ends, or 1.5 s after its last command. Stopping waits
+     (up to 3 s) for a read or a card exchange to end before touching NFC.
+   - `TapCardService` is direct-boot aware: a phone before its first unlock can still answer.
+   - Checked on the OnePlus: Android lists it as the default for its AID, next to the test app's.
 3. **Pair and copy**: "Send my alarm" / "Get an alarm", the confirmation, the pair's storage, video downloads.
 4. **Same shuffle on both phones.**
 5. **Stop by tap** on the ring screen, through `Ringing.stopAllowed` and a `StopCondition`; the setting to require the
@@ -183,4 +194,4 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Step 1 done; step 2 next. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
+Steps 1 and 2 done; step 3 next. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
