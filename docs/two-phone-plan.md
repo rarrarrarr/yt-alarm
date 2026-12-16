@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 to 5 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 6 done (2026-12-15).
 
 ## Why
 
@@ -228,7 +228,16 @@ happen, so the ring needs a way out.
      keeps the screen on. The log's STOPPED line says `how: tap`.
    - The alarm hash a tap sends is empty until step 9.
    - Locked, the screen says to unlock one of the phones, with an Unlock button (`requestDismissKeyguard`).
-6. **Snooze by tap.**
+6. ~~**Snooze by tap**~~ (done): `TapStop.choose` and `due`, `Ringing.snooze(byTap)`; tests in `TapStopTest`. What it
+   settled:
+   - Paired and armed, the first press of Snooze only chooses snooze for the tap ("Touch the phones together to
+     snooze both"); the button then reads "Just this phone" and snoozes this one alone, for when the other phone
+     isn't there. Step 8 decides whether that stays once the partner is seen ringing.
+   - Choosing goes through the Snooze button, so "Snooze needs walking too" still holds it back. The tap itself, as
+     for stop, waits for the steps only with "Tapping phones needs walking too".
+   - Each phone snoozes for its own snooze length, which is the shared one while synced.
+   - A snooze tap gets the same 10 s window and screen ("Snoozed by touching the phones"); the log says
+     `how: tap snooze`. A snooze tap never makes STOP work.
 7. **Stop from the main screen** (a phone that isn't ringing).
 8. **Bluetooth LE: "my partner is ringing"**, and the fallback when it isn't seen.
 9. **"Not synced: tap phones to update"**, and the hash compare on every tap.
@@ -242,7 +251,7 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Steps 1 to 5 done; step 6 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
+Steps 1 to 6 done; step 7 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
 this plan is done.
 
 Not yet tried on the two phones (the S21 and the OnePlus):
@@ -251,5 +260,7 @@ Not yet tried on the two phones (the S21 and the OnePlus):
   window), and that the "no app for this tag" toast is gone.
 - Step 5 isn't on the phones yet: a ring on both, touched (each as reader and as card), touched again after
   pulling apart early (the repeat window), locked (one unlocked), and with "Tapping phones needs walking too".
+- Step 6 isn't on the phones yet: Snooze on one then a touch, read by either phone (both snooze, and ring again together),
+  and "Just this phone".
 - Step 4 isn't on the phones yet. Their pairing is from step 3's build and has no synced alarm, so they must pair
   again before shuffle picks the same on both.

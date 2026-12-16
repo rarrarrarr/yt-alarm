@@ -15,6 +15,7 @@ import com.ytalarm.alarmlog.AlarmLog
 import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.awaitAppWork
 import com.ytalarm.hiltFor
+import com.ytalarm.now
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.ring.RingActivity
 import dagger.hilt.android.testing.BindValue
@@ -101,8 +102,8 @@ class TapStopTest {
     }
 
     /** The other phone, paired with this one, touches it and reads it; this phone answers as a card. */
-    private fun otherPhoneTaps(pair: PairedPhone = paired): TapOutcome {
-        val outcome = TapReader.exchange(Armed.Tap(pair, Action.STOP, "their-ring", ByteArray(0)), CardLink(taps::cardCommand))
+    private fun otherPhoneTaps(pair: PairedPhone = paired, action: Action = Action.STOP): TapOutcome {
+        val outcome = TapReader.exchange(Armed.Tap(pair, action, "their-ring", ByteArray(0)), CardLink(taps::cardCommand))
         taps.cardDeactivated()
         shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
@@ -194,6 +195,71 @@ class TapStopTest {
         walk.stepTaken()
         assertNull(ringing.current)
         assertEquals("tap", stoppedHow())
+    }
+
+    private fun click(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
+
+    /** Snoozed: nothing rings, and the alarm comes again after the snooze length. */
+    private fun assertSnoozed() {
+        awaitAppWork()
+        assertNull(ringing.current)
+        assertTrue(settings.now().snoozedUntil > System.currentTimeMillis() + 7 * 60_000)
+    }
+
+    // --- snoozing ---
+
+    @Test fun snoozeChoosesWhatTheTapDoesAndBothSnooze() {
+        pair()
+        val s = ring()
+        openScreen()
+        click("Snooze 8 min")
+        assertSame("still ringing", s, ringing.current)
+        assertEquals(Action.SNOOZE, (taps.armed.value as Armed.Tap).action)
+        shows("Touch the backs of the phones together to snooze both for 8 min.")
+
+        val tap = otherPhoneTaps() as TapOutcome.Tapped
+        assertEquals("the other phone, which chose stop, snoozes too", Action.SNOOZE, tap.action)
+        assertSnoozed()
+        assertEquals("tap snooze", stoppedHow())
+        assertTrue(ringing.tapWindow)
+        shows("Snoozed by touching the phones")
+    }
+
+    @Test fun theOtherPhoneChoosingSnoozeSnoozesThisOne() {
+        pair()
+        ring()
+        openScreen()
+        otherPhoneTaps(action = Action.SNOOZE)
+        assertSnoozed()
+        assertEquals("tap snooze", stoppedHow())
+    }
+
+    @Test fun justThisPhoneSnoozesAlone() {
+        pair()
+        ring()
+        openScreen()
+        click("Snooze 8 min")
+        click("Just this phone")
+        assertSnoozed()
+        assertEquals("snooze", stoppedHow())
+        assertFalse(ringing.tapWindow)
+    }
+
+    @Test fun aSnoozeTapWaitsForTheStepsWhenTappingNeedsThem() {
+        runBlocking {
+            settings.setWalkToStop(true)
+            settings.setWalkSteps(1)
+            settings.setWalkToTap(true)
+        }
+        pair()
+        val s = ring()
+        openScreen()
+        otherPhoneTaps(action = Action.SNOOZE)
+        assertSame("still ringing", s, ringing.current)
+        shows("Phones touched. The alarm snoozes once you've walked the steps.")
+        assertFalse("a snooze tap doesn't allow STOP", ringing.stopAllowed)
+        walk.stepTaken()
+        assertSnoozed()
     }
 
     @Test fun lockedSaysToUnlockOne() {

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.ytalarm.AppWork
+import com.ytalarm.pair.Action
 import com.ytalarm.pair.TapProtocol
 import com.ytalarm.settings.AlarmSettings
 
@@ -39,15 +40,15 @@ interface RingControl {
 
 /**
  * What the ring screen shows. Not ringing: no steps, Snooze works, no message. [ready]: see [RingControl.ready];
- * true when nothing is ringing, as there's nothing to wait for. [stoppedByTap]: the ring just ended with a tap, and
- * the screen stays up for the repeat window (Ringing.tapWindow).
+ * true when nothing is ringing, as there's nothing to wait for. [tapEnded]: the ring just ended with a tap (stopped or
+ * snoozed), and the screen stays up for the repeat window (Ringing.tapWindow); null otherwise.
  */
 data class RingState(
     val stepsLeft: Int = 0,
     val snoozeAllowed: Boolean = true,
     val videoNotPlaying: Boolean = false,
     val ready: Boolean = true,
-    val stoppedByTap: Boolean = false,
+    val tapEnded: Action? = null,
 )
 
 /**
@@ -96,7 +97,7 @@ class Ringing @Inject constructor(
     /** A ring began at [startedAt] (elapsedRealtime). */
     fun began(control: RingControl, startedAt: Long) {
         handler.removeCallbacks(endTapWindow)
-        tapWindow = false
+        tapEnded = null
         current = control
         lastProgressAt = startedAt
         publish()
@@ -114,11 +115,13 @@ class Ringing @Inject constructor(
      * (saying so), keeping the screen on: the other phone may have missed this one's last answer and touch again,
      * and an Android 13 card stops answering once its screen goes off (docs/two-phone-plan.md).
      */
-    var tapWindow = false
-        private set
+    val tapWindow get() = tapEnded != null
+
+    // What the tap that ended the ring did, during the window.
+    private var tapEnded: Action? = null
 
     private val endTapWindow = Runnable {
-        tapWindow = false
+        tapEnded = null
         publish()
         closeScreen?.invoke()
     }
@@ -143,8 +146,13 @@ class Ringing @Inject constructor(
 
     /** STOP: ends the alarm however it is ringing, the fallback banner included. [how]: for the log. */
     fun stop(how: String = STOP) {
-        if (how == TAP && current != null) {
-            tapWindow = true
+        val byTap = when (how) {
+            TAP -> Action.STOP
+            TAP_SNOOZE -> Action.SNOOZE
+            else -> null
+        }
+        if (byTap != null && current != null) {
+            tapEnded = byTap
             handler.postDelayed(endTapWindow, TapProtocol.REPEAT_MS)
         }
         current?.stopAlarm(how)
@@ -152,8 +160,11 @@ class Ringing @Inject constructor(
         close()
     }
 
-    /** Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). */
-    fun snooze() {
+    /**
+     * Snooze: ends the alarm now and sets it to ring again after the snooze length (Settings). [byTap]: a tap with the
+     * paired phone, which snoozes too (pair.TapStop).
+     */
+    fun snooze(byTap: Boolean = false) {
         // A second tap (the button or the notification's) while the first is saving: one snooze.
         if (snoozing) return
         snoozing = true
@@ -163,7 +174,7 @@ class Ringing @Inject constructor(
         appWork.launch {
             try {
                 scheduler.snooze(video, after = ring)
-                stop(SNOOZE)
+                stop(if (byTap) TAP_SNOOZE else SNOOZE)
             } finally {
                 snoozing = false
             }
@@ -244,10 +255,11 @@ class Ringing @Inject constructor(
         const val SNOOZE = "snooze"
         /** A tap with the paired phone (pair.TapStop). */
         const val TAP = "tap"
+        const val TAP_SNOOZE = "tap snooze"
     }
 
     fun publish() {
         mutableState.value = current?.let { RingState(stepsLeft, snoozeAllowed, videoNotPlaying, it.ready) }
-            ?: RingState(stoppedByTap = tapWindow)
+            ?: RingState(tapEnded = tapEnded)
     }
 }

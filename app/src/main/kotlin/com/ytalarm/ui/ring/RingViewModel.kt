@@ -13,6 +13,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.stateIn
 import com.ytalarm.alarm.RingState
 import com.ytalarm.alarm.Ringing
+import com.ytalarm.pair.Action
 import com.ytalarm.pair.TapStop
 import com.ytalarm.pair.TapStopState
 import com.ytalarm.pair.Taps
@@ -23,18 +24,26 @@ enum class TapHint {
     /** Nothing: not paired, or no NFC. */
     NONE,
 
-    /** Touch the phones to stop. */
+    /** Touch the phones to stop or snooze (RingScreenState.tapAction). */
     TAP,
 
     /** This phone is locked, so it can't read: one of the two must be unlocked. */
     UNLOCK,
 
-    /** Tapped; the alarm stops once the steps are walked ("Tapping phones needs walking too"). */
+    /** Tapped; the alarm stops or snoozes once the steps are walked ("Tapping phones needs walking too"). */
     WALK,
 }
 
-/** What the ring screen shows: the ring's state (Ringing.state), the snooze length, and what to say about tapping. */
-data class RingScreenState(val ring: RingState = RingState(), val snoozeMinutes: Int = 0, val tap: TapHint = TapHint.NONE)
+/**
+ * What the ring screen shows: the ring's state (Ringing.state), the snooze length, what to say about tapping, and
+ * what a tap does ([tapAction]: Snooze chooses snooze).
+ */
+data class RingScreenState(
+    val ring: RingState = RingState(),
+    val snoozeMinutes: Int = 0,
+    val tap: TapHint = TapHint.NONE,
+    val tapAction: Action = Action.STOP,
+)
 
 /**
  * The ring screen's state and its buttons. The alarm itself is AlarmService's; this only follows it (Ringing). The video
@@ -45,7 +54,7 @@ class RingViewModel @Inject constructor(
     app: Application,
     settings: AlarmSettingsRepository,
     private val ringing: Ringing,
-    tapStop: TapStop,
+    private val tapStop: TapStop,
     taps: Taps,
 ) : AndroidViewModel(app) {
     // The snooze length the ring started with (RingControl.ringSettings), or else read here: it can't change while
@@ -56,11 +65,13 @@ class RingViewModel @Inject constructor(
         if (snoozeMinutes.value == 0) viewModelScope.launch { snoozeMinutes.value = settings.current().snoozeMinutes }
     }
 
-    val state: StateFlow<RingScreenState> = combine(ringing.state, snoozeMinutes, tapStop.state, taps.locked) { ring, minutes, tap, locked ->
-        RingScreenState(ring, minutes, hint(tap, locked))
+    val state: StateFlow<RingScreenState> = combine(
+        ringing.state, snoozeMinutes, tapStop.state, tapStop.action, taps.locked,
+    ) { ring, minutes, tap, action, locked ->
+        RingScreenState(ring, minutes, hint(tap, locked), action)
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
-        RingScreenState(ringing.state.value, snoozeMinutes.value, hint(tapStop.state.value, taps.locked.value)),
+        RingScreenState(ringing.state.value, snoozeMinutes.value, hint(tapStop.state.value, taps.locked.value), tapStop.action.value),
     )
 
     private fun hint(tap: TapStopState, locked: Boolean) = when (tap) {
@@ -79,9 +90,17 @@ class RingViewModel @Inject constructor(
         return true
     }
 
-    /** Snooze. False, doing nothing, while it needs steps walked first (as [stop]). */
+    /**
+     * Snooze. False, doing nothing, while it needs steps walked first (as [stop]). Armed to tap the paired phone, the
+     * first press only chooses snooze for the tap, so both phones snooze; the second ("Just this phone") snoozes this
+     * one alone, for when the other isn't there.
+     */
     fun snooze(): Boolean {
         if (!ringing.snoozeAllowed) return false
+        if (tapStop.state.value == TapStopState.ARMED && tapStop.action.value == Action.STOP) {
+            tapStop.choose(Action.SNOOZE)
+            return true
+        }
         ringing.snooze()
         return true
     }

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.ytalarm.pair.Action
 import com.ytalarm.ui.Palette
 import com.ytalarm.ui.YtAlarmTheme
 
@@ -58,8 +59,9 @@ fun RingScreen(content: View?, onDone: () -> Unit, onUnlock: () -> Unit, vm: Rin
  * The ring screen on black: the video ([content]), and Snooze and STOP below it. With no video (null), or one
  * that never started, it says why the tone plays instead. STOP's words and whether each button works come from
  * the service's ring state, which changes with each step (walk to stop). Paired, a line above the buttons says the
- * phones can be touched to stop. Stopped by a tap, it says so in place of the buttons, with Close, for the repeat
- * window (Ringing.tapWindow).
+ * phones can be touched to stop, or to snooze once Snooze has chosen that (then Snooze says "Just this phone").
+ * Stopped or snoozed by a tap, it says so in place of the buttons, with Close, for the repeat window
+ * (Ringing.tapWindow).
  */
 @Composable
 fun RingScreen(
@@ -77,7 +79,7 @@ fun RingScreen(
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             // Stopped by a tap: no video, just the words below.
-            if (ring.stoppedByTap) return@Box
+            if (ring.tapEnded != null) return@Box
             if (content != null) AndroidView({ content }, Modifier.fillMaxSize())
             // Over the video, which stays in place so that it can still start (and then this goes away).
             if (content == null || ring.videoNotPlaying) {
@@ -91,17 +93,19 @@ fun RingScreen(
                 }
             }
         }
-        if (ring.stoppedByTap) {
-            StoppedByTap(onClose)
+        ring.tapEnded?.let {
+            EndedByTap(it, onClose)
             return@Column
         }
-        TapLine(s.tap, onUnlock)
+        TapLine(s.tap, s.tapAction, s.snoozeMinutes, onUnlock)
+        // Snooze chosen for the tap: the button now snoozes this phone alone.
+        val snoozeChosen = s.tapAction == Action.SNOOZE && (s.tap == TapHint.TAP || s.tap == TapHint.UNLOCK)
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RingButton(
-                "Snooze ${s.snoozeMinutes} min", filled = false, enabled = snoozeAllowed, onClick = onSnooze,
+                if (snoozeChosen) "Just this phone" else "Snooze ${s.snoozeMinutes} min", filled = false, enabled = snoozeAllowed, onClick = onSnooze,
                 fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
             )
             RingButton(
@@ -118,14 +122,20 @@ fun RingScreen(
     }
 }
 
-/** What the ring screen says about tapping the paired phone, above the buttons; nothing when not paired. */
+/**
+ * What the ring screen says about tapping the paired phone, above the buttons; nothing when not paired. [action] is
+ * what a tap does, [minutes] the snooze length.
+ */
 @Composable
-private fun TapLine(hint: TapHint, onUnlock: () -> Unit) {
+private fun TapLine(hint: TapHint, action: Action, minutes: Int, onUnlock: () -> Unit) {
+    val snooze = action == Action.SNOOZE
     val text = when (hint) {
         TapHint.NONE -> return
-        TapHint.TAP -> "Or touch the backs of the phones together to stop both."
-        TapHint.UNLOCK -> "To stop both by touching the phones, unlock one of them."
-        TapHint.WALK -> "Phones touched. The alarm stops once you've walked the steps."
+        TapHint.TAP ->
+            if (snooze) "Touch the backs of the phones together to snooze both for $minutes min."
+            else "Or touch the backs of the phones together to stop both."
+        TapHint.UNLOCK -> "To ${if (snooze) "snooze" else "stop"} both by touching the phones, unlock one of them."
+        TapHint.WALK -> "Phones touched. The alarm ${if (snooze) "snoozes" else "stops"} once you've walked the steps."
     }
     Row(
         Modifier.fillMaxWidth().padding(start = 24.dp, top = 12.dp, end = 16.dp),
@@ -136,15 +146,15 @@ private fun TapLine(hint: TapHint, onUnlock: () -> Unit) {
     }
 }
 
-/** In place of the buttons once a tap has stopped the ring, while the other phone may still touch again. */
+/** In place of the buttons once a tap has stopped or snoozed ([action]) the ring, while the other phone may still touch again. */
 @Composable
-private fun StoppedByTap(onClose: () -> Unit) {
+private fun EndedByTap(action: Action, onClose: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "Stopped by touching the phones. If the other one still rings, touch them again.",
+            "${if (action == Action.SNOOZE) "Snoozed" else "Stopped"} by touching the phones. If the other one still rings, touch them again.",
             Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
             fontSize = 18.sp,
             textAlign = TextAlign.Center,

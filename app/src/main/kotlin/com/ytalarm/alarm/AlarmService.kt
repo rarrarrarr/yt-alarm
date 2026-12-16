@@ -17,6 +17,7 @@ import android.provider.Settings
 import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.AppIo
+import com.ytalarm.pair.Action
 import com.ytalarm.pair.PairedShuffle
 import com.ytalarm.pair.TapStop
 import com.ytalarm.videos.VideoFiles
@@ -237,10 +238,15 @@ class AlarmService : Service(), RingControl {
         ringing.publish()
     }
 
-    /** A step walked, or the phones tapped: the ring screen follows, and a tap that may stop the ring now does. */
+    /** A step walked, or the phones tapped: the ring screen follows, and a tap that may stop or snooze the ring now does. */
     private fun stopConditionChanged() {
         ringing.publish()
-        if (!stopped && ready && tapStop.met) ringing.stop(Ringing.TAP)
+        if (stopped || !ready) return
+        when (tapStop.due) {
+            Action.STOP -> ringing.stop(Ringing.TAP)
+            Action.SNOOZE -> ringing.snooze(byTap = true)
+            null -> {}
+        }
     }
 
     /**

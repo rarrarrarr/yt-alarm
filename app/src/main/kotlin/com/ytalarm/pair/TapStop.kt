@@ -26,7 +26,7 @@ enum class TapStopState {
     /** Not armed: not paired, no NFC, or nothing ringing. */
     OFF,
 
-    /** Armed: touching the paired phone stops the ring. */
+    /** Armed: touching the paired phone stops the ring, or snoozes it (TapStop.action). */
     ARMED,
 
     /** Tapped, but "Tapping phones needs walking too" waits for the steps. */
@@ -34,11 +34,12 @@ enum class TapStopState {
 }
 
 /**
- * Tapping the paired phone, as a way to stop a ring (docs/two-phone-plan.md). From the moment a ring is ready on a
- * paired phone until it ends, the phone is armed to tap (Taps): its card answers the other phone whether or not the
- * ring screen is up, and the ring screen reads while it's in front. A confirmed tap stops the ring, even with steps
- * left to walk; with "Tapping phones needs walking too" on, once the steps are walked. AlarmService does the stopping
- * ([start]'s onChange). One ring at a time; main thread only. Making it reads nothing.
+ * Tapping the paired phone, as a way to stop or snooze a ring (docs/two-phone-plan.md). From the moment a ring is
+ * ready on a paired phone until it ends, the phone is armed to tap (Taps): its card answers the other phone whether or
+ * not the ring screen is up, and the ring screen reads while it's in front. A tap stops both phones, or snoozes both
+ * if either chose snooze ([choose]; Action.resolve). It acts even with steps left to walk; with "Tapping phones needs
+ * walking too" on, once the steps are walked. AlarmService does the stopping or snoozing ([due], when [start]'s
+ * onChange calls). One ring at a time; main thread only. Making it reads nothing.
  */
 @Singleton
 class TapStop @Inject constructor(
@@ -54,10 +55,21 @@ class TapStop @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var needsSteps = false
     private val _state = MutableStateFlow(TapStopState.OFF)
+    private val _action = MutableStateFlow(Action.STOP)
+    // What the phone is armed with, to arm again with another action.
+    private var pairing: Pairing? = null
+    private var ringId: String? = null
 
     val state: StateFlow<TapStopState> = _state.asStateFlow()
 
-    override val met get() = _state.value == TapStopState.TAPPED && (!needsSteps || walk.stepsLeft == 0)
+    /** What a tap does: the action chosen while [TapStopState.ARMED], the one the tap carried once [TapStopState.TAPPED]. */
+    val action: StateFlow<Action> = _action.asStateFlow()
+
+    /** What a tap has asked of this ring and may be done now; null until then. */
+    val due: Action?
+        get() = _action.value.takeIf { _state.value == TapStopState.TAPPED && (!needsSteps || walk.stepsLeft == 0) }
+
+    override val met get() = due == Action.STOP
 
     /**
      * Arms the phone for the ring with ID [ringId] and settings [s], if it's paired and has NFC. [onChange] is called
@@ -69,6 +81,8 @@ class TapStop @Inject constructor(
         if (taps.support == TapSupport.NONE) return
         job = appWork.launch {
             val pairing = pairs.get() ?: return@launch
+            this@TapStop.pairing = pairing
+            this@TapStop.ringId = ringId
             // At once, on this thread, up to the arming (Main.immediate).
             listening = scope.launch { listen(pairing, ringId, onChange) }
         }
@@ -78,18 +92,30 @@ class TapStop @Inject constructor(
         taps.outcomes
             // Listening before arming, so no tap can come in between.
             .onSubscription {
-                // The alarm hash is for telling the phones' alarms apart (step 9 of the plan): none yet.
-                taps.arm(Armed.Tap(pairing.phone, Action.STOP, ringId, ByteArray(0)))
+                arm(pairing, ringId, Action.STOP)
                 _state.value = TapStopState.ARMED
                 onChange()
             }
             .collect { outcome ->
                 // A repeat (the card answering the other phone again) is the same tap.
                 if (outcome is TapOutcome.Tapped && _state.value == TapStopState.ARMED) {
+                    _action.value = outcome.action
                     _state.value = TapStopState.TAPPED
                     onChange()
                 }
             }
+    }
+
+    private fun arm(pairing: Pairing, ringId: String?, action: Action) {
+        // The alarm hash is for telling the phones' alarms apart (step 9 of the plan): none yet.
+        taps.arm(Armed.Tap(pairing.phone, action, ringId, ByteArray(0)))
+        _action.value = action
+    }
+
+    /** What the next tap does, from the ring screen's Snooze button. Only while armed and not yet tapped. */
+    fun choose(action: Action) {
+        val p = pairing ?: return
+        if (_state.value == TapStopState.ARMED) arm(p, ringId, action)
     }
 
     /** The ring ended: disarms. The card still answers a repeat from the other phone (TapCard), unarmed. */
@@ -100,6 +126,9 @@ class TapStop @Inject constructor(
         listening = null
         if (_state.value != TapStopState.OFF) taps.disarm()
         _state.value = TapStopState.OFF
+        _action.value = Action.STOP
+        pairing = null
+        ringId = null
     }
 }
 

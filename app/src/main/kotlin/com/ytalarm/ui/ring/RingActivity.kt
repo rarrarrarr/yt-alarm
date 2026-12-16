@@ -73,7 +73,7 @@ class RingActivity : ComponentActivity() {
         // Stopped by a tap, the screen stays up a while (Ringing.tapWindow): silence a streamed video. (A saved one's
         // player went with the ring.)
         lifecycleScope.launch {
-            ringing.state.first { it.stoppedByTap }
+            ringing.state.first { it.tapEnded != null }
             web?.loadUrl("about:blank")
         }
         // Usually at once, before this returns: the service has chosen its video by the time this opens.
