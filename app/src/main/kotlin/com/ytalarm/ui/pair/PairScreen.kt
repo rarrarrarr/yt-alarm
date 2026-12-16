@@ -110,6 +110,9 @@ fun PairScreen(onBack: () -> Unit, vm: PairViewModel = hiltViewModel()) {
                 }
             }
             s.message?.let { Text(it.text, color = if (it.error) Palette.Error else Palette.Ok, fontSize = 15.sp) }
+            s.pairedWith?.takeIf { s.armed == Mode.NONE }?.let { syncText(s.sync, it, here = true) }?.let {
+                Text(it, color = Palette.Error, fontSize = 14.sp)
+            }
             // Hearing the partner ring: then only touching the phones stops both (pair.RingBeacon).
             val partner = s.pairedWith
             if (partner != null && s.armed == Mode.NONE) {

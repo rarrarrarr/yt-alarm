@@ -54,6 +54,7 @@ import com.ytalarm.hiltFor
 import com.ytalarm.saved
 import com.ytalarm.now
 import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.PairSync
 import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.Taps
 import com.ytalarm.awaitIo
@@ -72,6 +73,7 @@ class MainScreenTest {
     @Inject lateinit var taps: Taps
     @Inject lateinit var pairs: PairStore
     @Inject lateinit var beacon: RingBeacon
+    @Inject lateinit var sync: PairSync
     @get:Rule(order = 1) val compose = createComposeRule()
     private val app: Context = ApplicationProvider.getApplicationContext()
 
@@ -85,7 +87,7 @@ class MainScreenTest {
     // Re-reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
         val vm = MainViewModel(app as Application, SavedStateHandle(), System::currentTimeMillis, Dispatchers.Main, settings, scheduler, library, downloads)
-        val partner = PartnerStopViewModel(taps, pairs, beacon)
+        val partner = PartnerStopViewModel(taps, pairs, beacon, sync)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm, partner = partner) } }
     }
 
@@ -135,7 +137,7 @@ class MainScreenTest {
         runBlocking { scheduler.enable(6, 45) }
         var clock = System.currentTimeMillis()
         val vm = MainViewModel(app as Application, SavedStateHandle(), { clock }, Dispatchers.Main, settings, scheduler, library, downloads)
-        val partner = PartnerStopViewModel(taps, pairs, beacon)
+        val partner = PartnerStopViewModel(taps, pairs, beacon, sync)
         compose.setContent { YtAlarmTheme { MainScreen(openSettings = {}, vm = vm, partner = partner) } }
 
         compose.onNodeWithText("Test in 10 s").performScrollTo().performClick()

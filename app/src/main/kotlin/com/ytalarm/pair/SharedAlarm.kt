@@ -1,6 +1,7 @@
 package com.ytalarm.pair
 
 import com.ytalarm.alarm.AlarmRules
+import com.ytalarm.settings.AlarmSettings
 import com.ytalarm.videos.VideoRules
 import java.time.DayOfWeek
 
@@ -32,6 +33,14 @@ data class SharedAlarm(
     val walkToSnooze: Boolean,
     val walkToTap: Boolean = false,
 ) {
+    /**
+     * What tells two phones' alarms apart (PairSync): a hash of this, but for the shuffle list and the videos' start
+     * times. A phone that got an alarm adds the shuffle's videos to its pool one by one as they save, and a paired
+     * ring picks from the synced list anyway (SharedShuffle), so the list would only flag a change that isn't one.
+     */
+    fun syncHash(): ByteArray =
+        PairCrypto.hash(copy(wakeVideo = SharedVideo(wakeVideo.id, null), shuffleList = emptyList()).encode()).copyOf(SYNC_HASH)
+
     fun encode(): ByteArray {
         val w = MessageWriter()
             .u8(flag(enabled, 0) or flag(shuffle, 1) or flag(walkToStop, 2) or flag(walkEscape, 3) or flag(walkToSnooze, 4) or
@@ -48,6 +57,29 @@ data class SharedAlarm(
     }
 
     companion object {
+        /** How much of the hash a tap sends ([syncHash]). */
+        const val SYNC_HASH = 16
+
+        /**
+         * This phone's alarm as [syncHash] covers it, from its settings alone: no shuffle list, no start times. Reads no
+         * video list, so it works before the phone's first unlock.
+         */
+        fun of(s: AlarmSettings) = SharedAlarm(
+            enabled = s.enabled,
+            hour = s.hour,
+            minute = s.minute,
+            days = s.days,
+            wakeVideo = SharedVideo(s.wakeVideo, null),
+            shuffle = s.shuffle,
+            shuffleList = emptyList(),
+            snoozeMinutes = s.snoozeMinutes,
+            walkToStop = s.walkToStop,
+            walkSteps = s.walkSteps,
+            walkEscape = s.walkEscape,
+            walkToSnooze = s.walkToSnooze,
+            walkToTap = s.walkToTap,
+        )
+
         /**
          * The most videos a shuffle list sends: each takes at most 17 bytes, and the whole alarm must fit in
          * TapProtocol.MAX_ALARM. A pool larger than this sends its oldest.

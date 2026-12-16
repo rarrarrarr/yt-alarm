@@ -27,20 +27,9 @@ class AlarmCopy @Inject constructor(
         } else {
             emptyList()
         }
-        return SharedAlarm(
-            enabled = s.enabled,
-            hour = s.hour,
-            minute = s.minute,
-            days = s.days,
+        return SharedAlarm.of(s).copy(
             wakeVideo = SharedVideo(s.wakeVideo, starts[s.wakeVideo]),
-            shuffle = s.shuffle,
             shuffleList = pool.map { SharedVideo(it, starts[it]) },
-            snoozeMinutes = s.snoozeMinutes,
-            walkToStop = s.walkToStop,
-            walkSteps = s.walkSteps,
-            walkEscape = s.walkEscape,
-            walkToSnooze = s.walkToSnooze,
-            walkToTap = s.walkToTap,
         )
     }
 

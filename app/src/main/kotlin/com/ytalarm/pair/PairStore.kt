@@ -19,8 +19,10 @@ import javax.inject.Singleton
 /**
  * The paired [phone] (its name and the key the two share), and [synced]: the alarm as the two last shared it, the one
  * sent or got. Shuffle picks from its list on both phones (SharedShuffle). Null for a pair saved before it was kept.
+ * [theirHash]: the other phone's alarm as its last tap said (SharedAlarm.syncHash, in hex); null until a tap since
+ * pairing (PairSync).
  */
-data class Pairing(val phone: PairedPhone, val synced: SharedAlarm?)
+data class Pairing(val phone: PairedPhone, val synced: SharedAlarm?, val theirHash: String? = null)
 
 /**
  * The phone this one is paired with, and the alarm they share. An interface so the key can move to the Android
@@ -35,6 +37,9 @@ interface PairStore {
 
     /** Pairs with [phone], sharing [synced], in place of any earlier pairing. */
     suspend fun save(phone: PairedPhone, synced: SharedAlarm)
+
+    /** The other phone's alarm hash, from a tap (PairSync), kept with the pairing until it's replaced. */
+    suspend fun saveTheirHash(hash: String)
 
     suspend fun forget()
 }
@@ -66,27 +71,44 @@ class FilePairStore @Inject constructor(
             runCatching {
                 val o = JSONObject(f.readText())
                 val synced = o.optString("synced").takeIf { it.isNotEmpty() }?.let { SharedAlarm.decode(base64.decode(it)) }
-                Pairing(PairedPhone(o.getString("name"), base64.decode(o.getString("key"))), synced)
+                val their = o.optString("their").takeIf { it.isNotEmpty() }
+                Pairing(PairedPhone(o.getString("name"), base64.decode(o.getString("key"))), synced, their)
             }.getOrNull()
         }
     }
 
     override suspend fun save(phone: PairedPhone, synced: SharedAlarm): Unit = io.run {
         synchronized(lock) {
-            val f = file()
-            f.parentFile!!.mkdirs()
-            val tmp = File(f.parentFile, "$FILE.tmp")
-            val o = JSONObject()
-                .put("name", phone.name)
-                .put("key", Base64.getEncoder().encodeToString(phone.key))
-                .put("synced", Base64.getEncoder().encodeToString(synced.encode()))
-            tmp.writeText(o.toString())
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
-            version.value++
+            write(
+                JSONObject()
+                    .put("name", phone.name)
+                    .put("key", Base64.getEncoder().encodeToString(phone.key))
+                    .put("synced", Base64.getEncoder().encodeToString(synced.encode())),
+            )
         }
+    }
+
+    override suspend fun saveTheirHash(hash: String): Unit = io.run {
+        synchronized(lock) {
+            val f = file()
+            if (!f.exists()) return@synchronized
+            val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return@synchronized
+            if (o.optString("their") == hash) return@synchronized
+            write(o.put("their", hash))
+        }
+    }
+
+    /** Writes [o] whole, through a rename, so a reader never sees half of it. Under [lock]. */
+    private fun write(o: JSONObject) {
+        val f = file()
+        f.parentFile!!.mkdirs()
+        val tmp = File(f.parentFile, "$FILE.tmp")
+        tmp.writeText(o.toString())
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
+        }
+        version.value++
     }
 
     override suspend fun forget(): Unit = io.run {

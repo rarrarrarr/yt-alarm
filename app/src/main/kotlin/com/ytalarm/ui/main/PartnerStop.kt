@@ -17,10 +17,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ytalarm.ui.Palette
 import com.ytalarm.ui.Pill
+import com.ytalarm.ui.pair.syncText
 
 /**
  * On the main screen of a paired phone: "Stop Galaxy's alarm", which waits for the phones to touch, then says how it
- * went (PartnerStopViewModel); it waits by itself while Galaxy is heard ringing. Nothing when not paired.
+ * went (PartnerStopViewModel); it waits by itself while Galaxy is heard ringing. Says when the two alarms no longer
+ * match (PairSync). Nothing when not paired.
  */
 @Composable
 fun PartnerStop(modifier: Modifier = Modifier, vm: PartnerStopViewModel = hiltViewModel()) {
@@ -51,6 +53,12 @@ fun PartnerStop(modifier: Modifier = Modifier, vm: PartnerStopViewModel = hiltVi
             Text(
                 it, Modifier.fillMaxWidth().padding(top = 6.dp),
                 color = if (s.error) Palette.Error else Palette.TextDim, fontSize = 14.sp, textAlign = TextAlign.Center,
+            )
+        }
+        syncText(s.sync, name, here = false)?.let {
+            Text(
+                it, Modifier.fillMaxWidth().padding(top = 6.dp),
+                color = Palette.TextDim, fontSize = 14.sp, textAlign = TextAlign.Center,
             )
         }
     }

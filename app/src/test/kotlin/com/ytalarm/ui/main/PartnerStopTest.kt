@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.ytalarm.hiltFor
+import com.ytalarm.now
 import com.ytalarm.pair.Action
 import com.ytalarm.pair.Armed
 import com.ytalarm.pair.BleModule
@@ -15,6 +16,7 @@ import com.ytalarm.pair.FakeRadio
 import com.ytalarm.pair.NfcModule
 import com.ytalarm.pair.NfcRadio
 import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.PairSync
 import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.PairedPhone
 import com.ytalarm.pair.PairingKeys
@@ -25,6 +27,7 @@ import com.ytalarm.pair.TapReader
 import com.ytalarm.pair.RingToken
 import com.ytalarm.pair.TapSupport
 import com.ytalarm.pair.Taps
+import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.ui.YtAlarmTheme
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -61,7 +64,9 @@ class PartnerStopTest {
     @BindValue @JvmField val bluetooth: BleRadio = ble
     @Inject lateinit var taps: Taps
     @Inject lateinit var pairs: PairStore
+    @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var beacon: RingBeacon
+    @Inject lateinit var sync: PairSync
     @get:Rule(order = 1) val compose = createComposeRule()
     private val paired = PairedPhone("Galaxy", Random.nextBytes(32))
     private lateinit var vm: PartnerStopViewModel
@@ -73,8 +78,9 @@ class PartnerStopTest {
     )
 
     private fun show(pair: Boolean = true) {
-        if (pair) runBlocking { pairs.save(paired, synced) }
-        vm = PartnerStopViewModel(taps, pairs, beacon)
+        // Sharing this phone's alarm as it is: synced.
+        if (pair) runBlocking { pairs.save(paired, SharedAlarm.of(settings.now())) }
+        vm = PartnerStopViewModel(taps, pairs, beacon, sync)
         compose.setContent { YtAlarmTheme { PartnerStop(vm = vm) } }
         compose.waitForIdle()
     }
@@ -90,6 +96,11 @@ class PartnerStopTest {
     }
 
     private fun shows(text: String) = compose.onNodeWithText(text).assertExists()
+
+    /** Waits for [text]: the sync status is read on IO, which Compose's idling doesn't wait for. */
+    private fun comesUp(text: String) = compose.waitUntil(5_000) {
+        runCatching { compose.onNodeWithText(text).assertExists() }.isSuccess
+    }
 
     @Test fun notPairedShowsNothing() {
         show(pair = false)
@@ -141,6 +152,25 @@ class PartnerStopTest {
         compose.onNodeWithText("Stop Galaxy's alarm").performClick()
         otherPhoneReads(Armed.Send("Pixel", PairingKeys.generate(), synced.encode()))
         shows("The other phone is pairing, not ringing.")
+    }
+
+    @Test fun saysWhenThisAlarmChangedSincePairing() {
+        show()
+        compose.onNodeWithText("Not synced", substring = true).assertDoesNotExist()
+        runBlocking { settings.setSnoozeMinutes(settings.now().snoozeMinutes + 1) }
+        compose.waitForIdle()
+        comesUp("Not synced: you changed this alarm. Update Galaxy from Settings › Two phones.")
+    }
+
+    @Test fun aTapCarriesThisAlarmAndSaysWhenTheOthersChanged() {
+        show()
+        compose.onNodeWithText("Stop Galaxy's alarm").performClick()
+        val mine = SharedAlarm.of(settings.now())
+        val their = mine.copy(hour = (mine.hour + 1) % 24).syncHash()
+        val tap = otherPhoneReads(Armed.Tap(paired, Action.STOP, "their-ring", their)) as TapOutcome.Tapped
+        assertEquals(mine.syncHash().toList(), tap.theirAlarmHash.toList())
+        compose.waitForIdle()
+        comesUp("Not synced: Galaxy's alarm changed. Get it from Settings › Two phones.")
     }
 
     @Test fun cancelDisarms() {

@@ -48,6 +48,7 @@ class TapStop @Inject constructor(
     private val walk: WalkToStop,
     private val appWork: AppWork,
     private val beacon: RingBeacon,
+    private val sync: PairSync,
 ) : StopCondition {
     private var job: Job? = null
     private var listening: Job? = null
@@ -60,6 +61,8 @@ class TapStop @Inject constructor(
     // What the phone is armed with, to arm again with another action.
     private var pairing: Pairing? = null
     private var ringId: String? = null
+    // This phone's alarm, hashed, for the other phone to compare (PairSync).
+    private var alarmHash = ByteArray(0)
 
     val state: StateFlow<TapStopState> = _state.asStateFlow()
 
@@ -88,6 +91,7 @@ class TapStop @Inject constructor(
         if (taps.support == TapSupport.NONE) return
         job = appWork.launch {
             val pairing = pairs.get() ?: return@launch
+            alarmHash = sync.localHash()
             this@TapStop.pairing = pairing
             this@TapStop.ringId = ringId
             // At once, on this thread, up to the arming (Main.immediate).
@@ -107,6 +111,8 @@ class TapStop @Inject constructor(
             .collect { outcome ->
                 // A repeat (the card answering the other phone again) is the same tap.
                 if (outcome is TapOutcome.Tapped && _state.value == TapStopState.ARMED) {
+                    val theirs = outcome.theirAlarmHash
+                    appWork.launch { sync.heard(theirs) }
                     _action.value = outcome.action
                     _state.value = TapStopState.TAPPED
                     onChange()
@@ -115,8 +121,7 @@ class TapStop @Inject constructor(
     }
 
     private fun arm(pairing: Pairing, ringId: String?, action: Action) {
-        // The alarm hash is for telling the phones' alarms apart (step 9 of the plan): none yet.
-        taps.arm(Armed.Tap(pairing.phone, action, ringId, ByteArray(0)))
+        taps.arm(Armed.Tap(pairing.phone, action, ringId, alarmHash))
         _action.value = action
     }
 
@@ -138,6 +143,7 @@ class TapStop @Inject constructor(
         _action.value = Action.STOP
         pairing = null
         ringId = null
+        alarmHash = ByteArray(0)
     }
 }
 

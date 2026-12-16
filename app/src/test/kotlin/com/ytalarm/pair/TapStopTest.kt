@@ -64,6 +64,7 @@ class TapStopTest {
     @Inject lateinit var taps: Taps
     @Inject lateinit var pairs: PairStore
     @Inject lateinit var log: AlarmLog
+    @Inject lateinit var sync: PairSync
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val app: Application = RuntimeEnvironment.getApplication()
     private var screen: ActivityController<RingActivity>? = null
@@ -104,8 +105,12 @@ class TapStopTest {
     }
 
     /** The other phone, paired with this one, touches it and reads it; this phone answers as a card. */
-    private fun otherPhoneTaps(pair: PairedPhone = paired, action: Action = Action.STOP): TapOutcome {
-        val outcome = TapReader.exchange(Armed.Tap(pair, action, "their-ring", ByteArray(0)), CardLink(taps::cardCommand))
+    private fun otherPhoneTaps(
+        pair: PairedPhone = paired,
+        action: Action = Action.STOP,
+        hash: ByteArray = ByteArray(0),
+    ): TapOutcome {
+        val outcome = TapReader.exchange(Armed.Tap(pair, action, "their-ring", hash), CardLink(taps::cardCommand))
         taps.cardDeactivated()
         shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
@@ -345,6 +350,23 @@ class TapStopTest {
         partnerRings()
         assertFalse(ringing.tapNeeded)
         assertTrue(ringing.stopAllowed)
+    }
+
+    // --- keeping the alarms the same (PairSync) ---
+
+    @Test fun eachTapComparesTheAlarms() {
+        // Paired with this phone's alarm as it is: synced.
+        val mine = SharedAlarm.of(settings.now())
+        runBlocking { pairs.save(paired, mine) }
+        ring()
+        val armed = taps.armed.value as Armed.Tap
+        assertEquals("this phone's alarm, for the other to compare", mine.syncHash().toList(), armed.alarmHash.toList())
+
+        // The other phone's hour changed since.
+        val tap = otherPhoneTaps(hash = mine.copy(hour = (mine.hour + 1) % 24).syncHash()) as TapOutcome.Tapped
+        assertEquals(mine.syncHash().toList(), tap.theirAlarmHash.toList())
+        awaitAppWork()
+        assertEquals(SyncStatus.THEIRS_CHANGED, runBlocking { sync.status() })
     }
 
     @Test fun lockedSaysToUnlockOne() {

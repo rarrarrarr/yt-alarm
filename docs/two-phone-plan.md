@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 to 8 done (2026-12-15 and 16).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 9 done (2026-12-15 and 16).
 
 ## Why
 
@@ -268,12 +268,22 @@ happen, so the ring needs a way out.
    - The main screen listens while in front and, while the partner is heard, arms by itself with no time limit
      ("Galaxy's alarm is ringing…"); it disarms 10 s after it last heard it. The button stays, for a partner it
      can't hear.
-9. **"Not synced: tap phones to update"**, and the hash compare on every tap.
+9. ~~**"Not synced: tap phones to update"**~~ (done): `PairSync` (`SyncStatus`), `SharedAlarm.syncHash` and `of`,
+   `PairStore.saveTheirHash`, `syncText` on the main screen (under "Stop Galaxy's alarm") and the Two phones screen;
+   tests in `PairSyncTest`, `PairStoreTest`, `TapStopTest`, `PartnerStopTest`, `PairScreenTest`. What it settled:
+   - Nothing is marked when the alarm is edited: "not synced" is worked out each time, from this phone's settings
+     hashed against the synced alarm's hash, and the other phone's hash from its last tap (kept in `phone.json`).
+     Both changed the same way counts as synced.
+   - The hash leaves out the shuffle list and the videos' start times: a phone that got an alarm adds the shuffle's
+     videos to its pool one by one as they save, and paired rings pick from the synced list anyway. It's made from
+     the settings alone, so it works before the first unlock. 16 bytes of SHA-256.
+   - Updating is pairing again (Send my alarm on one, Get an alarm on the other, then a touch), which replaces the
+     synced alarm on both and forgets the hash heard. The screens say which way round.
 10. **The log lines and the two-phone checklist.**
 
 ## Status
 
-Steps 1 to 8 done; step 9 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
+Steps 1 to 9 done; step 10 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
 this plan is done.
 
 Not yet tried on the two phones (the S21 and the OnePlus):
@@ -289,5 +299,7 @@ Not yet tried on the two phones (the S21 and the OnePlus):
 - Step 8 isn't on the phones yet: "Nearby devices" asked for on both; both ringing, each hearing the other
   (`neverForLocation` filters out some beacons: check ours gets through), STOP off until the tap; one phone turned off
   mid-ring (STOP back after about 10 s); the screen off; the main screen arming by itself.
+- Step 9 isn't on the phones yet: change the alarm on one (its main screen says "Not synced"), tap to stop a ring
+  (the other's says its partner changed), then Send/Get to update (both synced again).
 - Step 4 isn't on the phones yet. Their pairing is from step 3's build and has no synced alarm, so they must pair
   again before shuffle picks the same on both.

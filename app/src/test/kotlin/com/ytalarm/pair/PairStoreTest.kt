@@ -48,6 +48,16 @@ class PairStoreTest {
         assertFalse(file.exists())
     }
 
+    @Test fun keepsTheOtherPhonesHashUntilPairedAgain() = runBlocking {
+        pairs.saveTheirHash("00ff") // not paired: nothing to keep it with
+        assertNull(pairs.get())
+        pairs.save(phone, synced)
+        pairs.saveTheirHash("00ff")
+        assertEquals(Pairing(phone, synced, "00ff"), pairs.get())
+        pairs.save(phone, synced)
+        assertNull("pairing again forgets it", pairs.get()!!.theirHash)
+    }
+
     @Test fun eachChangeIsAnnounced() = runBlocking {
         val before = pairs.changes.value
         pairs.save(phone, synced)

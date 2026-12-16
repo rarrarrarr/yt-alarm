@@ -5,10 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.ytalarm.pair.Action
 import com.ytalarm.pair.Armed
 import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.PairSync
 import com.ytalarm.pair.PairedPhone
 import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.TapOutcome
 import com.ytalarm.pair.TapProtocol
+import com.ytalarm.pair.SyncStatus
 import com.ytalarm.pair.TapSupport
 import com.ytalarm.pair.Taps
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -34,6 +37,8 @@ data class PartnerStopState(
     val message: String? = null,
     val error: Boolean = false,
     val keepScreenOn: Boolean = false,
+    /** Whether the two alarms still match (PairSync); null when unknown. */
+    val sync: SyncStatus? = null,
 )
 
 /**
@@ -50,11 +55,15 @@ class PartnerStopViewModel @Inject constructor(
     private val taps: Taps,
     private val pairs: PairStore,
     private val beacon: RingBeacon,
+    private val sync: PairSync,
 ) : ViewModel() {
     private val _state = MutableStateFlow(PartnerStopState())
     val state: StateFlow<PartnerStopState> = _state.asStateFlow()
 
     private var partner: PairedPhone? = null
+
+    // This phone's alarm, hashed, for the other phone to compare (PairSync). Kept up to date: arming can't wait.
+    private var alarmHash = ByteArray(0)
 
     /** What this screen armed the phone with, so it never disarms another's (a ring that started meanwhile). */
     private var armedAs: Armed.Tap? = null
@@ -79,6 +88,13 @@ class PartnerStopViewModel @Inject constructor(
             }
         }
         viewModelScope.launch { taps.outcomes.collect(::handle) }
+        viewModelScope.launch {
+            sync.changes.onStart { emit(Unit) }.collect {
+                alarmHash = sync.localHash()
+                val status = sync.status()
+                _state.update { it.copy(sync = status) }
+            }
+        }
         viewModelScope.launch {
             beacon.partnerRinging.collect { ringing ->
                 _state.update { it.copy(partnerRinging = ringing) }
@@ -128,8 +144,8 @@ class PartnerStopViewModel @Inject constructor(
 
     private fun arm(timeLimit: Boolean) {
         val p = partner ?: return
-        // No ring ID: this phone isn't ringing. The alarm hash comes with step 9.
-        val a = Armed.Tap(p, Action.STOP, null, ByteArray(0))
+        // No ring ID: this phone isn't ringing.
+        val a = Armed.Tap(p, Action.STOP, null, alarmHash)
         taps.arm(a)
         armedAs = a
         auto = false
@@ -168,6 +184,8 @@ class PartnerStopViewModel @Inject constructor(
         val name = partner?.name ?: return
         val text = when (o) {
             is TapOutcome.Tapped -> {
+                val theirs = o.theirAlarmHash
+                viewModelScope.launch { sync.heard(theirs) }
                 // Two phones touched, neither ringing: nothing to stop.
                 if (o.theirRingId == null) {
                     "$name isn't ringing."

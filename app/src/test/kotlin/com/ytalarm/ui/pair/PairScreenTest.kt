@@ -18,11 +18,13 @@ import com.ytalarm.pair.Mode
 import com.ytalarm.pair.NfcModule
 import com.ytalarm.pair.NfcRadio
 import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.PairSync
 import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.PairedPhone
 import com.ytalarm.pair.PairingKeys
 import com.ytalarm.pair.SharedAlarm
 import com.ytalarm.pair.SharedVideo
+import com.ytalarm.pair.SyncStatus
 import com.ytalarm.pair.TapOutcome
 import com.ytalarm.pair.TapReader
 import com.ytalarm.pair.TapSupport
@@ -69,6 +71,7 @@ class PairScreenTest {
     @Inject lateinit var taps: Taps
     @Inject lateinit var pairs: PairStore
     @Inject lateinit var beacon: RingBeacon
+    @Inject lateinit var sync: PairSync
     @Inject lateinit var copy: AlarmCopy
     @Inject lateinit var scheduler: AlarmScheduler
     @get:Rule(order = 1) val compose = createComposeRule()
@@ -82,7 +85,7 @@ class PairScreenTest {
 
     // Reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
-        val vm = PairViewModel(app, Dispatchers.Main, settings, library, downloads, taps, pairs, copy, beacon)
+        val vm = PairViewModel(app, Dispatchers.Main, settings, library, downloads, taps, pairs, copy, beacon, sync)
         compose.setContent { YtAlarmTheme { PairScreen(onBack = {}, vm = vm) } }
     }
 
@@ -134,6 +137,7 @@ class PairScreenTest {
         assertEquals("Pixel", pairing.phone.name)
         assertArrayEquals(reader.pair.key, pairing.phone.key)
         assertEquals("the alarm got is what the two share", sent, pairing.synced)
+        assertEquals(SyncStatus.SYNCED, runBlocking { sync.status() })
         compose.onNodeWithText("Send my alarm").assertExists()
     }
 
@@ -158,6 +162,7 @@ class PairScreenTest {
         val pairing = runBlocking { pairs.get() }!!
         assertArrayEquals(reader.pair.key, pairing.phone.key)
         assertEquals("the alarm sent is what the two share", got, pairing.synced)
+        assertEquals(SyncStatus.SYNCED, runBlocking { sync.status() })
     }
 
     @Test fun bothSendingSaysWhatToDo() {
