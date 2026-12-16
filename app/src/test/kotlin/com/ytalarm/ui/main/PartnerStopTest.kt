@@ -7,17 +7,22 @@ import androidx.compose.ui.test.performClick
 import com.ytalarm.hiltFor
 import com.ytalarm.pair.Action
 import com.ytalarm.pair.Armed
+import com.ytalarm.pair.BleModule
+import com.ytalarm.pair.BleRadio
 import com.ytalarm.pair.CardLink
+import com.ytalarm.pair.FakeBle
 import com.ytalarm.pair.FakeRadio
 import com.ytalarm.pair.NfcModule
 import com.ytalarm.pair.NfcRadio
 import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.PairedPhone
 import com.ytalarm.pair.PairingKeys
 import com.ytalarm.pair.SharedAlarm
 import com.ytalarm.pair.SharedVideo
 import com.ytalarm.pair.TapOutcome
 import com.ytalarm.pair.TapReader
+import com.ytalarm.pair.RingToken
 import com.ytalarm.pair.TapSupport
 import com.ytalarm.pair.Taps
 import com.ytalarm.ui.YtAlarmTheme
@@ -47,13 +52,16 @@ import kotlin.random.Random
 @HiltAndroidTest
 @Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
-@UninstallModules(NfcModule::class)
+@UninstallModules(NfcModule::class, BleModule::class)
 class PartnerStopTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     private val radio = FakeRadio()
     @BindValue @JvmField val nfc: NfcRadio = radio
+    private val ble = FakeBle()
+    @BindValue @JvmField val bluetooth: BleRadio = ble
     @Inject lateinit var taps: Taps
     @Inject lateinit var pairs: PairStore
+    @Inject lateinit var beacon: RingBeacon
     @get:Rule(order = 1) val compose = createComposeRule()
     private val paired = PairedPhone("Galaxy", Random.nextBytes(32))
     private lateinit var vm: PartnerStopViewModel
@@ -66,7 +74,7 @@ class PartnerStopTest {
 
     private fun show(pair: Boolean = true) {
         if (pair) runBlocking { pairs.save(paired, synced) }
-        vm = PartnerStopViewModel(taps, pairs)
+        vm = PartnerStopViewModel(taps, pairs, beacon)
         compose.setContent { YtAlarmTheme { PartnerStop(vm = vm) } }
         compose.waitForIdle()
     }
@@ -152,6 +160,38 @@ class PartnerStopTest {
         compose.waitForIdle()
         assertNull(taps.armed.value)
         shows("Stop Galaxy's alarm")
+    }
+
+    // --- hearing the other phone ring (RingBeacon) ---
+
+    @Test fun listensWhileShown() {
+        show()
+        assertTrue(ble.scanning)
+        assertNull("listens without advertising", ble.advertised)
+    }
+
+    @Test fun hearingTheOtherPhoneRingArmsByItselfUntilItStops() {
+        show()
+        ble.hear(RingToken.make(paired.key, System.currentTimeMillis(), byteArrayOf(9, 9, 9, 9)))
+        compose.waitForIdle()
+        assertTrue(taps.armed.value is Armed.Tap)
+        shows("Galaxy's alarm is ringing. Touch the backs of the phones together to stop it.")
+        assertTrue(vm.state.value.keepScreenOn)
+
+        // Not heard for a while: it rang out, or was stopped another way.
+        compose.mainClock.autoAdvance = false
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(RingBeacon.LOST_MS))
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertNull(taps.armed.value)
+        shows("Stop Galaxy's alarm")
+    }
+
+    @Test fun anotherPairsRingingIsIgnored() {
+        show()
+        ble.hear(RingToken.make(Random.nextBytes(32), System.currentTimeMillis(), byteArrayOf(9, 9, 9, 9)))
+        compose.waitForIdle()
+        assertNull(taps.armed.value)
     }
 
     @Test fun neverDisarmsAnotherScreensArming() {

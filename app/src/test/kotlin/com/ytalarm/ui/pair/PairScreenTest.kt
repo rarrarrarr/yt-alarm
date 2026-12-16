@@ -18,6 +18,7 @@ import com.ytalarm.pair.Mode
 import com.ytalarm.pair.NfcModule
 import com.ytalarm.pair.NfcRadio
 import com.ytalarm.pair.PairStore
+import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.PairedPhone
 import com.ytalarm.pair.PairingKeys
 import com.ytalarm.pair.SharedAlarm
@@ -67,6 +68,7 @@ class PairScreenTest {
     @Inject lateinit var downloads: Downloads
     @Inject lateinit var taps: Taps
     @Inject lateinit var pairs: PairStore
+    @Inject lateinit var beacon: RingBeacon
     @Inject lateinit var copy: AlarmCopy
     @Inject lateinit var scheduler: AlarmScheduler
     @get:Rule(order = 1) val compose = createComposeRule()
@@ -80,7 +82,7 @@ class PairScreenTest {
 
     // Reads on the main thread (not IO), so that Compose's idling waits for them.
     private fun show() {
-        val vm = PairViewModel(app, Dispatchers.Main, settings, library, downloads, taps, pairs, copy)
+        val vm = PairViewModel(app, Dispatchers.Main, settings, library, downloads, taps, pairs, copy, beacon)
         compose.setContent { YtAlarmTheme { PairScreen(onBack = {}, vm = vm) } }
     }
 

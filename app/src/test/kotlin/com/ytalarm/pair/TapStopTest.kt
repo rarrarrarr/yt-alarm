@@ -51,11 +51,13 @@ import kotlin.random.Random
 @HiltAndroidTest
 @Config(application = HiltTestApplication::class)
 @RunWith(RobolectricTestRunner::class)
-@UninstallModules(NfcModule::class)
+@UninstallModules(NfcModule::class, BleModule::class)
 class TapStopTest {
     @get:Rule(order = 0) val hilt = hiltFor(this)
     private val radio = FakeRadio()
     @BindValue @JvmField val nfc: NfcRadio = radio
+    private val ble = FakeBle()
+    @BindValue @JvmField val bluetooth: BleRadio = ble
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var walk: WalkToStop
@@ -260,6 +262,89 @@ class TapStopTest {
         assertFalse("a snooze tap doesn't allow STOP", ringing.stopAllowed)
         walk.stepTaken()
         assertSnoozed()
+    }
+
+    // --- the other phone ringing too (RingBeacon) ---
+
+    /** The scan hears the paired phone ringing. */
+    private fun partnerRings() {
+        ble.hear(RingToken.make(paired.key, System.currentTimeMillis(), byteArrayOf(9, 9, 9, 9)))
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.waitForIdle()
+    }
+
+    private fun pass(ms: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+        compose.waitForIdle()
+    }
+
+    @Test fun aPairedRingAdvertisesAndScans() {
+        pair()
+        val s = ring()
+        val token = ble.advertised!!
+        assertTrue("the partner knows it", RingToken.isPartners(paired.key, token, System.currentTimeMillis(), byteArrayOf(9, 9, 9, 9)))
+        assertTrue(ble.scanning)
+        s.stopAlarm()
+        assertNull(ble.advertised)
+        assertFalse(ble.scanning)
+    }
+
+    @Test fun notPairedNeitherAdvertisesNorScans() {
+        ring()
+        assertNull(ble.advertised)
+        assertFalse(ble.scanning)
+    }
+
+    @Test fun withThePartnerRingingOnlyATapStops() {
+        pair()
+        val s = ring()
+        openScreen()
+        assertTrue("not heard yet: STOP works", ringing.stopAllowed)
+        partnerRings()
+        assertTrue(ringing.tapNeeded)
+        assertFalse(ringing.stopAllowed)
+        assertFalse("the notification's Snooze too", ringing.snoozeAloneAllowed)
+        compose.onNode(hasText("Touch the phones") and hasClickAction()).assertExists()
+        shows("The other phone is ringing too. Touch the backs of the phones together to stop both.")
+
+        // Snooze still chooses snooze for the tap, but no longer snoozes this phone alone.
+        click("Snooze 8 min")
+        click("Just this phone")
+        assertSame("still ringing", s, ringing.current)
+
+        otherPhoneTaps()
+        assertSnoozed()
+    }
+
+    @Test fun ownAdvertIsntThePartner() {
+        pair()
+        ring()
+        ble.hear(ble.advertised!!)
+        assertFalse(ringing.tapNeeded)
+    }
+
+    @Test fun thePartnerUnheardForTenSecondsLetsStopWorkAgain() {
+        pair()
+        ring()
+        openScreen()
+        partnerRings()
+        pass(RingBeacon.LOST_MS - 1_000)
+        partnerRings() // one advert missed, then heard again
+        pass(RingBeacon.LOST_MS - 1_000)
+        assertFalse(ringing.stopAllowed)
+        pass(2_000)
+        assertTrue(ringing.stopAllowed)
+        shows("STOP")
+    }
+
+    @Test fun withNfcOffTheTapIsntNeeded() {
+        pair()
+        ring()
+        openScreen()
+        radio.support = TapSupport.OFF
+        partnerRings()
+        assertFalse(ringing.tapNeeded)
+        assertTrue(ringing.stopAllowed)
     }
 
     @Test fun lockedSaysToUnlockOne() {

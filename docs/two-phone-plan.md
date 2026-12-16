@@ -1,7 +1,7 @@
 # Two phones, one alarm
 
 Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
-(Android 15) and the OnePlus (Android 13). Steps 1 to 7 done (2026-12-15).
+(Android 15) and the OnePlus (Android 13). Steps 1 to 8 done (2026-12-15 and 16).
 
 ## Why
 
@@ -103,7 +103,7 @@ The other may have a dead battery, be in another building, or its alarm may not 
 happen, so the ring needs a way out.
 
 - **The phones tell each other they're ringing over Bluetooth LE**, without being asked. A ringing phone
-  advertises a short token made from the pair's key and the ring's due time (so others can't follow or fake it),
+  advertises a short token made from the pair's key and the minute (step 8: so others can't follow or fake it),
   and scans for its partner's.
 - **Partner not seen: the normal stop, at once** (walk-to-stop steps, or the Stop button). A ring starts this way,
   since Bluetooth takes a second or two to see the partner; walking the steps takes far longer, so that's no
@@ -248,19 +248,32 @@ happen, so the ring needs a way out.
    - A tap between two phones neither of which rings (both on this button) does nothing: each sees the other's ring
      ID is empty and says "Galaxy isn't ringing.", still armed.
    - The screen disarms only what it armed itself, so a ring that starts meanwhile keeps its arming.
-8. **Bluetooth LE: "my partner is ringing"**, and the fallback when it isn't seen.
+8. ~~**Bluetooth LE: "my partner is ringing"**~~ (done): `RingBeacon` (and `BleRadio`, in `BleModule` so tests can
+   swap it), `RingToken`, `NormalStop`, `TapStop.needed`; the Two phones screen asks for "Nearby devices"; tests in
+   `RingTokenTest`, `TapStopTest`, `PartnerStopTest`. What it settled:
+   - The token isn't made from the ring's due time: a snooze's due time differs by milliseconds between the phones.
+     It's a random nonce for the ring plus an HMAC (pair key) over the nonce and the wall clock's minute; the
+     partner accepts the minute before and after, the phone knows its own by the nonce, and it's advertised again
+     each minute. 15 bytes of manufacturer data under 0xFFFF (Bluetooth's ID for tests and internal use), scanned
+     for with a filter so the scan carries on with the screen off.
+   - Android 12+ only ("Nearby devices", `BLUETOOTH_SCAN` with `neverForLocation`, and `BLUETOOTH_ADVERTISE`).
+     Android 10–11 would need the location permission to scan; they go without, as if the partner were never
+     seen. No `connectedDevice` foreground-service type: `AlarmService` already runs in the foreground, and scanning
+     and advertising need no type of their own.
+   - A ring starts beaconing once it's ready, paired, from `TapStop`. Heard: only a tap stops it (`NormalStop` is
+     the steps unless `TapStop.needed`), STOP reads "Touch the phones", and Snooze still chooses snooze for the tap
+     but "Just this phone" and the notification's Snooze are off (`Ringing.snoozeAloneAllowed`). Unheard for 10 s:
+     back to the normal stop.
+   - A phone whose NFC is off doesn't need the tap even when the partner is heard: it couldn't be tapped.
+   - The main screen listens while in front and, while the partner is heard, arms by itself with no time limit
+     ("Galaxy's alarm is ringing…"); it disarms 10 s after it last heard it. The button stays, for a partner it
+     can't hear.
 9. **"Not synced: tap phones to update"**, and the hash compare on every tap.
 10. **The log lines and the two-phone checklist.**
 
-## Open questions
-
-- **Bluetooth permissions** (`BLUETOOTH_SCAN` and `BLUETOOTH_ADVERTISE` on Android 12+, fine location for scanning on
-  Android 10–11) and whether `AlarmService` needs the `connectedDevice` foreground-service type to scan and
-  advertise while ringing: worked out in step 8.
-
 ## Status
 
-Steps 1 to 7 done; step 8 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
+Steps 1 to 8 done; step 9 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
 this plan is done.
 
 Not yet tried on the two phones (the S21 and the OnePlus):
@@ -273,5 +286,8 @@ Not yet tried on the two phones (the S21 and the OnePlus):
   and "Just this phone".
 - Step 7 isn't on the phones yet: "Stop Galaxy's alarm" on the one not ringing (each as reader and as card), the
   other phone not ringing, and that Google Wallet still pays once it has given up or been cancelled.
+- Step 8 isn't on the phones yet: "Nearby devices" asked for on both; both ringing, each hearing the other
+  (`neverForLocation` filters out some beacons: check ours gets through), STOP off until the tap; one phone turned off
+  mid-ring (STOP back after about 10 s); the screen off; the main screen arming by itself.
 - Step 4 isn't on the phones yet. Their pairing is from step 3's build and has no synced alarm, so they must pair
   again before shuffle picks the same on both.

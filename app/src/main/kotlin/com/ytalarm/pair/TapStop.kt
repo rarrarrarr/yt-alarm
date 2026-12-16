@@ -47,6 +47,7 @@ class TapStop @Inject constructor(
     private val pairs: PairStore,
     private val walk: WalkToStop,
     private val appWork: AppWork,
+    private val beacon: RingBeacon,
 ) : StopCondition {
     private var job: Job? = null
     private var listening: Job? = null
@@ -72,6 +73,12 @@ class TapStop @Inject constructor(
     override val met get() = due == Action.STOP
 
     /**
+     * Whether only a tap stops or snoozes this ring: the partner is seen ringing too (RingBeacon), and this phone can
+     * tap (NFC on). Seen or not, a tap always works; not seen, so does the normal way (NormalStop).
+     */
+    val needed get() = _state.value != TapStopState.OFF && taps.support == TapSupport.READY && beacon.partnerRinging.value
+
+    /**
      * Arms the phone for the ring with ID [ringId] and settings [s], if it's paired and has NFC. [onChange] is called
      * when it's armed and when a tap comes.
      */
@@ -85,6 +92,7 @@ class TapStop @Inject constructor(
             this@TapStop.ringId = ringId
             // At once, on this thread, up to the arming (Main.immediate).
             listening = scope.launch { listen(pairing, ringId, onChange) }
+            beacon.ring(pairing.phone.key, onChange)
         }
     }
 
@@ -124,6 +132,7 @@ class TapStop @Inject constructor(
         job = null
         listening?.cancel()
         listening = null
+        beacon.endRing()
         if (_state.value != TapStopState.OFF) taps.disarm()
         _state.value = TapStopState.OFF
         _action.value = Action.STOP
@@ -132,10 +141,21 @@ class TapStop @Inject constructor(
     }
 }
 
-/** A tap is a way to stop. */
+/**
+ * The normal way to stop: the walk-to-stop steps walked (met at once with walk to stop off), unless the paired phone is
+ * seen ringing too, when only a tap stops both (TapStop.needed).
+ */
+class NormalStop @Inject constructor(private val walk: WalkToStop, private val tapStop: TapStop) : StopCondition {
+    override val met get() = walk.stepsLeft == 0 && !tapStop.needed
+}
+
+/** The ways to stop a ring (StopCondition). */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class TapStopModule {
+    @Binds @IntoSet
+    abstract fun normal(normal: NormalStop): StopCondition
+
     @Binds @IntoSet
     abstract fun tap(tap: TapStop): StopCondition
 }

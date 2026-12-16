@@ -97,7 +97,7 @@ fun RingScreen(
             EndedByTap(it, onClose)
             return@Column
         }
-        TapLine(s.tap, s.tapAction, s.snoozeMinutes, onUnlock)
+        TapLine(s.tap, s.tapAction, s.snoozeMinutes, ring.tapNeeded, onUnlock)
         // Snooze chosen for the tap: the button now snoozes this phone alone.
         val snoozeChosen = s.tapAction == Action.SNOOZE && (s.tap == TapHint.TAP || s.tap == TapHint.UNLOCK)
         Row(
@@ -105,17 +105,21 @@ fun RingScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RingButton(
-                if (snoozeChosen) "Just this phone" else "Snooze ${s.snoozeMinutes} min", filled = false, enabled = snoozeAllowed, onClick = onSnooze,
+                if (snoozeChosen) "Just this phone" else "Snooze ${s.snoozeMinutes} min", filled = false,
+                enabled = snoozeAllowed && !(snoozeChosen && ring.tapNeeded), onClick = onSnooze,
                 fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
             )
+            // The other phone rings too: only a tap stops both (the line above says how).
+            val stop = left == 0 && !ring.tapNeeded
             RingButton(
-                when (left) {
-                    0 -> "STOP"
-                    1 -> "Walk 1 more step"
+                when {
+                    ring.tapNeeded -> "Touch the phones"
+                    left == 0 -> "STOP"
+                    left == 1 -> "Walk 1 more step"
                     else -> "Walk $left more steps"
                 },
-                filled = true, enabled = left == 0, onClick = onStop,
-                fontSize = if (left == 0) 28.sp else 20.sp, fontWeight = FontWeight.Bold,
+                filled = true, enabled = stop, onClick = onStop,
+                fontSize = if (stop) 28.sp else 20.sp, fontWeight = FontWeight.Bold,
                 letterSpacing = 0.05.em, modifier = Modifier.weight(1f),
             )
         }
@@ -124,17 +128,20 @@ fun RingScreen(
 
 /**
  * What the ring screen says about tapping the paired phone, above the buttons; nothing when not paired. [action] is
- * what a tap does, [minutes] the snooze length.
+ * what a tap does, [minutes] the snooze length; [needed]: the other phone rings too, so only a tap will do.
  */
 @Composable
-private fun TapLine(hint: TapHint, action: Action, minutes: Int, onUnlock: () -> Unit) {
+private fun TapLine(hint: TapHint, action: Action, minutes: Int, needed: Boolean, onUnlock: () -> Unit) {
     val snooze = action == Action.SNOOZE
+    val too = if (needed) "The other phone is ringing too. " else ""
     val text = when (hint) {
         TapHint.NONE -> return
-        TapHint.TAP ->
-            if (snooze) "Touch the backs of the phones together to snooze both for $minutes min."
-            else "Or touch the backs of the phones together to stop both."
-        TapHint.UNLOCK -> "To ${if (snooze) "snooze" else "stop"} both by touching the phones, unlock one of them."
+        TapHint.TAP -> too + when {
+            snooze -> "Touch the backs of the phones together to snooze both for $minutes min."
+            needed -> "Touch the backs of the phones together to stop both."
+            else -> "Or touch the backs of the phones together to stop both."
+        }
+        TapHint.UNLOCK -> too + "To ${if (snooze) "snooze" else "stop"} both by touching the phones, unlock one of them."
         TapHint.WALK -> "Phones touched. The alarm ${if (snooze) "snoozes" else "stops"} once you've walked the steps."
     }
     Row(

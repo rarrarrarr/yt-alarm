@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.ytalarm.pair.BleRadio
+import com.ytalarm.pair.BleSupport
 import com.ytalarm.pair.Mode
 import com.ytalarm.pair.TapSupport
 import com.ytalarm.pair.Taps
@@ -66,6 +70,8 @@ fun PairScreen(onBack: () -> Unit, vm: PairViewModel = hiltViewModel()) {
         onPauseOrDispose {}
     }
     var confirming by rememberSaveable { mutableStateOf(false) }
+    // "Nearby devices": read again however it was answered.
+    val nearby = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.refresh() }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing),
@@ -104,6 +110,25 @@ fun PairScreen(onBack: () -> Unit, vm: PairViewModel = hiltViewModel()) {
                 }
             }
             s.message?.let { Text(it.text, color = if (it.error) Palette.Error else Palette.Ok, fontSize = 15.sp) }
+            // Hearing the partner ring: then only touching the phones stops both (pair.RingBeacon).
+            val partner = s.pairedWith
+            if (partner != null && s.armed == Mode.NONE) {
+                when (s.ble) {
+                    BleSupport.NEEDS_PERMISSION -> {
+                        Text(
+                            "Allow Nearby devices, so this phone hears when $partner rings too. Then only touching " +
+                                "the phones stops them, so neither can be turned off from bed.",
+                            color = Palette.TextDim, fontSize = 14.sp,
+                        )
+                        Pill("Allow", filled = false, onClick = { nearby.launch(BleRadio.PERMISSIONS) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    BleSupport.OFF -> Text(
+                        "Bluetooth is off, so this phone can't hear when $partner rings: STOP works on its own.",
+                        color = Palette.TextDim, fontSize = 14.sp,
+                    )
+                    BleSupport.NONE, BleSupport.READY -> {}
+                }
+            }
             s.saving?.let { (saved, all) ->
                 Text(
                     if (saved == all) "Its videos are saved." else "Saving its videos: $saved of $all.",

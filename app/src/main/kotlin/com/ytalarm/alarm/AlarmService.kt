@@ -114,7 +114,7 @@ class AlarmService : Service(), RingControl {
             return sticky()
         }
         if (intent.action == RingNotifications.ACTION_SNOOZE) {
-            if (ringing.current !== this || ringing.snoozeAllowed) ringing.snooze()
+            if (ringing.current !== this || ringing.snoozeAloneAllowed) ringing.snooze()
             return sticky()
         }
         // Every startForegroundService must be answered with startForeground, even when already ringing.

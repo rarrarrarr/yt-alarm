@@ -13,17 +13,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ytalarm.ui.Palette
 import com.ytalarm.ui.Pill
 
 /**
  * On the main screen of a paired phone: "Stop Galaxy's alarm", which waits for the phones to touch, then says how it
- * went (PartnerStopViewModel). Nothing when not paired.
+ * went (PartnerStopViewModel); it waits by itself while Galaxy is heard ringing. Nothing when not paired.
  */
 @Composable
 fun PartnerStop(modifier: Modifier = Modifier, vm: PartnerStopViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
+    // Listens for the partner ringing while the screen is in front.
+    LifecycleResumeEffect(vm) {
+        vm.resumed()
+        onPauseOrDispose { vm.paused() }
+    }
     val name = s.partner ?: return
     val view = LocalView.current
     DisposableEffect(s.keepScreenOn) {
@@ -33,7 +39,8 @@ fun PartnerStop(modifier: Modifier = Modifier, vm: PartnerStopViewModel = hiltVi
     Column(modifier) {
         if (s.armed) {
             Text(
-                "Touch the backs of the phones together to stop $name's alarm.",
+                if (s.partnerRinging) "$name's alarm is ringing. Touch the backs of the phones together to stop it."
+                else "Touch the backs of the phones together to stop $name's alarm.",
                 Modifier.fillMaxWidth(), fontSize = 15.sp, textAlign = TextAlign.Center,
             )
             Pill("Cancel", filled = false, onClick = vm::cancel, Modifier.fillMaxWidth().padding(top = 8.dp), height = 48.dp)

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import com.ytalarm.AppWork
 import com.ytalarm.pair.Action
 import com.ytalarm.pair.TapProtocol
+import com.ytalarm.pair.TapStop
 import com.ytalarm.settings.AlarmSettings
 
 /** What a ringing alarm offers the rest of the app: AlarmService, while it rings. */
@@ -41,7 +42,8 @@ interface RingControl {
 /**
  * What the ring screen shows. Not ringing: no steps, Snooze works, no message. [ready]: see [RingControl.ready];
  * true when nothing is ringing, as there's nothing to wait for. [tapEnded]: the ring just ended with a tap (stopped or
- * snoozed), and the screen stays up for the repeat window (Ringing.tapWindow); null otherwise.
+ * snoozed), and the screen stays up for the repeat window (Ringing.tapWindow); null otherwise. [tapNeeded]: the paired
+ * phone rings too, so only a tap stops or snoozes (TapStop.needed).
  */
 data class RingState(
     val stepsLeft: Int = 0,
@@ -49,6 +51,7 @@ data class RingState(
     val videoNotPlaying: Boolean = false,
     val ready: Boolean = true,
     val tapEnded: Action? = null,
+    val tapNeeded: Boolean = false,
 )
 
 /**
@@ -68,6 +71,7 @@ class Ringing @Inject constructor(
     private val scheduler: AlarmScheduler,
     private val appWork: AppWork,
     private val stopConditions: Set<@JvmSuppressWildcards StopCondition>,
+    private val tapStop: TapStop,
 ) {
     private val handler = Handler(Looper.getMainLooper())
 
@@ -143,6 +147,15 @@ class Ringing @Inject constructor(
 
     /** Whether Snooze works yet: once the ring is ready, unless "Snooze needs walking too" is on and steps are left. */
     val snoozeAllowed get() = current?.let { it.ready && (!walk.snoozeNeedsSteps || stepsLeft == 0) } ?: true
+
+    /** Whether only a tap stops or snoozes the ring: the paired phone rings too (TapStop.needed). */
+    val tapNeeded get() = current != null && tapStop.needed
+
+    /**
+     * Whether Snooze may snooze this phone alone (the notification's button, "Just this phone"): as [snoozeAllowed],
+     * but not while [tapNeeded]. The ring screen's Snooze still chooses snooze for the tap then.
+     */
+    val snoozeAloneAllowed get() = snoozeAllowed && !tapNeeded
 
     /** STOP: ends the alarm however it is ringing, the fallback banner included. [how]: for the log. */
     fun stop(how: String = STOP) {
@@ -259,7 +272,7 @@ class Ringing @Inject constructor(
     }
 
     fun publish() {
-        mutableState.value = current?.let { RingState(stepsLeft, snoozeAllowed, videoNotPlaying, it.ready) }
+        mutableState.value = current?.let { RingState(stepsLeft, snoozeAllowed, videoNotPlaying, it.ready, tapNeeded = tapNeeded) }
             ?: RingState(tapEnded = tapEnded)
     }
 }

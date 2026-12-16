@@ -93,7 +93,7 @@ class RingViewModel @Inject constructor(
     /**
      * Snooze. False, doing nothing, while it needs steps walked first (as [stop]). Armed to tap the paired phone, the
      * first press only chooses snooze for the tap, so both phones snooze; the second ("Just this phone") snoozes this
-     * one alone, for when the other isn't there.
+     * one alone, for when the other isn't there; not while the other is seen ringing too (Ringing.tapNeeded).
      */
     fun snooze(): Boolean {
         if (!ringing.snoozeAllowed) return false
@@ -101,6 +101,7 @@ class RingViewModel @Inject constructor(
             tapStop.choose(Action.SNOOZE)
             return true
         }
+        if (!ringing.snoozeAloneAllowed) return false
         ringing.snooze()
         return true
     }

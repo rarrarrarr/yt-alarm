@@ -7,9 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.ytalarm.IoDispatcher
 import com.ytalarm.pair.AlarmCopy
 import com.ytalarm.pair.Armed
+import com.ytalarm.pair.BleSupport
 import com.ytalarm.pair.Mode
 import com.ytalarm.pair.PairStore
 import com.ytalarm.pair.PairingKeys
+import com.ytalarm.pair.RingBeacon
 import com.ytalarm.pair.SharedAlarm
 import com.ytalarm.pair.TapOutcome
 import com.ytalarm.pair.TapSupport
@@ -42,6 +44,8 @@ data class PairState(
     val message: PairMessage?,
     /** After getting an alarm: how many of the videos it brought are saved, and of how many. */
     val saving: Pair<Int, Int>?,
+    /** Whether the phone can hear its partner ringing over Bluetooth (RingBeacon). */
+    val ble: BleSupport = BleSupport.NONE,
 )
 
 /**
@@ -59,6 +63,7 @@ class PairViewModel @Inject constructor(
     private val taps: Taps,
     private val pairs: PairStore,
     private val copy: AlarmCopy,
+    private val beacon: RingBeacon,
 ) : ScreenViewModel<PairState>(app, io, settings, library, downloads) {
     private val armed = MutableStateFlow(Mode.NONE)
     private val message = MutableStateFlow<PairMessage?>(null)
@@ -86,7 +91,7 @@ class PairViewModel @Inject constructor(
             val saved = library.savedIds().toSet()
             ids.count { it in saved } to ids.size
         }
-        return PairState(taps.support, pairs.get()?.phone?.name, armed.value, message.value, saving)
+        return PairState(taps.support, pairs.get()?.phone?.name, armed.value, message.value, saving, beacon.support)
     }
 
     /** The alarm "Send my alarm" is sending, kept as the pair's synced alarm once it's across. */
