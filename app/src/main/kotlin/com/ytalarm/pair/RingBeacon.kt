@@ -98,7 +98,7 @@ internal object RingToken {
 }
 
 /**
- * Paired phones telling each other they ring, over Bluetooth LE (docs/two-phone-plan.md, step 8). While this phone
+ * Paired phones telling each other they ring, over Bluetooth LE (docs/decisions.md). While this phone
  * rings ([ring]) it advertises its token and scans for its partner's; while the main screen is up ([watch]) it only
  * scans. [partnerRinging] is true from the first token heard until none has been for [LOST_MS]: tokens do go missing,
  * and one missed mustn't flip the ring's rules back and forth. Main thread only. Making it reads nothing.

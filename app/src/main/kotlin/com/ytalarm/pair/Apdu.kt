@@ -8,8 +8,8 @@ import java.io.ByteArrayOutputStream
  */
 internal object Apdu {
     /**
-     * The app's ID, which a reader selects first: F0 (proprietary) + "YTALARMP". Not the test app's
-     * (experiments/nfc-test, "YTALARM"), so both can be installed on one phone without Android asking which answers.
+     * The app's ID, which a reader selects first: F0 (proprietary) + "YTALARMP". Not the one the throwaway
+     * NFC test app used ("YTALARM"), so both could be installed on one phone without Android asking which answers.
      */
     val AID: ByteArray = byteArrayOf(0xF0.toByte()) + "YTALARMP".encodeToByteArray()
 

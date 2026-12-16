@@ -369,6 +369,21 @@ class TapStopTest {
         assertEquals(SyncStatus.THEIRS_CHANGED, runBlocking { sync.status() })
     }
 
+    @Test fun eachTapIsLoggedWithBothRings() {
+        pair()
+        val s = ring()
+        openScreen()
+        otherPhoneTaps()
+        awaitAppWork()
+        val tap = runBlocking { log.recent() }.single { it.kind == LogKind.TAP }
+        assertEquals("under this phone's ring", s.ringId, tap.ring)
+        assertEquals("tapped", tap.detail["result"])
+        assertEquals("card", tap.detail["role"])
+        assertEquals("their-ring", tap.detail["theirRing"])
+        assertEquals("stop", tap.detail["action"])
+        assertTrue(tap.detail["ms"] is Long)
+    }
+
     @Test fun lockedSaysToUnlockOne() {
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
         pair()

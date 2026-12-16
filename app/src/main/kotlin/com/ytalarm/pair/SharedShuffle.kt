@@ -11,7 +11,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Shuffle on paired phones (docs/two-phone-plan.md): both must wake to the same video, so the pick depends only on
+ * Shuffle on paired phones (docs/decisions.md): both must wake to the same video, so the pick depends only on
  * what the two share: the shuffle list as last synced, in its order, the pair's key, and the ring's date.
  *
  * The rings are numbered: the nth ringing day (of the synced days) since a fixed Monday. They go in rounds of one ring

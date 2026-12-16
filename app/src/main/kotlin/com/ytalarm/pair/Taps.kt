@@ -38,7 +38,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The phone's side of tapping phones together (docs/two-phone-plan.md): what it's armed for, the card that answers
+ * The phone's side of tapping phones together (docs/decisions.md): what it's armed for, the card that answers
  * other phones (through [TapCardService], whether or not a screen is up), and the reader, which needs a screen in
  * front ([attach]).
  *
@@ -51,6 +51,7 @@ class Taps @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val radio: NfcRadio,
     @IoDispatcher io: CoroutineDispatcher,
+    private val logger: TapLogger = TapLogger {},
 ) {
     /** One NFC call at a time, off the main thread, so a stall doesn't freeze the screen. Tests run it in place. */
     private val nfc = if (io === Dispatchers.Unconfined) io else io.limitedParallelism(1)
@@ -74,7 +75,11 @@ class Taps @Inject constructor(
 
     fun arm(armed: Armed) {
         _armed.value = armed
+        lastRing = (armed as? Armed.Tap)?.ringId
     }
+
+    /** The ring of the last arming, for the log: a card's repeat comes once the phone is disarmed. */
+    @Volatile private var lastRing: String? = null
 
     fun disarm() {
         _armed.value = null
@@ -82,7 +87,10 @@ class Taps @Inject constructor(
 
     // The card, on the main thread (where Android calls TapCardService).
 
-    private val card = TapCard({ _armed.value }, ::emit, SystemClock::elapsedRealtime)
+    private val card = TapCard({ _armed.value }, ::cardEnded, SystemClock::elapsedRealtime)
+
+    /** When the card's exchange began: its SELECT. */
+    private var cardStartedAt = 0L
 
     /**
      * Until when (elapsedRealtime) a card exchange may still be going. Changing NFC settings mid-exchange cuts the link
@@ -93,6 +101,7 @@ class Taps @Inject constructor(
 
     internal fun cardCommand(command: ByteArray): ByteArray {
         cardBusyUntil = SystemClock.elapsedRealtime() + CARD_BUSY_MS
+        if (Apdu.ins(command) == Apdu.INS_SELECT) cardStartedAt = SystemClock.elapsedRealtime()
         return card.process(command)
     }
 
@@ -110,7 +119,10 @@ class Taps @Inject constructor(
         val a = _armed.value ?: return
         readerBusy = true
         try {
-            emit(TapReader.exchange(a, link))
+            val start = SystemClock.elapsedRealtime()
+            val outcome = TapReader.exchange(a, link)
+            emit(outcome)
+            logger.log(TapEvent(outcome, reader = true, SystemClock.elapsedRealtime() - start, (a as? Armed.Tap)?.ringId))
         } finally {
             readerBusy = false
         }
@@ -118,6 +130,12 @@ class Taps @Inject constructor(
 
     private fun emit(outcome: TapOutcome) {
         _outcomes.tryEmit(outcome)
+    }
+
+    private fun cardEnded(outcome: TapOutcome) {
+        emit(outcome)
+        val ring = (_armed.value as? Armed.Tap)?.ringId ?: lastRing
+        logger.log(TapEvent(outcome, reader = false, SystemClock.elapsedRealtime() - cardStartedAt, ring))
     }
 
     // The screen in front.

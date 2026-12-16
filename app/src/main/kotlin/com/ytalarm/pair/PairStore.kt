@@ -26,7 +26,7 @@ data class Pairing(val phone: PairedPhone, val synced: SharedAlarm?, val theirHa
 
 /**
  * The phone this one is paired with, and the alarm they share. An interface so the key can move to the Android
- * Keystore later (docs/two-phone-plan.md says when) without its callers changing.
+ * Keystore later (docs/decisions.md says when) without its callers changing.
  */
 interface PairStore {
     /** Goes up with each change, so screens know to read again. */

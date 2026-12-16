@@ -9,7 +9,7 @@ import java.time.DayOfWeek
 data class SharedVideo(val id: String, val startSeconds: Int?)
 
 /**
- * What "Send my alarm" copies to the other phone (docs/two-phone-plan.md): the alarm's time, days and on/off, the
+ * What "Send my alarm" copies to the other phone (docs/decisions.md): the alarm's time, days and on/off, the
  * wake-up video, shuffle and its list, snooze length, and walk to stop. Volume, raise-volume, vibrate, quality,
  * Wi-Fi only and save videos stay each phone's own.
  *

@@ -34,7 +34,7 @@ enum class TapStopState {
 }
 
 /**
- * Tapping the paired phone, as a way to stop or snooze a ring (docs/two-phone-plan.md). From the moment a ring is
+ * Tapping the paired phone, as a way to stop or snooze a ring (docs/decisions.md). From the moment a ring is
  * ready on a paired phone until it ends, the phone is armed to tap (Taps): its card answers the other phone whether or
  * not the ring screen is up, and the ring screen reads while it's in front. A tap stops both phones, or snoozes both
  * if either chose snooze ([choose]; Action.resolve). It acts even with steps left to walk; with "Tapping phones needs

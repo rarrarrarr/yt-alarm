@@ -183,6 +183,26 @@ class TapsTest {
         assertArrayEquals(byteArrayOf(TapProtocol.VERSION.toByte(), Mode.NONE.code.toByte()), Apdu.body(taps.cardCommand(Apdu.SELECT)))
     }
 
+    @Test fun eachExchangeIsLoggedOnBothPhones() {
+        val logged = mutableListOf<TapEvent>()
+        val reader = Taps(app, radio, Dispatchers.Unconfined) { logged += it }
+        val card = Taps(app, FakeRadio(), Dispatchers.Unconfined) { logged += it }
+        val pair = PairedPhone("Pixel", ByteArray(PairCrypto.KEY) { 3 })
+        reader.arm(Armed.Tap(pair, Action.STOP, "mine", ByteArray(0)))
+        card.arm(Armed.Tap(pair, Action.STOP, "theirs", ByteArray(0)))
+        main.launch { reader.drive(host, false) }
+        pass(0)
+        radio.onCard!!(CardLink(card::cardCommand))
+        card.cardDeactivated()
+
+        val (asCard, asReader) = logged.partition { !it.reader }
+        assertTrue(asCard.single().outcome is TapOutcome.Tapped)
+        assertEquals("theirs", asCard.single().ring)
+        assertTrue(asReader.single().outcome is TapOutcome.Tapped)
+        assertEquals("mine", asReader.single().ring)
+        assertEquals("theirs", (asReader.single().outcome as TapOutcome.Tapped).theirRingId)
+    }
+
     @Test fun anAttachedScreenDrivesOnlyWhileArmedAndResumed() {
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         taps.attach(screen.get())

@@ -52,6 +52,25 @@ class LogTextTest {
         )
     }
 
+    @Test fun touchingThePairedPhone() {
+        assertEquals("Stopped by touching the paired phone after 1 min", say(LogKind.STOPPED, "how" to "tap", "rangMs" to 60_000L))
+        assertEquals("Snoozed by touching the paired phone after 1 min", say(LogKind.STOPPED, "how" to "tap snooze", "rangMs" to 60_000L))
+        assertEquals(
+            "Phones touched: stop both (as card, 84 ms) (their ring 01234567)",
+            say(LogKind.TAP, "role" to "card", "ms" to 84L, "result" to "tapped", "action" to "stop", "theirRing" to "0123456789"),
+        )
+        assertEquals(
+            "Phones touched: snooze both, answered again (as reader, 40 ms)",
+            say(LogKind.TAP, "role" to "reader", "ms" to 40L, "result" to "tapped", "action" to "snooze", "repeat" to true),
+        )
+        assertEquals("Phones touched: lost touch at hello (as reader, 190 ms)", say(LogKind.TAP, "role" to "reader", "ms" to 190L, "result" to "link lost", "step" to "hello"))
+        assertEquals(
+            "Phones touched: this one was set to send, the other to send (as card, 30 ms)",
+            say(LogKind.TAP, "role" to "card", "ms" to 30L, "result" to "mismatch", "ours" to "send", "theirs" to "send"),
+        )
+        assertEquals("Phones paired: got the other's alarm (as reader, 120 ms)", say(LogKind.TAP, "role" to "reader", "ms" to 120L, "result" to "paired", "got" to true))
+    }
+
     @Test fun stopped() {
         assertEquals("Stopped with STOP after 17 s", say(LogKind.STOPPED, "how" to "stop", "rangMs" to 17_045L))
         assertEquals("Snoozed after 2 min", say(LogKind.STOPPED, "how" to "snooze", "rangMs" to 120_000L))

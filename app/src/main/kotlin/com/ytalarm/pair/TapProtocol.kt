@@ -1,7 +1,7 @@
 package com.ytalarm.pair
 
 /**
- * What two phones say when touched (docs/two-phone-plan.md). One reads ([TapReader]), the other answers as a
+ * What two phones say when touched (docs/decisions.md). One reads ([TapReader]), the other answers as a
  * contactless card ([TapCard]); neither knows which it will be, so both are armed the same way and either side can
  * run.
  *
@@ -31,7 +31,7 @@ object TapProtocol {
     /** Raised whenever a message changes. Phones with different versions say so, instead of failing oddly. */
     const val VERSION = 2
 
-    /** How long a card answers the phone it just confirmed with again (docs/two-phone-plan.md). */
+    /** How long a card answers the phone it just confirmed with again (docs/decisions.md). */
     const val REPEAT_MS = 10_000L
 
     /** The largest alarm "Send my alarm" sends: the settings are a few KB at most. */

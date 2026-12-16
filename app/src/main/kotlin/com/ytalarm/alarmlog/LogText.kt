@@ -94,6 +94,7 @@ object LogText {
             ).joinToString(": ") + (s("where")?.let { " (at $it)" } ?: "")
             LogKind.EXIT -> exit(d, zone)
             LogKind.WARN -> warn(d)
+            LogKind.TAP -> tap(d)
         }.ifEmpty { fallback(e) }
     }
 
@@ -142,6 +143,8 @@ object LogText {
             "snooze" -> "Snoozed"
             "notification" -> "Stopped from the notification"
             "service ended" -> "Stopped: the alarm's service ended"
+            "tap" -> "Stopped by touching the paired phone"
+            "tap snooze" -> "Snoozed by touching the paired phone"
             else -> "Stopped (${d["how"]})"
         }
         val rang = (d["rangMs"] as? Number)?.let { " after ${duration(it.toLong())}" }.orEmpty()
@@ -151,6 +154,33 @@ object LogText {
             else -> ""
         }
         return how + rang + walked
+    }
+
+    /**
+     * A touch with another phone (pair.AlarmTapLogger): how it ended, then which side this phone was and how long it
+     * took, and the other phone's ring, so its log's lines can be found.
+     */
+    private fun tap(d: Map<String, Any>): String {
+        val result = when (d["result"]) {
+            "tapped" -> (if (d["action"] == "snooze") "Phones touched: snooze both" else "Phones touched: stop both") +
+                (if (d["repeat"] == true) ", answered again" else "")
+            "paired" -> if (d["got"] == true) "Phones paired: got the other's alarm" else "Phones paired: sent this alarm"
+            "not ready" -> "Phones touched: the other wasn't ready"
+            "not our app" -> "Touched something that isn't YT Alarm"
+            "mismatch" -> "Phones touched: this one was set to ${d["ours"]}, the other to ${d["theirs"]}"
+            "other version" -> "Phones touched: the other has another version (${d["theirs"]})"
+            "not paired" -> "Phones touched: the other is paired with another phone"
+            "bad proof" -> "Phones touched: a proof didn't check out"
+            "link lost" -> "Phones touched: lost touch at ${d["step"]}"
+            "malformed" -> "Phones touched: a message didn't make sense"
+            else -> return ""
+        }
+        val how = listOfNotNull(
+            (d["role"] as? String)?.let { "as $it" },
+            (d["ms"] as? Number)?.let { "${it.toLong()} ms" },
+        ).joinToString(", ")
+        val theirs = (d["theirRing"] as? String)?.let { " (their ring ${it.take(RING_CHARS)})" }.orEmpty()
+        return result + (if (how.isEmpty()) "" else " ($how)") + theirs
     }
 
     private fun ytDlp(d: Map<String, Any>): String {

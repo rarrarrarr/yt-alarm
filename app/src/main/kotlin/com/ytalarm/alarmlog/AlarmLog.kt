@@ -17,7 +17,7 @@ import com.ytalarm.AppIo
 import com.ytalarm.WallClock
 
 /** What a log line is about. Stored by name: rename one and the lines already written read as unknown. */
-enum class LogKind { SET, FIRED, LATE, RESUMED, DROPPED, BANNER, RANG, TONE, SOUND, VOLUME, STOPPED, BOOT, YTDLP, CRASH, EXIT, WARN }
+enum class LogKind { SET, FIRED, LATE, RESUMED, DROPPED, BANNER, RANG, TONE, SOUND, VOLUME, STOPPED, BOOT, YTDLP, CRASH, EXIT, WARN, TAP }
 
 /**
  * One line of the log. [ring] ties the lines about one alarm together (docs/alarm-log-plan.md, "The ring ID").

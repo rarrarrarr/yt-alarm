@@ -42,7 +42,7 @@ data class PartnerStopState(
 )
 
 /**
- * Stopping the paired phone's alarm from this one, which isn't ringing (docs/two-phone-plan.md, step 7). The phone is
+ * Stopping the paired phone's alarm from this one, which isn't ringing (docs/decisions.md). The phone is
  * armed to tap only when asked, and for [ARM_MS] at most: while an app has reader mode on, the phone can't pay by tap.
  * The other phone does what the tap says (its own TapStop): stop, or snooze if it chose that.
  *

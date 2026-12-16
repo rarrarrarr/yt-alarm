@@ -23,7 +23,7 @@ enum class SyncStatus {
 }
 
 /**
- * Keeping the two alarms the same (docs/two-phone-plan.md, step 9). With no network, a phone learns of the other's
+ * Keeping the two alarms the same (docs/decisions.md). With no network, a phone learns of the other's
  * changes only from a tap: each tap carries each phone's [localHash], and the other's is kept with the pairing
  * ([heard]). Updating is pairing again, on the Two phones screen: sending or getting the alarm replaces the synced
  * one on both, and forgets the hash heard.

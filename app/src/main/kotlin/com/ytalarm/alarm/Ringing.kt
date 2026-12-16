@@ -117,7 +117,7 @@ class Ringing @Inject constructor(
     /**
      * Whether the ring ended with a tap less than TapProtocol.REPEAT_MS ago. The ring screen stays up meanwhile
      * (saying so), keeping the screen on: the other phone may have missed this one's last answer and touch again,
-     * and an Android 13 card stops answering once its screen goes off (docs/two-phone-plan.md).
+     * and an Android 13 card stops answering once its screen goes off (docs/decisions.md).
      */
     val tapWindow get() = tapEnded != null
 
