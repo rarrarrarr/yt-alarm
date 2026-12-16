@@ -1,0 +1,176 @@
+# Two phones, one alarm
+
+Plan written 2026-12-15, after a day of tests with a throwaway NFC app (`experiments/nfc-test`) on the S21
+(Android 15) and the OnePlus (Android 13). Not started.
+
+## Why
+
+The long-term idea (see the project notes): several phones ring the same alarm, and stopping it takes them
+together, so the alarm can't be silenced from bed. The first version is two phones, paired by touching them,
+working with no network at all. A web backend that manages a group of more than two phones comes later and
+should be able to reuse the pairing and the stop.
+
+## What the tests found
+
+These shape the decisions below; the numbers come from `experiments/nfc-test` (its `pull-logs.sh` pulls the logs).
+
+- **Phone to phone NFC works with Host Card Emulation plus reader mode.** One phone reads while the other answers
+  as a contactless card. Neither phone knows which role it has, so each switches reader mode on and off for random
+  stretches (100–300 ms) and they drift out of step. Once in contact, a clean tap confirms in 0.04–0.15 s; the
+  whole challenge-and-answer exchange takes 40–150 ms.
+- **Android's own polling never works** for this: it finds the other phone, but by the time the tag reaches the app
+  the link is gone (lost after 0–2 ms, every time). Only reader mode, which hands the tag straight to the app.
+- **A locked phone can't read.** With the lock screen up, even hidden behind a screen shown over it (as the ring
+  screen is), the phone only answers as a card. Two locked phones can't stop each other. There's no way around it
+  for an ordinary app (the only lock-screen reading API, `addNfcUnlockHandler`, is a system API).
+- **Screen off:** the S21 (Android 15) answered as a card with its screen off (`requireDeviceScreenOn="false"`).
+  Android 13 phones don't: their card answers only with the screen on.
+- **Switching reader mode costs 10–30 ms a call, but sometimes stalls for 1–2 s**, on both phones, mostly when the
+  phone's own polling had grabbed the other phone. On the main thread that freezes the screen.
+- **Turning polling off while a card** (`setDiscoveryTechnology`, Android 15) removes the stalls. As first written
+  it cut the link before the last answer went out (turning polling back on at once); with the fix (wait for the
+  link to end before changing NFC settings), 10 taps of 10 confirmed on both phones, with no stall (longest call
+  48 ms) and no lost answer. Without it, in the same session: 3 of 4, with 1.0–1.3 s stalls in 3.
+- **The card confirms one step before the reader**, so a link lost at that moment leaves the reader unconfirmed:
+  one phone stopped, the other still ringing. Seen five times in one round. The fix, the card answering the same
+  reader again for 10 s after it confirms, recovered it in a later round: the reader came back 4 s later and
+  confirmed.
+- **A reader's link still drops sometimes before the card has heard anything** (about 190 ms in): the card can't
+  know a reader is connecting, so it switches to reader mode itself. It costs a retry, about a second.
+
+## Decisions
+
+### Pairing and copying the alarm (one tap)
+
+- **Pairing is a tap.** "Send my alarm" on one phone, "Get an alarm" on the other, both unlocked, then touch them.
+  Explicit roles, because copying replaces the receiving phone's alarm; the receiving phone asks first.
+- **The same tap pairs the phones.** Each makes an EC key pair; they swap public keys and each derives the same
+  secret (ECDH, built into Android at every version the app supports). That secret is the pair's key: every later
+  tap proves itself with it. Only a phone you've physically touched can ever stop your alarm.
+- **What's copied:** the alarm's time and days, the wake-up video, shuffle and its list, snooze length, and the
+  walk-to-stop settings. Kept per phone: volume, raise-volume, vibrate, quality, Wi-Fi only, save videos. A few KB
+  at most, sent as several messages (one holds about 250 bytes); it should still take well under a second.
+- **Videos aren't sent over NFC** (tens of MB). The receiving phone downloads each by ID, under its own Wi-Fi-only
+  setting, and shows the download. Not downloaded by ring time: the usual fallbacks (stream, then the tone).
+- **The shuffle list is sent as the videos in it** (the sender's pool: saved and not excluded), since the two
+  phones' video lists differ. The receiving phone adds and starts downloading the ones it hasn't got, and sets its
+  `shuffleExcluded` to every video it has that isn't in the list; those stay saved, just out of the shuffle. No hook
+  on finished downloads is needed: the pool is "saved and not excluded", so each sent video joins the shuffle the
+  moment it's saved, as an added video does today. The set is written whole, not through `setInShuffle` (whose
+  "can't take out the last one" rule would refuse while the downloads are pending); until the first one finishes,
+  the pool may be empty and the ring falls back to the wake-up video, which is copied too.
+- **If syncing the settings by tap proves finicky** (too slow, or too many messages lost), move the copy to
+  Bluetooth and keep the tap for pairing and stopping.
+
+### The ring screen
+
+- **Unlocked: alternate**, reader mode on and off at random 100–300 ms.
+- **Locked: card only.** It can't read anyway. The screen shows "Tap phones: unlock one first" with a button that
+  opens the real unlock prompt (`requestDismissKeyguard`): looking unlocked isn't enough.
+- **NFC calls off the main thread**, so a stall doesn't freeze the ring screen.
+- **Polling off while a card, on Android 15+** (`setDiscoveryTechnology`), turned back on only after the link ends.
+  Older phones can't, and keep the occasional stall.
+- **The card answers only while it should:** while ringing, or in the repeat window after a tap. Otherwise
+  "not armed". The card service is always registered, since Android starts it whenever a reader asks.
+
+### Stopping and snoozing
+
+- **A confirmed tap stops both phones**, even with walk-to-stop steps left. A setting can require the steps too.
+- **Snooze takes a tap as well.** The ring screen's Snooze button chooses what the next tap does; the tap carries
+  it ("stop" or "snooze") to the other phone, and both snooze for the shared snooze length, so they ring again
+  together.
+- **A phone that isn't ringing can stop the other** with a tap, from the main screen too: for when one person is
+  already up. It must be unlocked (to read) and paired.
+- **The main screen uses NFC only while the partner is seen ringing** (over Bluetooth), and then says so: "Your
+  partner's alarm is ringing: tap phones to stop it". Not all the time: while an app has reader mode on, the phone
+  can't pay by tap (Google Wallet can't answer as a card), so the app being open would quietly break that.
+- **After confirming, the card keeps answering the same phone for 10 s, and keeps its screen on**, so a reader
+  that missed the last answer can finish (an Android 13 card stops answering when its screen goes off).
+- **Where it goes:** `Ringing.stopAllowed`. The tap is the second way to stop, so this is when the `StopCondition`
+  interface that docs/decisions.md waits for gets made.
+
+### When only one phone rings
+
+The other may have a dead battery, be in another building, or its alarm may not have gone off. A tap can't
+happen, so the ring needs a way out.
+
+- **The phones tell each other they're ringing over Bluetooth LE**, without being asked. A ringing phone
+  advertises a short token made from the pair's key and the ring's due time (so others can't follow or fake it),
+  and scans for its partner's.
+- **Partner not seen: the normal stop, at once** (walk-to-stop steps, or the Stop button). A ring starts this way,
+  since Bluetooth takes a second or two to see the partner; walking the steps takes far longer, so that's no
+  loophole. The phones are expected to be in range of each other (decided 2026-12-15); in a big house, or separate
+  cabins, they won't see each other and this always falls back. Fine for now.
+- **Partner seen ringing: the tap is needed** (or the steps too, per the setting above), from then on.
+- **Partner lost:** unseen for about 10 s, not one missed advert (they do go missing), and the ring falls back to
+  the normal stop again; so the rule doesn't flip back and forth mid-ring.
+
+### Keeping the two alarms the same
+
+- **Editing a paired alarm marks it "Not synced: tap phones to update"** on that phone. With no network, the other
+  phone only learns of a change on the next tap. A web backend (later) will push changes to every phone in the
+  group, more than two.
+- **Each tap compares the two alarms** (a hash of the shared settings), so a phone also learns when the *other*
+  side changed.
+- **Shuffle picks the same video on both phones.** Today `VideoRules.pickVideo` picks at random from the videos saved
+  on that phone, avoiding its own `lastPlayed`: two phones would differ. Paired, the pick is a function of what
+  both share: the shared shuffle list as sent (in its own order), and a seed made from the pair's key and the
+  ring's due time. "Not the last one again" uses the previous ring's pick, worked out the same way, not
+  `lastPlayed`. The pick is made from the shared list, not from what this phone has saved: a phone whose download
+  of the picked video hasn't finished falls back as usual (stream, then the tone) rather than picking another,
+  which would split the two phones for the whole morning. Once both have every video, they always match.
+
+### Storage, backup and versions
+
+- **The pair (the other phone's name, the key, the last synced hash) lives in device-protected storage**, because
+  an alarm rings before the first unlock after a reboot. In its own file, not the settings DataStore.
+- **The key is a plain file, not in the Android Keystore, for now**, behind a small interface so it can move. The
+  Keystore would keep the key from being read out even with root or `run-as`; the cost is a test stand-in
+  (Robolectric has no Keystore), care that its key isn't tied to the lock screen (or it's unusable before the
+  first unlock, and wiped when the PIN changes), and vendor bugs. Not worth it while the most a stolen key does is
+  stop an alarm, next to the paired phone. Other apps can't read the file, and it's never backed up. Move it to the
+  Keystore if the key comes to sign in to the web backend.
+- **Never backed up**: excluded from Auto Backup, and dropped by `ForgetOtherPhone` on a restore. A restored or new
+  phone pairs again.
+- **Before the first unlock** both phones are locked, so no tap can work; the "partner not seen" fallback, or the
+  normal stop after the wait, covers it.
+- **Every exchange starts with a protocol version**, so phones on different app versions see that they don't match
+  and say so, instead of failing oddly.
+- **Phones without NFC or card emulation** don't show the feature. A QR code fallback (one phone shows it, the other
+  scans) is the likely answer; not built yet.
+
+### Log and tests
+
+- **The alarm log gets a line for each tap**: the result, its role, how long it took, and the other phone's ring ID
+  next to this one's (the ring ID was made for matching rings across phones).
+- **The protocol is tested in Robolectric**: pairing, the messages and their splitting, the proofs, the repeat
+  window, versions. The NFC and Bluetooth parts can't be tested on one device; they get a two-phone checklist like
+  [phone-checklist.md](phone-checklist.md).
+- **Manifest components get their final names on day one** (the card service, any receiver), in their final package:
+  renaming one later breaks installs already out there.
+
+## Steps
+
+1. **The protocol, alone**: messages, splitting, the version, ECDH pairing, the challenge and answer, the repeat
+   window. Pure Kotlin with Robolectric tests; no NFC yet.
+2. **The NFC layer**: the card service and the reader (off the main thread), alternating when unlocked and card only
+   when locked, as in the test app.
+3. **Pair and copy**: "Send my alarm" / "Get an alarm", the confirmation, the pair's storage, video downloads.
+4. **Same shuffle on both phones.**
+5. **Stop by tap** on the ring screen, through `Ringing.stopAllowed` and a `StopCondition`; the setting to require the
+   steps too; the 10 s repeat window with the screen kept on.
+6. **Snooze by tap.**
+7. **Stop from the main screen** (a phone that isn't ringing).
+8. **Bluetooth LE: "my partner is ringing"**, and the fallback when it isn't seen.
+9. **"Not synced: tap phones to update"**, and the hash compare on every tap.
+10. **The log lines and the two-phone checklist.**
+
+## Open questions
+
+- **Bluetooth permissions** (`BLUETOOTH_SCAN` and `BLUETOOTH_ADVERTISE` on Android 12+, fine location for scanning on
+  Android 10–11) and whether `AlarmService` needs the `connectedDevice` foreground-service type to scan and
+  advertise while ringing: worked out in step 8.
+
+## Status
+
+Not started. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.

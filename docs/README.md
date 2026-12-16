@@ -9,6 +9,7 @@ deleted; code comments point at decisions.md, not at plans.
 | Plan | What | Depends on |
 | --- | --- | --- |
 | [alarm-log-plan.md](alarm-log-plan.md) | A log on the phone of what each alarm did; then "report an issue" (steps 1-6 done; step 7's device checks pass; mornings on the main phone left) | — (the ring split it waited for is done) |
+| [two-phone-plan.md](two-phone-plan.md) | Two phones paired by a tap share one alarm; a tap stops or snoozes both; Bluetooth falls back when only one rings (not started) | — (its tap log lines use the alarm log) |
 
 Any time, independent of the above:
 

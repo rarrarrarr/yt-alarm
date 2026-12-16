@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Answers over the lock screen too: an alarm rings before anyone unlocks. requireDeviceScreenOn="false" asks
+     to answer with the screen off as well; only phones that support it honor it (not the OnePlus, on Android 13). -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/card_service"
+    android:requireDeviceUnlock="false"
+    android:requireDeviceScreenOn="false">
+    <aid-group android:description="@string/card_service" android:category="other">
+        <!-- F0 (proprietary) + "YTALARM" in ASCII -->
+        <aid-filter android:name="F05954414C41524D" />
+    </aid-group>
+</host-apdu-service>
