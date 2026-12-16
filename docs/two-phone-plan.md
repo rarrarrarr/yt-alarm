@@ -231,4 +231,12 @@ happen, so the ring needs a way out.
 
 ## Status
 
-Steps 1 to 4 done; step 5 next. Step 3 tried between the S21 and the OnePlus: it paired. `experiments/nfc-test` holds the test app the findings came from; delete it when this plan is done.
+Steps 1 to 4 done; step 5 next. `experiments/nfc-test` holds the test app the findings came from; delete it when
+this plan is done.
+
+Not yet tried on the two phones (the S21 and the OnePlus):
+- Step 3 paired once, on a build before the foreground-dispatch fix. Still untried: both phones on "Send my
+  alarm" (should say to choose "Get an alarm" on one), pulling them apart mid-tap and touching again (the repeat
+  window), and that the "no app for this tag" toast is gone.
+- Step 4 isn't on the phones yet. Their pairing is from step 3's build and has no synced alarm, so they must pair
+  again before shuffle picks the same on both.
