@@ -114,6 +114,39 @@ class AlarmLogTest {
         assertEquals(listOf(LogKind.BOOT), recent().map { it.kind })
     }
 
+    // The copy adb reads: the same lines, in the app's folder in shared storage.
+    @Test fun copyForAdbAfterEachWrite() {
+        add(LogKind.SET, "r1")
+        add(LogKind.FIRED, "r1")
+        assertEquals(File(app.getExternalFilesDir(null), "alarm-log.jsonl"), log.copy)
+        assertEquals(log.file.readLines(), log.copy!!.readLines())
+        assertFalse(File(log.copy!!.parentFile, "alarm-log.jsonl.tmp").exists())
+    }
+
+    // Shared storage isn't there before the first unlock: the copy waits, then the next line brings it up to date.
+    @Test fun copyCatchesUpAfterTheUnlock() {
+        val um = shadowOf(app.getSystemService(UserManager::class.java))
+        um.setUserUnlocked(false)
+        add(LogKind.BOOT, null, "broadcast" to "locked boot")
+        add(LogKind.FIRED, "r1")
+        assertFalse(log.copy!!.exists())
+        um.setUserUnlocked(true)
+        add(LogKind.BOOT, null, "broadcast" to "boot")
+        assertEquals(3, log.copy!!.readLines().size)
+    }
+
+    @Test fun copyFollowsTheTrim() {
+        repeat(AlarmLog.TRIM_AT + 1) { add(LogKind.SET, "r$it") }
+        assertEquals(AlarmLog.KEEP, log.copy!!.readLines().size)
+    }
+
+    // A copy that can't be written never costs the line.
+    @Test fun aFailedCopyKeepsTheLine() {
+        log.copy!!.mkdirs() // a folder where the copy should be
+        add(LogKind.SET, "r1")
+        assertEquals(listOf("r1"), recent().map { it.ring })
+    }
+
     /** The log must never break the alarm: a write that fails is dropped, not thrown. */
     @Test fun aFailedWriteIsDropped() {
         log.file.mkdirs() // a folder where the file should be: appending fails

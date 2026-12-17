@@ -18,6 +18,12 @@ is locked.
   and `scripts/reboot-test.sh --pin` check it.
 - **Saved videos and their list (`videos/library.json`) are in device-protected storage too**, so a saved video
   plays before the first unlock. Streaming (the WebView) waits for the unlock.
+- **The alarm log is in device-protected storage, with a copy for adb** (2026-12-17): a release build isn't
+  debuggable, so `run-as` can't read its files, and it logs almost nothing to logcat. After each line, once the
+  phone has been unlocked, the whole log is copied to `/sdcard/Android/data/com.ytalarm/files/alarm-log.jsonl`
+  (shared storage, which doesn't exist before the first unlock). The copy falls behind while locked; the first line
+  after the unlock (BOOT_COMPLETED's "Phone restarted") catches it up. Not in backups. Tone lines carry the saved
+  video player's state (buffering or ready, position, decoders, error), since nothing else records a stall.
 - **yt-dlp's status is in normal storage**, next to the library folder it describes.
 - **Nothing reads the disk while it's being made.** DataStore opens its file on the first read. WorkManager starts
   on demand (its automatic start is off in the manifest), and youtubedl-android starts on the first download

@@ -36,6 +36,23 @@ class LogTextTest {
         assertEquals("Rang: the tone (phone locked since a restart)", say(LogKind.RANG, "video" to "x", "source" to "tone"))
         assertEquals("Tone on: stalled", say(LogKind.TONE, "on" to true, "why" to "stalled"))
         assertEquals("Tone off: the video is playing", say(LogKind.TONE, "on" to false))
+        assertEquals(
+            "Tone on: stalled (player buffering, at 57.0 s, buffered to 57.0 s, no picture after 20 s, " +
+                "video decoder OMX.qcom.video.decoder.avc in 152 ms)",
+            say(
+                LogKind.TONE, "on" to true, "why" to "stalled", "player" to "buffering", "playWhenReady" to true,
+                "atS" to 57.0, "bufferedS" to 57.0, "madeMs" to 20_400L, "videoDecoder" to "OMX.qcom.video.decoder.avc in 152 ms",
+            ),
+        )
+        assertEquals(
+            "Tone on: video failed (player idle, paused, held back by Android (reason 1), at 3.5 s, buffered to 9.0 s, " +
+                "first picture after 210 ms, video decoder v in 9 ms, audio decoder a in 4 ms, error ERROR_CODE_DECODING_FAILED: boom)",
+            say(
+                LogKind.TONE, "on" to true, "why" to "video failed", "player" to "idle", "playWhenReady" to false,
+                "suppressed" to 1L, "atS" to 3.5, "bufferedS" to 9.0, "madeMs" to 3_000L, "firstFrameMs" to 210L,
+                "videoDecoder" to "v in 9 ms", "audioDecoder" to "a in 4 ms", "error" to "ERROR_CODE_DECODING_FAILED: boom",
+            ),
+        )
         assertEquals("Tone sound: beep", say(LogKind.SOUND, "sound" to "beep"))
         assertEquals("Android refused to start the alarm: rang with a banner instead", say(LogKind.BANNER))
     }

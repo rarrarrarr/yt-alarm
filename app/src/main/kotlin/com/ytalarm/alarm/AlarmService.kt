@@ -348,7 +348,8 @@ class AlarmService : Service(), RingControl {
      * log's TONE line, written as it comes on (each change, never each second's check).
      */
     private fun startTone(why: String) {
-        if (!tone.isOn) logTone("on" to true, "why" to why)
+        // With a saved video, what its player was doing: nothing else tells why it stalled or failed.
+        if (!tone.isOn) logTone("on" to true, "why" to why, *player?.logDetail.orEmpty().toList().toTypedArray())
         tone.keepPlaying(SystemClock.elapsedRealtime())
         ringing.publish()
     }

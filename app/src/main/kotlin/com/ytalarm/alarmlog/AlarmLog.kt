@@ -1,6 +1,7 @@
 package com.ytalarm.alarmlog
 
 import android.content.Context
+import android.os.UserManager
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -36,6 +37,8 @@ data class LogEntry(
  * lines are kept. Callers only [add], read [recent] and collect [changes]: none sees the file, so it can move
  * to Room later without them.
  *
+ * A copy goes to the app's folder in shared storage after each write, for adb to read ([copy]).
+ *
  * Never in the alarm's way: nothing is read from disk until first used (it may be made before the first
  * unlock), writes run on the IO dispatcher, and a write that fails is dropped.
  */
@@ -61,6 +64,15 @@ class AlarmLog @Inject constructor(
 
     /** The file, in device-protected storage. internal: tests check where it is. */
     internal val file: File get() = File(c.createDeviceProtectedStorageContext().filesDir, FILE)
+
+    /**
+     * The copy adb can read, as a release build's own files can't be: `adb shell cat
+     * /sdcard/Android/data/com.ytalarm/files/alarm-log.jsonl`. The whole file again after each write, so a copy
+     * that fell behind catches up. That folder only exists once the phone has been unlocked since it started: until
+     * then the copy waits, and the first line after the unlock (the "Phone restarted" from BOOT_COMPLETED, which
+     * comes after it) brings it up to date. Null if shared storage isn't there. internal: tests check it.
+     */
+    internal val copy: File? get() = c.getExternalFilesDir(null)?.let { File(it, FILE) }
 
     /** Adds a line for now. Never throws: a line that can't be written is dropped. */
     suspend fun add(kind: LogKind, ring: String? = null, vararg detail: Pair<String, Any>) {
@@ -100,6 +112,20 @@ class AlarmLog @Inject constructor(
         f.appendText(toJson(entry) + "\n")
         lines++
         if (lines > TRIM_AT) trim(f)
+        copyOut(f)
+    }
+
+    /** Writes [copy], through a new file and a rename. A copy that fails only costs the copy, never the line. */
+    private fun copyOut(f: File) {
+        if (c.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return
+        try {
+            val to = copy ?: return
+            val tmp = File(to.parentFile, "$FILE.tmp")
+            f.copyTo(tmp, overwrite = true)
+            if (!tmp.renameTo(to)) tmp.delete()
+        } catch (e: Exception) {
+            Log.w(TAG, "adb copy not written", e)
+        }
     }
 
     /** Keeps the newest [KEEP] lines. Through a new file and a rename, so the log is never half-written. */

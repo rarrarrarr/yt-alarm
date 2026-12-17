@@ -76,7 +76,7 @@ object LogText {
                 "tone" -> "the tone (phone locked since a restart)"
                 else -> "video ${s("video")}"
             }
-            LogKind.TONE -> if (d["on"] == true) "Tone on: ${s("why") ?: "?"}" else "Tone off: the video is playing"
+            LogKind.TONE -> if (d["on"] == true) "Tone on: ${s("why") ?: "?"}" + player(d) else "Tone off: the video is playing"
             LogKind.SOUND -> "Tone sound: ${s("sound")}"
             LogKind.VOLUME -> volume(d)
             LogKind.STOPPED -> stopped(d)
@@ -117,6 +117,30 @@ object LogText {
             s < 3600 -> if (s % 60 == 0L) "${s / 60} min" else "${s / 60} min ${s % 60} s"
             else -> if (s / 60 % 60 == 0L) "${s / 3600} h" else "${s / 3600} h ${s / 60 % 60} min"
         }
+    }
+
+    /**
+     * The saved video's player as the tone came on (VideoPlayer.logDetail): " (player buffering, wants to play, at
+     * 0.0 s, buffered 4.1 s, no picture after 20 s, video decoder X in 150 ms, ...)", or nothing without one.
+     */
+    private fun player(d: Map<String, Any>): String {
+        val state = d["player"] ?: return ""
+        val parts = mutableListOf("player $state")
+        if (d["playWhenReady"] == false) parts += "paused"
+        d["suppressed"]?.let { parts += "held back by Android (reason $it)" }
+        d["atS"]?.let { parts += "at $it s" }
+        d["bufferedS"]?.let { parts += "buffered to $it s" }
+        val made = (d["madeMs"] as? Number)?.toLong()
+        val frame = (d["firstFrameMs"] as? Number)?.toLong()
+        parts += when {
+            frame != null -> "first picture after $frame ms"
+            made != null -> "no picture after ${duration(made)}"
+            else -> "no picture"
+        }
+        d["videoDecoder"]?.let { parts += "video decoder $it" } ?: run { parts += "no video decoder" }
+        d["audioDecoder"]?.let { parts += "audio decoder $it" }
+        d["error"]?.let { parts += "error $it" }
+        return " (" + parts.joinToString(", ") + ")"
     }
 
     private fun volume(d: Map<String, Any>): String {

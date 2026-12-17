@@ -37,6 +37,8 @@ import java.time.Duration
 import com.ytalarm.settings.AlarmSettingsRepository
 import com.ytalarm.videos.VideoFiles
 import com.ytalarm.videos.VideoLibrary
+import com.ytalarm.alarmlog.AlarmLog
+import com.ytalarm.alarmlog.LogKind
 import com.ytalarm.videos.VideoPlayback
 import com.ytalarm.videos.VideoPlayer
 import com.ytalarm.videos.PlayerMaker
@@ -64,6 +66,7 @@ class SavedVideoTest {
     @Inject lateinit var settings: AlarmSettingsRepository
     @Inject lateinit var ringing: Ringing
     @Inject lateinit var library: VideoLibrary
+    @Inject lateinit var log: AlarmLog
     private val app: Application = RuntimeEnvironment.getApplication()
     private val fakes = mutableListOf<FakePlayback>()
 
@@ -82,6 +85,7 @@ class SavedVideoTest {
                 return pos
             }
         override val view: Player? = null
+        override val logDetail get() = mapOf<String, Any>("player" to if (playing) "ready" else "buffering")
 
         override fun release() {
             released = true
@@ -184,6 +188,19 @@ class SavedVideoTest {
         fakes.single().playing = true
         pass(2)
         assertFalse(s.tonePlaying)
+    }
+
+    // What the player was doing goes on the tone's log line: a release build keeps nothing else of it.
+    @Test fun stallLogsThePlayersState() {
+        save()
+        useFakePlayer()
+        ring()
+        pass(5)
+        fakes.single().playing = false
+        pass((STALL_MS / 1000).toInt() + 2)
+        val on = runBlocking { log.recent() }.single { it.kind == LogKind.TONE && it.detail["on"] == true }
+        assertEquals("stalled", on.detail["why"])
+        assertEquals("buffering", on.detail["player"])
     }
 
     @Test fun savedVideoErrorTone() {

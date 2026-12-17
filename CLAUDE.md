@@ -27,7 +27,8 @@ bash scripts/device-checks.sh --wipe   # test device only: also locked reboot te
 bash scripts/release-smoke-test.sh     # release build: needed after updating youtubedl-android, media3, WorkManager or Bouncy Castle
 ```
 
-With more than one device, set `ANDROID_SERIAL`. Never use `--wipe` on a phone whose alarm someone relies on.
+What an alarm did (any build, once unlocked): `adb shell cat /sdcard/Android/data/com.ytalarm/files/alarm-log.jsonl`
+(in Git Bash, with `MSYS_NO_PATHCONV=1`). With more than one device, set `ANDROID_SERIAL`. Never use `--wipe` on a phone whose alarm someone relies on.
 
 Staleness checks, run by hand after renames or library updates: `scripts/check-doc-names.sh`,
 `scripts/check-version-comments.sh`, `scripts/check-suppressions.sh`. Scripts must run on bash 3.2 (macOS) and Git
