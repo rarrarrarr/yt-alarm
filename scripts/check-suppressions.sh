@@ -13,8 +13,9 @@
 #   - a lint check (a CamelCase name, as BatteryLife) in app/src/main, or a disabled one: needed if lint fails
 #     without it (lint fails on any warning).
 #   - a lint check suppressed in test code: lint doesn't check tests, so it's listed as not checked.
-# The checks lint skips because they report newer releases (GradleDependency, NewerVersionAvailable...) only fail
-# while an update is out: "not needed" for those means none is pending today, not that the line can go.
+#   - a disabled check that reports newer releases (GradleDependency, NewerVersionAvailable...; release_checks
+#     below): not checked, and listed on its own. It fails only while an update is out, so it would show as not
+#     needed whenever none is, though the line must stay.
 #
 # Slow: a full compile or a lint run for each, about a minute apiece. Run it now and then, as after a batch of
 # library updates. Every file is put back as it was, on Ctrl-C too; if the script is killed outright, `git diff`
@@ -87,13 +88,22 @@ grep -nE '^[[:space:]]*disable \+=' app/build.gradle.kts | while IFS= read -r hi
 done
 echo "$(wc -l <"$list" | tr -d ' ') suppressions to check (Gradle's output: $log)"
 
+# Disabled checks that report newer releases, not problems in the code.
+release_checks=" AndroidGradlePluginVersion GradleDependency NewerVersionAvailable OldTargetApi "
+
 needed=""
 unneeded=""
 unchecked=""
+release=""
 lint_checked_before=""
 while IFS='|' read -r file line name <&3; do
     where="$file:$line $name"
     printf '%s ... ' "$where"
+    if [ "$file" = app/build.gradle.kts ] && [[ $release_checks == *" $name "* ]]; then
+        echo "not checked (reports newer releases)"
+        release="$release  $where"$'\n'
+        continue
+    fi
     if [[ $name =~ ^[A-Z][A-Z0-9_]*$ ]]; then
         task=$(compile_task "$file")
         if [ -z "$task" ]; then
@@ -138,6 +148,7 @@ done 3<"$list"
 echo
 [ -n "$needed" ] && printf 'Still needed:\n%s' "$needed"
 [ -n "$unchecked" ] && printf 'Not checked:\n%s' "$unchecked"
+[ -n "$release" ] && printf 'Kept on purpose, not checked (they report newer releases):\n%s' "$release"
 if [ -n "$unneeded" ]; then
     printf 'NOT NEEDED (nothing changed without it):\n%s' "$unneeded"
     exit 1
