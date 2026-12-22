@@ -80,7 +80,8 @@ Where a new test goes and how tests are built: [docs/tests.md](docs/tests.md). T
 ## Builds and releases
 
 - Version code is the commit count, version name `1.0.<count>-<sha>[-dirty]` (from git in `app/build.gradle.kts`),
-  so CI checks out full history. A release is a pushed tag `v1.0.$(git rev-list --count HEAD)`; the workflow
+  so CI checks out full history. A release is a pushed annotated tag `v1.0.$(git rev-list --count HEAD)` whose
+  message is the release notes (what changed for users since the last release, in Markdown); the workflow
   rejects any other tag.
 - The bundled yt-dlp is pinned by version and SHA-256 in `app/ytdlp.properties`; update it only with
   `scripts/update-bundled-ytdlp.sh`.

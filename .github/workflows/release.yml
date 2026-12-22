@@ -1,5 +1,5 @@
 # Builds release APKs signed with the release key and publishes them as a GitHub release, on a pushed v* tag
-# named for the version, v1.0.<commit count> (e.g. `git tag v1.0.$(git rev-list --count HEAD)`; checked below).
+# named for the version, v1.0.<commit count>, whose message is the release notes (README, "Releases"; both checked below).
 #
 # The key and its password are secrets of the "release" environment (README, "Releases"), which only v* tags
 # may deploy to, so a branch or pull request can't run a job that reads them.
@@ -43,6 +43,19 @@ jobs:
             echo "::error::Tagged $TAG, but this commit builds version ${expected#v}: tag it $expected"
             exit 1
           fi
+      - name: Read the release notes from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Fetched again: the checkout can leave the tag pointing straight at the commit, without its message.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          # A plain `git tag` has no message (it would show the commit's), and one line isn't notes.
+          if [ "$(git cat-file -t "refs/tags/$TAG")" != tag ] ||
+            [ -z "$(git for-each-ref --format='%(contents:body)' "refs/tags/$TAG")" ]; then
+            echo "::error::$TAG has no release notes: tag with git tag -a, a summary line, a blank line, then what changed"
+            exit 1
+          fi
+          git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > "$RUNNER_TEMP/notes.md"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -102,8 +115,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version=$VERSION
-          gh release create "$TAG" --verify-tag --title "$TAG ($version)" \
-            --notes "Version $version. For a phone, the arm64-v8a APK; x86_64 is for the emulator." \
+          printf '\nVersion %s. For a phone, the arm64-v8a APK; x86_64 is for the emulator.\n' "$version" >> "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --title "$TAG ($version)" --notes-file "$RUNNER_TEMP/notes.md" \
             "$RUNNER_TEMP"/yt-alarm-*.apk "$RUNNER_TEMP/yt-alarm-$VERSION-mapping.txt"
       - name: Remove the keystore
         if: always()

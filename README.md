@@ -173,10 +173,11 @@ Elsewhere, or in CI, give the password itself as `SIGNING_STORE_PASSWORD` instea
 Pushing a tag that starts with `v` makes GitHub Actions build the release APKs signed with the release key and publish them, with R8's mapping, as a GitHub release (`.github/workflows/release.yml`):
 
 ```shell
-tag=v1.0.$(git rev-list --count HEAD) && git tag $tag && git push origin $tag
+git log --oneline $(git describe --tags --abbrev=0)..HEAD   # what's new since the last release
+tag=v1.0.$(git rev-list --count HEAD) && git tag -a $tag && git push origin $tag
 ```
 
-The tag must be the version the commit builds, `1.0.<commit count>`; the workflow stops at once if it isn't.
+`git tag -a` opens an editor for the release notes, in Markdown: a summary line, a blank line, then what changed for someone using the app, not a list of commits. Use bold for headings: git drops lines that start with `#`. They become the release's text. The tag must be the version the commit builds, `1.0.<commit count>`; the workflow stops at once if it isn't, or if the tag has no notes.
 
 Each release's files carry build provenance: an attestation, signed through GitHub, that this repository's release workflow built them from the tagged commit. Check a downloaded file with:
 
