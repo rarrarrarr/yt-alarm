@@ -273,7 +273,6 @@ class AndroidBleRadio @Inject constructor(@param:ApplicationContext private val 
         guard("stop advertising") { adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertised) }
     }
 
-    @SuppressLint("MissingPermission")
     override fun scan(prefix: ByteArray, onData: (ByteArray) -> Unit) {
         if (support != BleSupport.READY) return
         this.onData = onData
