@@ -86,6 +86,12 @@ is locked.
   silently refuses `setStreamVolume` from an app not in front. Raised volumes are saved and put back after a crash.
 - **One late window, an hour** (`AlarmRules.LATE_MS`), for an alarm or snooze missed during a reboot and for a ring
   cut off (process killed, app updated). A resumed ring replays the same video.
+- **Android's backup kills the app, and that's left as it is** (2026-12-21). Google's scheduled backup (charging, on
+  Wi-Fi) kills the app's process when it's done, even in front or ringing: it looks like a crash, but nothing failed.
+  With the app closed, the alarm stays set. Mid-ring, measured on the OnePlus 8 with `bmgr backupnow com.ytalarm`:
+  Android restarts the service and the ring is back after 6-7 s, 5 of them Android's shortest delay for an alarm.
+  Rare enough, and short enough, not to give up Auto Backup for. The log's EXIT line says "by Android's backup" when
+  the backup ran in the process that died (`BackupMark`); other backups leave no line, so they can't fill the log.
 - **Opening the app sets the daily alarm and a future snooze again** (a force stop or reinstall cancels them),
   but never rings a past one: you're awake.
 - **Sudden and loud on purpose**: no fade-in.

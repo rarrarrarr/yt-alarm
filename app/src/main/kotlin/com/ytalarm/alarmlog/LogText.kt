@@ -247,6 +247,8 @@ object LogText {
         }
         val at = (d["exitAt"] as? Number)?.let { " at ${TIME.format(Instant.ofEpochMilli(it.toLong()).atZone(zone))}" }.orEmpty()
         val desc = (d["description"] as? String)?.let { " ($it)" }.orEmpty()
+        // "by": what did it, where the app knows more than Android's record (BackupMark).
+        if (d["by"] == "backup") return "The app was ended$at by Android's backup$doing$desc"
         return "The app was ended$at: $why$doing$desc"
     }
 

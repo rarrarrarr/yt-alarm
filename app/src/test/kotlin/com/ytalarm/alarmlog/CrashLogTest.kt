@@ -1,5 +1,7 @@
 package com.ytalarm.alarmlog
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -97,6 +99,33 @@ class CrashLogTest {
         exits.exits += exit(rang + 2, "user requested")
         logExits()
         assertEquals(listOf("r1", null), lines(LogKind.EXIT).map { it.ring })
+    }
+
+    // Android records a backup's kill only as a signal: the mark the backup left says what it was.
+    @Test fun aBackupsKillIsNamed() {
+        val c = ApplicationProvider.getApplicationContext<Context>()
+        logExits()
+        BackupMark.write(c, BackupMark(pid = 7, at = 1_000))
+        exits.exits += exit(1_100, "signaled", importance = 100, pid = 7)
+        exits.exits += exit(1_200, "signaled", importance = 100, pid = 8)
+        logExits()
+        assertEquals(listOf("backup", null), lines(LogKind.EXIT).map { it.detail["by"] })
+    }
+
+    // Backups with the app closed are most of them: they mustn't fill the log.
+    @Test fun aBackupWithTheAppClosedLogsNothing() {
+        logExits()
+        BackupMark.write(ApplicationProvider.getApplicationContext(), BackupMark(pid = 7, at = 1_000))
+        exits.exits += exit(1_100, "signaled", importance = 300, pid = 7)
+        logExits()
+        assertEquals(emptyList<LogEntry>(), lines(LogKind.EXIT))
+    }
+
+    @Test fun aDamagedBackupMarkIsIgnored() {
+        val c = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("none yet", null, BackupMark.read(c))
+        BackupMark.file(c).writeText("7")
+        assertEquals(null, BackupMark.read(c))
     }
 
     @Test fun crashAlreadyLoggedIsNotLoggedAgain() {

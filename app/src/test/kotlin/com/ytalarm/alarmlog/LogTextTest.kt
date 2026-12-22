@@ -154,6 +154,10 @@ class LogTextTest {
             "The app was ended at 03:12:00: force stopped or swiped away",
             say(LogKind.EXIT, "reason" to "user requested", "importance" to "cached", "exitAt" to at(3, 12)),
         )
+        assertEquals(
+            "The app was ended at 03:12:00 by Android's backup, while in front",
+            say(LogKind.EXIT, "reason" to "signaled", "importance" to "foreground", "exitAt" to at(3, 12), "by" to "backup"),
+        )
     }
 
     @Test fun unknownDetailFallsBack() = assertEquals("YTDLP result=new thing", say(LogKind.YTDLP, "result" to "new thing"))

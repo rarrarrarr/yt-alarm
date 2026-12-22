@@ -33,6 +33,16 @@ class ExitRulesTest {
         assertFalse(ExitRules.busy(200))
     }
 
+    @Test fun endedByBackup() {
+        val backup = BackupMark(pid = 7, at = 1_000)
+        assertTrue(ExitRules.endedByBackup("signaled", 7, 1_100, backup))
+        assertFalse("no backup yet", ExitRules.endedByBackup("signaled", 7, 1_100, null))
+        assertFalse("another process", ExitRules.endedByBackup("signaled", 8, 1_100, backup))
+        assertFalse("before the backup", ExitRules.endedByBackup("signaled", 7, 900, backup))
+        assertFalse("long after it", ExitRules.endedByBackup("signaled", 7, 1_000 + 3_600_000, backup))
+        assertFalse("a crash is a crash", ExitRules.endedByBackup("crash", 7, 1_100, backup))
+    }
+
     // A death mid-ring belongs to the ring under way: begun (RANG) and not yet stopped.
     @Test fun ringingAt() {
         val log = listOf(

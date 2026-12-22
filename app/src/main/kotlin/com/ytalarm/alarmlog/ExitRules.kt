@@ -36,6 +36,18 @@ object ExitRules {
     fun busy(importance: Int) = importance <= 125
 
     /**
+     * Whether Android's backup ended the process [pid], which died at [at] for [reason]: [backup], the last one, ran
+     * in that same process just before. Android records only that it was killed. The time is checked too, as pids
+     * are used again.
+     */
+    fun endedByBackup(reason: String, pid: Int, at: Long, backup: BackupMark?): Boolean =
+        backup != null && (reason == "signaled" || reason == "other") && backup.pid == pid &&
+            at - backup.at in 0..BACKUP_MS
+
+    // From a backup starting to Android killing the process: 0.1 s on the OnePlus 8, more on a slow connection.
+    private const val BACKUP_MS = 60_000L
+
+    /**
      * The ring under way at [at], from the log's lines ([entries], oldest first): the last ring that began (RANG)
      * by then and hadn't ended before it, with STOP or Snooze (STOPPED) or with the process (an EXIT line for it,
      * by its time of death, exitAt). So a death mid-ring is tied to its ring. Not from Android's per-process summary

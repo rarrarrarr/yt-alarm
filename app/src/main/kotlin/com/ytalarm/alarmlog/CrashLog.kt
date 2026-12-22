@@ -1,7 +1,9 @@
 package com.ytalarm.alarmlog
 
+import android.content.Context
 import android.os.Process
 import dagger.Lazy
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,6 +24,7 @@ import com.ytalarm.settings.AlarmSettingsRepository
  */
 @Singleton
 class CrashLog @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val log: AlarmLog,
     private val settings: AlarmSettingsRepository,
     private val exits: ProcessExits,
@@ -83,6 +86,7 @@ class CrashLog @Inject constructor(
         // The log as it stands, plus each EXIT logged below: a ring the first death ended isn't the next one's.
         val entries = log.recent().toMutableList()
         val crashes = entries.filter { it.kind == LogKind.CRASH }
+        val backup = withContext(io) { BackupMark.read(context) }
         for (x in fresh) {
             if (!ExitRules.worthLogging(x.reason, ExitRules.busy(x.importance))) continue
             if (x.reason == "crash" && crashes.any { it.detail["pid"] == x.pid.toLong() && kotlin.math.abs(it.at - x.at) < SAME_DEATH_MS }) continue
@@ -92,6 +96,7 @@ class CrashLog @Inject constructor(
                 "exitAt" to x.at,
                 "pid" to x.pid,
             )
+            if (ExitRules.endedByBackup(x.reason, x.pid, x.at, backup)) detail += "by" to "backup"
             x.description?.let { detail += "description" to it.take(MESSAGE_CHARS) }
             x.trace?.let { detail += "trace" to it }
             val ring = ExitRules.ringingAt(entries, x.at)
