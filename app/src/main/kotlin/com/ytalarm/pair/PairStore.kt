@@ -52,7 +52,7 @@ interface PairStore {
  */
 @Singleton
 class FilePairStore @Inject constructor(
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
     private val io: AppIo,
 ) : PairStore {
     private val c = context.applicationContext
